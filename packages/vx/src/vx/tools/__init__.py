@@ -30,16 +30,14 @@ _TOOL_MODULES = {
     "ReadTool": ".read",
     "SearchTool": ".search",
     "SkillTool": ".skill",
-    "SubagentTool": ".subagent",
     "SwarmTool": ".swarm",
     "TodoTool": ".todo",
     "WebTool": ".web",
 }
 
-#: Tools only the top-level agent gets. A sub-agent dispatched by
-#: ``delegate_subagent`` must not start its own swarm or recurse, and the board
-#: tools belong to a conversation's swarm, not to a one-shot helper.
-PARENT_ONLY = frozenset({"swarm", "board", "delegate_subagent"})
+#: Tools only the top-level agent gets. The board tools belong to a
+#: conversation's swarm, not to a sub-agent.
+PARENT_ONLY = frozenset({"swarm", "board"})
 
 
 def _build_catalog() -> None:
@@ -56,7 +54,6 @@ def _build_catalog() -> None:
         importlib.import_module(".ask_user", __name__),
         importlib.import_module(".todo", __name__),
         importlib.import_module(".search", __name__),
-        importlib.import_module(".subagent", __name__),
         importlib.import_module(".swarm", __name__),
     ]
     all_tools = [
@@ -68,9 +65,8 @@ def _build_catalog() -> None:
         modules[5].AskUserTool(),
         modules[6].TodoTool(),
         modules[7].SearchTool(),
-        modules[8].SubagentTool(),
-        modules[9].SwarmTool(),
-        modules[9].BoardTool(),
+        modules[8].SwarmTool(),
+        modules[8].BoardTool(),
     ]
     tools_by_name = {tool.name: tool for tool in all_tools}
     DEFAULT_TOOLS = [
@@ -82,7 +78,6 @@ def _build_catalog() -> None:
         "search",
         "ask_user",
         "todo",
-        "delegate_subagent",
         "swarm",
         "board",
     ]

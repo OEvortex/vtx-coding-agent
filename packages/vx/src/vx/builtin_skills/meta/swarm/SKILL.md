@@ -22,8 +22,7 @@ on the board.
 $ARGUMENTS
 
 If that is empty, the swarm is whatever this conversation is already doing: read
-the thread, then split it. If the task is one file or one question, say so — a
-swarm of one is a subagent, and `delegate_subagent` is cheaper.
+the thread, then split it. If the task is one file or one question, say so.
 
 Your hands are four tools:
 

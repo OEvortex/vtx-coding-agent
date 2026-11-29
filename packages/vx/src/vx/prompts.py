@@ -74,8 +74,6 @@ dependency -> one line -> minimum code that works.
 
 # Agents
 
-- One isolated side task with a clear answer: `delegate_subagent` (it reports once
-  and is gone; it cannot see this chat or ask you anything).
 - Several pieces that can proceed at once, or a second pair of eyes on the first
   pair's work: `swarm` — real parallel agents, each its own conversation, on one
   board. Only when the user asks for it or the work genuinely splits.

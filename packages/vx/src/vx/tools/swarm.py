@@ -143,8 +143,8 @@ class SwarmTool(_SwarmTool):
     description = (
         "Run a swarm: several real agents working in parallel on one task, each in its own "
         "conversation, coordinating through a shared message board you own. Use it when the "
-        "user asks for a swarm, several agents at once, or work that splits cleanly; use "
-        "`delegate_subagent` for one isolated side task. Actions: add spawns a worker (pinning "
+        "user asks for a swarm, several agents at once, or work that splits cleanly. "
+        "Actions: add spawns a worker (pinning "
         "a model, workspace and channels) and posts its brief as `@name <brief>`; status lists "
         "who is waiting, working, stopped or killed; models lists what add accepts; model "
         "switches a member's model; kill ends a worker for good; title names the swarm; channel "
