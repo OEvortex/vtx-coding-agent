@@ -42,6 +42,10 @@ else:
     _CommandBase = object
 
 MAX_INPUT_LINES = 8
+_SWARM_IDLE_WAKEUP_PROMPT = (
+    "All swarm workers are waiting or idle. Read the latest board posts, then "
+    "decide whether to assign more work or report the result to the user."
+)
 
 #: Rows one wheel notch or arrow press moves the transcript. Small enough to
 #: read back through a reply line by line, large enough not to crawl.
@@ -157,8 +161,12 @@ class VxApp(_CommandBase):
         #: The swarm board page: ``left`` (or /swarm, or alt+s) opens it. It is a
         #: whole page, not a docked column, because a room needs the width.
         self._swarm: Any = None
+        self._swarm_idle_engine: Any = None
         #: Where the last frame put its body, for the page's own hit-testing.
         self._swarm_rows = 0
+        #: The last swarm frame + width, for mouse hit-testing.
+        self._swarm_frame: list[str] = []
+        self._swarm_cols = 0
         #: Worker tool calls waiting on you, oldest first, and the tools you have
         #: already allowed for this swarm (a decision that outlives one member).
         self._swarm_asks: list[Any] = []
@@ -267,6 +275,9 @@ class VxApp(_CommandBase):
         finally:
             if self._ticker_task:
                 self._ticker_task.cancel()
+            if self._swarm_idle_engine is not None:
+                self._swarm_idle_engine.set_all_idle_callback(None)
+                self._swarm_idle_engine = None
             if self._title_task is not None:
                 self._title_task.cancel()
             if self._boot_task is not None:
@@ -621,6 +632,10 @@ class VxApp(_CommandBase):
 
     def _mouse_key(self, key: str) -> None:
         """The wheel scrolls; a left click opens an OSC 8 link if one is there."""
+        if self._swarm is not None:
+            # The board is a full page; mouse hit-testing reads its own frame.
+            self._swarm_mouse(key)
+            return
         parts = key.split(":")
         action = parts[1] if len(parts) > 1 else ""
         if action in ("wheelup", "wheeldown"):
@@ -847,6 +862,16 @@ class VxApp(_CommandBase):
                 event.future.set_result(ApprovalResponse.DENY)
         self._swarm_asks.clear()
 
+    def _swarm_mouse(self, key: str) -> None:
+        """GUI-style clicking on the board: members, channels, ask, wheel."""
+        board = self._swarm
+        if board is None:
+            return
+        result = board.handle_mouse(key, self._swarm_frame, self._swarm_cols)
+        if result in ("approve", "allow", "deny"):
+            self._answer_swarm_ask(result)
+        self._draw(force=True)
+
     def _swarm_key(self, key: str) -> bool:
         """Route a key to the board. True when the board consumed it."""
         board = self._swarm
@@ -877,6 +902,8 @@ class VxApp(_CommandBase):
         self._refresh_swarm()
         frame = board.render(cols, rows)
         self._swarm_rows = rows
+        self._swarm_frame = frame
+        self._swarm_cols = cols
         payload = self.painter.paint(frame, cols, None)
         if payload:
             self.term.write(payload)
@@ -1580,6 +1607,9 @@ class VxApp(_CommandBase):
             return
         if kind == "slash" and key == "tab":
             self._complete()
+            return
+        if kind == "atpath" and key == "tab":
+            self._menu_choose()
             return
         if kind == "mode":
             # Mode picker has its own navigation
@@ -2789,6 +2819,7 @@ class VxApp(_CommandBase):
                     rate //= 2
                 await asyncio.sleep(1 / rate)
                 try:
+                    self._watch_swarm_idle()
                     self._drain_events()
                     self._refresh_stats()
                     self._maybe_recap()
@@ -2805,6 +2836,24 @@ class VxApp(_CommandBase):
                     pass
         except asyncio.CancelledError:
             pass
+
+    def _watch_swarm_idle(self) -> None:
+        if self.runtime is None:
+            return
+        from vx.swarm import peek_engine
+
+        engine = peek_engine()
+        if engine is self._swarm_idle_engine:
+            return
+        if self._swarm_idle_engine is not None:
+            self._swarm_idle_engine.set_all_idle_callback(None)
+        self._swarm_idle_engine = engine
+        if engine is not None:
+            engine.set_all_idle_callback(self._on_swarm_idle)
+
+    def _on_swarm_idle(self) -> None:
+        if not self._exiting:
+            self._enqueue_or_run(_SWARM_IDLE_WAKEUP_PROMPT)
 
     async def _main_loop(self) -> None:
         while not self._exiting:

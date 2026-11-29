@@ -333,12 +333,11 @@ def _fetch_devin_models(provider) -> list[FetchedModel]:
 
 
 def _fetch_junie_models(provider) -> list[FetchedModel]:
-    """Fetch Junie Lite models from the ingrazzio catalog.
+    """Fetch Junie models the current license can run.
 
-    The catalog is protocol-nested (``{protocols: [{protocol, basePath,
-    models: [...]}]}``) and each protocol has its own route prefix, so we keep
-    the per-model ``base_url`` on the FetchedModel instead of relying on the
-    provider-level one.
+    ingrazzio exposes one OpenAI-compatible route per vendor (``/v1``), so the
+    per-model ``base_url`` from the listing wins; the transport is chosen per
+    model too (``/responses`` for ``gpt-6*``, ``/messages`` for Claude).
     """
     try:
         from ctx.ai.oauth.junie import list_junie_models_sync
@@ -353,8 +352,8 @@ def _fetch_junie_models(provider) -> list[FetchedModel]:
             name=m.get("name") or m["id"],
             supports_thinking=True,
             is_free=bool(m.get("is_free", True)),
-            # route_url ends with the wire path; the SDK appends it itself.
-            base_url=str(m.get("route_url") or "")
+            base_url=str(m.get("base_url") or "")
+            or str(m.get("route_url") or "")
             .removesuffix("/chat/completions")
             .removesuffix("/responses"),
             api=m.get("api") or "",

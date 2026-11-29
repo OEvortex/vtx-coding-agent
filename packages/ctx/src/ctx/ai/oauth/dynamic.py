@@ -278,8 +278,8 @@ def get_dynamic_api_key(provider: str) -> str | None:
             if token:
                 return token
             creds = load_junie_credentials()
-            if creds is not None and creds.grazie_token:
-                return creds.grazie_token
+            if creds is not None and creds.token:
+                return creds.token
         except Exception:
             pass
 

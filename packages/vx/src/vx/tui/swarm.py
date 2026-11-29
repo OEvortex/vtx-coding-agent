@@ -744,7 +744,7 @@ class SwarmBoard:
         if height <= 0:
             return []
         if width >= 84:
-            roster_w = max(ROSTER_MIN, min(ROSTER_MAX, width * 36 // 100))
+            roster_w = self._roster_width(width)
             feed_w = max(20, width - roster_w - 3)
             left = self._roster(roster_w, height)
             right = self._right(feed_w, height)
@@ -1214,6 +1214,64 @@ class SwarmBoard:
             return "deny"
         return "redraw"  # nothing else is live while a worker waits on you
 
+    # -- mouse: GUI-style clicking --------------------------------------
+
+    def _roster_width(self, cols: int) -> int:
+        return max(ROSTER_MIN, min(ROSTER_MAX, cols * 36 // 100))
+
+    def handle_mouse(self, event: str, frame: list[str], cols: int) -> str | None:
+        """A click or wheel notch. Returns ``approve``/``allow``/``deny`` when a
+        click answers a pending :class:`Ask`, else ``None``.
+
+        ``frame`` is the last rendered board (see :meth:`render`); hit-testing
+        reads it back with ANSI stripped. Wheel notches move the selection or
+        scroll the feed, exactly like ``up``/``down``. On a click, a member name
+        (bare or ``@name``, anywhere) selects it, any line of a member's card
+        selects it, a ``#channel`` chip switches channel, a pending-ask chip
+        answers, and clicking a column focuses it.
+        """
+        parts = event.split(":")
+        action = parts[1] if len(parts) > 1 else ""
+        if action in ("wheelup", "wheeldown"):
+            self.key("up" if action == "wheelup" else "down")
+            return None
+        if action not in ("left", "click") or len(parts) < 4:
+            return None
+        try:
+            x, y = int(parts[2]), int(parts[3])
+        except ValueError:
+            return None
+        if not frame or not (1 <= y <= len(frame)):
+            return None
+        row_text = ansi.strip_ansi(frame[y - 1])
+        ordered = self.view.ordered()
+
+        if self.ask is not None:
+            return _ask_click(self, frame, x, y)
+
+        if y - 1 == 2:  # the channel strip row
+            channel = _channel_at(row_text, x - 1)
+            if channel is not None:
+                self.channel = channel
+                return None
+
+        named = _name_token_at(row_text, x, ordered)
+        if named is not None:
+            _select_member(self, named)
+            return None
+
+        roster_w = self._roster_width(cols)
+        if cols >= 84 and x <= roster_w:
+            member = _member_for_row(frame, ordered, roster_w, y - 1)
+            if member is not None:
+                _select_member(self, member)
+                return None
+            self.focus = "roster"
+            return None
+
+        self.focus = "feed"
+        return None
+
     def _overlay_help(self, rows: list[str], width: int, height: int) -> list[str]:
         t = theme.current()
         lines = [
@@ -1290,3 +1348,73 @@ __all__ = [
     "sparkline",
     "tool_glyph",
 ]
+
+
+# ---------------------------------------------------------------------------
+# mouse hit-testing: read a rendered frame back to find what was clicked
+# ---------------------------------------------------------------------------
+
+
+def _select_member(board: SwarmBoard, member: MemberView) -> None:
+    """Click a member (name or any line of its card) -> select it, toggle open."""
+    ordered = board.view.ordered()
+    for index, candidate in enumerate(ordered):
+        if candidate.name == member.name:
+            board.selected = index
+            break
+    board.open_member = "" if board.open_member == member.name else member.name
+    board.focus = "roster"
+
+
+def _name_token_at(text: str, x: int, ordered: list[MemberView]) -> MemberView | None:
+    """A member whose name (bare or ``@name``) sits under column ``x``."""
+    for member in sorted(ordered, key=lambda m: len(m.name), reverse=True):
+        name = member.name
+        for needle in ("@" + name, name):
+            start = text.find(needle)
+            while start != -1:
+                if start <= x - 1 < start + len(needle):
+                    return member
+                start = text.find(needle, start + 1)
+    return None
+
+
+def _member_for_row(
+    frame: list[str], ordered: list[MemberView], roster_w: int, row: int
+) -> MemberView | None:
+    """The member whose roster card occupies rendered row ``row``."""
+    starts: list[tuple[int, MemberView]] = []
+    for idx, line in enumerate(frame):
+        left = ansi.strip_ansi(line)[:roster_w]
+        for member in ordered:
+            if member.name in left:
+                starts.append((idx, member))
+                break
+    starts.sort(key=lambda item: item[0])
+    for i, (srow, member) in enumerate(starts):
+        end = starts[i + 1][0] if i + 1 < len(starts) else len(frame)
+        if srow <= row < end:
+            return member
+    return None
+
+
+def _channel_at(text: str, x: int) -> str | None:
+    """A ``#channel`` chip under column ``x``."""
+    for match in re.finditer(r"#(\S+)", text):
+        if match.start() <= x - 1 < match.end():
+            return match.group(1)
+    return None
+
+
+def _ask_click(board: SwarmBoard, frame: list[str], x: int, y: int) -> str | None:
+    """Click an ask chip (1/2/3) -> answer; click the chips line -> confirm."""
+    if board.ask is None or not frame:
+        return None
+    last = len(frame)
+    if y - 1 == last - 2:  # the chips line in the ask band
+        text = ansi.strip_ansi(frame[last - 2])
+        for match in re.finditer(r"[123]\s.*?(?=\s{3,}|$)", text):
+            if match.start() <= x - 1 < match.end():
+                return board.key(match.group(0)[0])
+        return board.key("enter")
+    return None

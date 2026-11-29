@@ -3,7 +3,7 @@
 import re
 
 from vx.tui import markdown
-from vx.tui.latex import preprocess_latex
+from vx.tui.latex import DISPLAY_BREAK, preprocess_latex
 
 _STRIP = re.compile(r"\x1b\[[0-9;]*m")
 
@@ -26,7 +26,9 @@ class TestDelimiters:
         assert preprocess_latex(r"\[x^2\]") == "\n\nx²\n\n"
 
     def test_multiline_display_block(self):
-        assert preprocess_latex("$$\n\\frac{1}{2}\n$$") == "\n\n1/2\n\n"
+        out = preprocess_latex("$$\n\\frac{1}{2}\n$$")
+        assert out.startswith("\n\n") and out.endswith("\n\n")
+        assert out.strip().split(DISPLAY_BREAK) == ["1", "─", "2"]
 
     def test_plain_text_untouched(self):
         text = "no math here, just $5 and $10"
@@ -184,8 +186,10 @@ class TestMarkdownIntegration:
 
     def test_display_math_block(self):
         rows = plain_rows("$$\n\\frac{1}{2}\n$$", 80)
-        assert "1/2" in "\n".join(rows)
-        assert "$" not in "\n".join(rows)
+        text = "\n".join(rows)
+        # A display fraction is typeset KaTeX-style: numerator, rule, denominator.
+        assert "─" in text and "1" in text and "2" in text
+        assert "$" not in text
 
     def test_math_in_heading_and_list(self):
         rows = plain_rows("# $x^2$\n\n- item $y_i$", 80)

@@ -31,6 +31,8 @@ Member states are `waiting`, `working`, `stopped`, `killed`; `kill` is final.
 
 `add` options worth knowing: `role` is `worker` (default), `verifier` (reports, does not fix) or `narrator`/`monitor`; `workspace` is `inherit` (default), `share` (the worker gets its own `git worktree`) or `branch` (a clone) — `kill` deletes it; `fork` seeds the worker from an existing member's or the coordinator's conversation instead of cold; `channels` subscribes it to extra areas beyond `#main`.
 
+In the interactive `vx` app, when every non-killed worker is waiting or stopped, the coordinator is automatically resumed with a prompt to read the board and decide what to do next. It is pinged once per idle period; a worker becoming active starts a new period.
+
 Limits: `MAX_MEMBERS = 8` live members per swarm and `MAX_TURNS = 600` turns (`swarm/engine.py`).
 
 ## Channels

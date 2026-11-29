@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 from vx.swarm import engine as engine_mod
-from vx.swarm.board import STOPPED, WAITING, Board, MemberRow
+from vx.swarm.board import STOPPED, WAITING, WORKING, Board, MemberRow
 from vx.swarm.engine import SwarmEngine, SwarmError, close_all_engines, engine_for
 from vx.swarm.mentions import addressed, group_of, mentions
 from vx.tools.swarm import BoardParams, BoardTool, SwarmParams, SwarmTool
@@ -177,6 +177,39 @@ class TestEngine:
         engine = make_engine(tmp_path)
         note = await engine.wait("coordinator", since=0)
         assert "Nobody else is running" in note
+
+    @pytest.mark.asyncio
+    async def test_all_idle_callback_waits_for_every_worker_and_rearms(self, tmp_path):
+        engine = make_engine(tmp_path)
+        release_second = asyncio.Event()
+        notifications = []
+        engine.set_all_idle_callback(lambda: notifications.append(engine.status()))
+
+        async def park_first(agent, prompt):
+            await engine.wait("worker-1", since=engine.head)
+
+        async def park_second(agent, prompt):
+            await release_second.wait()
+            await engine.wait("worker-2", since=engine.head)
+
+        install(engine, {"worker-1": [park_first], "worker-2": [park_second]})
+        await engine.add("worker", "Check separate areas", tasks=["one", "two"])
+
+        assert await wait_until(lambda: engine.members["worker-1"].state == WAITING)
+        assert engine.members["worker-2"].state == WORKING
+        assert not notifications
+
+        release_second.set()
+        assert await wait_until(
+            lambda: all(member.state == WAITING for member in engine.members.values())
+        )
+        assert len(notifications) == 1
+        await asyncio.sleep(0.05)
+        assert len(notifications) == 1
+
+        await engine.post("coordinator", "@worker-1 Continue")
+        assert await wait_until(lambda: len(notifications) == 2)
+        await engine.close()
 
     @pytest.mark.asyncio
     async def test_wait_times_out(self, tmp_path):

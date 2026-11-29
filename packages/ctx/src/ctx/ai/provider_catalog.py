@@ -180,6 +180,16 @@ def is_oauth_provider(slug: str) -> bool:
     return slug in _get_builtin_oauth_providers()
 
 
+def _junie_headers() -> dict[str, str]:
+    """Junie/ingrazzio client + license headers, or bare defaults if unavailable."""
+    try:
+        from ctx.ai.oauth.junie import junie_provider_headers
+
+        return junie_provider_headers()
+    except Exception:
+        return {"User-Agent": "junie-cli:26.11.3", "X-LLM-Model": "openai"}
+
+
 def _get_builtin_oauth_providers() -> dict[str, ProviderInfo]:
     copilot_headers = {
         "User-Agent": "GitHubCopilotChat/0.35.0",
@@ -298,19 +308,19 @@ def _get_builtin_oauth_providers() -> dict[str, ProviderInfo]:
         "junie": ProviderInfo(
             slug="junie",
             display_name="Junie (JetBrains)",
-            description="Junie CLI / JetBrains Junie Lite free tier (Qwen3.6-27B, GPT-6 Luna).",
+            description="Junie CLI / JetBrains Junie Lite free tier (GPT-6 Luna).",
             family="openai_compat",
             api="openai-responses",
-            base_url="https://ingrazzio-cloud-prod.labs.jb.gg/llm/v1",
+            base_url="https://ingrazzio-cloud-prod.labs.jb.gg/v1",
             api_key_env="JUNIE_API_KEY",
-            known_models=("Qwen/Qwen3.6-27B-FP8", "gpt-6-luna"),
+            known_models=("gpt-6-luna",),
             supports_tools=True,
             supports_vision=False,
             vision_models=("gpt-6-luna",),
             supports_thinking=True,
             fetch_models=True,
             models_endpoint="/models",
-            headers={},
+            headers=_junie_headers(),
         ),
     }
 

@@ -615,6 +615,30 @@ class TestLiveActivity:
         assert "3 tools" in text and "1 failed" in text
 
 
+def test_app_watches_idle_engine_and_pings_coordinator(monkeypatch):
+    class IdleEngine:
+        def set_all_idle_callback(self, callback):
+            self.callback = callback
+            if callback is not None:
+                callback()
+
+    engine = IdleEngine()
+    prompts = []
+    app = object.__new__(VxApp)
+    app.runtime = object()
+    app._swarm_idle_engine = None
+    app._exiting = False
+    app._enqueue_or_run = prompts.append
+    monkeypatch.setattr("vx.swarm.peek_engine", lambda: engine)
+
+    app._watch_swarm_idle()
+    assert len(prompts) == 1
+    assert "All swarm workers" in prompts[0]
+
+    app._watch_swarm_idle()
+    assert len(prompts) == 1
+
+
 # -- colour ------------------------------------------------------------
 
 

@@ -1,62 +1,97 @@
-"""Junie CLI (JetBrains Junie Lite) credentials.
+"""Junie CLI (JetBrains Junie) credentials.
 
 Junie CLI authenticates against a JetBrains Account (JBA) OAuth2 server and
-exchanges the resulting ``id_token`` for a short-lived "grazie" JWT that the
-ingrazzio inference gateway accepts as a Bearer token.  The free tier
-(``grazie.individual.lite`` license) unlocks two models:
+then uses the resulting ``id_token`` *directly* as the Bearer token for the
+ingrazzio inference gateway (``https://ingrazzio-cloud-prod.labs.jb.gg``).
+No license-exchange round trip is needed: the gateway resolves the license
+from the token plus a few ``X-*-License`` headers.
 
-* ``Qwen/Qwen3.6-27B-FP8``  (vLLM route, ``/llm/vllm/v1``)
-* ``gpt-6-luna``            (OpenAI route, ``/llm/openai/v1``)
+Gateway surface (verified against the live service):
+
+* ``GET  /auth/test``            - account/license check (``licenseType``,
+  ``active``, ``balanceLeft``)
+* ``GET  /v1/models``            - model listing, one vendor per ``X-LLM-Model``
+  header (``openai``, ``anthropic``, ``grok``)
+* ``POST /v1/chat/completions``  - OpenAI Chat Completions wire
+* ``POST /v1/responses``         - OpenAI Responses wire (``gpt-6*`` models)
+* ``POST /v1/messages``          - Anthropic Messages wire
+
+The free tier (``licenseType "GZL"``, Junie Lite) is unlocked by sending
+``X-Forced-License-Free: 2`` and only serves ``gpt-6-luna``; every other model
+answers ``477 Out of quota``.  Paid licenses omit that header and get the full
+listing.  :func:`junie_provider_headers` builds the header set for the
+transport, :func:`list_junie_models` probes which catalog entries the current
+license can actually run.
 
 Credential sources, in priority order:
 
-1. ``JUNIE_API_KEY`` env var - a ready-made grazie JWT (skips all exchange).
-2. CTX cache ``~/.ctx/junie_auth.json`` - refreshed JBA tokens + cached grazie JWT.
+1. ``JUNIE_API_KEY`` env var - a ready-made token (JBA ``id_token``/JWT or a
+   ``perm-*`` key from https://junie.jetbrains.com/cli).
+2. CTX cache ``~/.ctx/junie_auth.json`` - refreshed JBA tokens + license info.
 3. Native Junie CLI session - the refresh token lives in the OS secret service
    (gnome-keyring item ``junie-cli:jb-account-stored`` on Linux).  We import it
    lazily: the first refresh writes the rotated tokens into the CTX cache so the
    keyring is not written back.
 
-Login (``junie_login``) mirrors Junie's own JBA OAuth flow: authorization code +
+Login (``junie_login``) mirrors Junie's own browser flow: authorization code +
 PKCE (``client_id=junie-cli``, scope ``offline_access openid jb-authn-service``)
-with a localhost callback.
+handed off through ``https://junie.jetbrains.com/cli-auth``, which redirects to
+a local ``http://localhost:<port>`` callback (ports 62345-62364, like Junie).
 """
 
 from __future__ import annotations
 
 import asyncio
-import base64
+import base64 as b64
 import contextlib
 import hashlib
 import json
+import logging
 import os
 import secrets
 import subprocess
 import time
-from dataclasses import dataclass
+import uuid
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlparse
 
 from ctx.core.paths import get_config_dir
 
+log = logging.getLogger("ai.oauth.junie")
+
+# ---------------------------------------------------------------------------
+# Endpoints
+# ---------------------------------------------------------------------------
+
 _JBA_BASE = "https://oauth.account.jetbrains.com"
-_AUTHORIZE_URL = f"{_JBA_BASE}/oauth2/auth"
+_LOGIN_URL = "https://junie.jetbrains.com/cli-auth"
 _TOKEN_URL = f"{_JBA_BASE}/oauth2/token"
+_USERINFO_URL = f"{_JBA_BASE}/api/rest/oauth2/userinfo"
 _CLIENT_ID = "junie-cli"
 _SCOPE = "offline_access openid jb-authn-service"
 
-_GRAZIE_BASE = "https://api.jetbrains.ai"
-_LICENSE_OBTAIN = "/auth/jetbrains-jwt/license/obtain/grazie-lite"
-_LICENSE_EXCHANGE = "/auth/jetbrains-jwt/provide-access/license/v2"
-# The lite license id is stable across accounts (auto-granted on first use).
-_LITE_LICENSE_ID = "1IS21I31NU"
+# Junie CLI's own callback port range.
+_CALLBACK_PORT_START = 62345
+_CALLBACK_PORT_END = 62364
 
 _INGRAZZIO_BASE = "https://ingrazzio-cloud-prod.labs.jb.gg"
-_INGRAZZIO_MODELS_URL = f"{_INGRAZZIO_BASE}/llm/v1/models"
+_AUTH_TEST_URL = f"{_INGRAZZIO_BASE}/auth/test"
+_MODELS_PATH = "/v1/models"
+_GOOGLE_MODELS_PATH = "/llm/google/v1/models"
+_CHAT_PATH = "/v1/chat/completions"
+_RESPONSES_PATH = "/v1/responses"
+_MESSAGES_PATH = "/v1/messages"
 
 _REQUEST_TIMEOUT = 30
-_REFRESH_BUFFER_S = 300  # refresh JBA access token 5 min early
+_REFRESH_BUFFER_S = 300  # treat tokens expiring within 5 min as stale
+
+# Free Junie Lite tier serves exactly one model through the OpenAI route.
+_JUNIE_LITE_MODEL = "gpt-6-luna"
+# gpt-6* rejects tools + reasoning_effort on /chat/completions; /responses
+# accepts both.  Everything else (and Anthropic/Grok) uses its native wire.
+_RESPONSES_PREFIX = "gpt-6"
 
 # Secret-service coordinates used by Junie's LinuxSecretServiceStorage.
 _SECRET_SERVICE = "junie-cli"
@@ -64,20 +99,59 @@ _SECRET_ACCOUNT = (
     "bc1e8660744d7c12a502162a3f7f45043270a8e636d84e4ffcec1d7d223960fcjb-account-stored"
 )
 
+# Static client identity headers Junie CLI sends (``X-Client-Execution-Id`` is
+# a per-process UUID).
+_CLIENT_HEADERS: dict[str, str] = {
+    "User-Agent": "junie-cli:26.11.3",
+    "Grazie-Agent": '{"name":"junie:cli","version":"4171.7:4171.7"}',
+    "X-Client-Feature-Id": "junie",
+    "X-Client-Execution-Id": str(uuid.uuid4()),
+}
+
+_FREE_LICENSE_HEADERS: dict[str, str] = {
+    "X-Forced-License-Free": "2",
+    "X-Accept-EAP-License": "false",
+    "X-Accept-Release-License": "false",
+}
+
+_PAID_LICENSE_HEADERS: dict[str, str] = {
+    "X-Accept-EAP-License": "false",
+    "X-Accept-Release-License": "true",
+}
+
+# Vendor listing routes: ``X-LLM-Model`` selector + wire protocol of the models
+# it returns.  Google is Vertex-native (``/llm/google/v1/models``) and has no
+# OpenAI-compatible route, so those models are not exposed to ctx.
+_VENDORS: dict[str, str] = {"openai": "openai", "anthropic": "anthropic", "grok": "grok"}
+_VENDOR_WIRE: dict[str, str] = {
+    "openai": _CHAT_PATH,
+    "anthropic": _MESSAGES_PATH,
+    "grok": _CHAT_PATH,
+}
+
 
 @dataclass
 class JunieCredentials:
-    """JBA OAuth tokens plus the exchanged grazie inference JWT."""
+    """JBA OAuth tokens plus the license info ingrazzio reports for them."""
 
     refresh: str
     access: str
     id_token: str
-    expires_at: float  # epoch seconds for the JBA access token
-    grazie_token: str = ""
-    grazie_expires_at: float = 0.0
-    license_id: str = ""
+    expires_at: float  # epoch seconds for the JBA tokens
     account_id: str | None = None
     email: str | None = None
+    license_type: str = ""
+    license_active: bool = False
+    license_free: bool = True  # True → send X-Forced-License-Free
+    balance_left: float | None = None
+    balance_unit: str = ""
+    license_checked_at: float = 0.0
+    extra: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def token(self) -> str:
+        """Bearer token for the gateway (the OIDC ``id_token``)."""
+        return self.id_token or self.access
 
 
 # ---------------------------------------------------------------------------
@@ -91,7 +165,7 @@ def _decode_jwt_payload(token: str) -> dict[str, Any] | None:
         if len(parts) < 2:
             return None
         payload = parts[1] + "=" * (-len(parts[1]) % 4)
-        return json.loads(base64.urlsafe_b64decode(payload.encode()))
+        return json.loads(b64.urlsafe_b64decode(payload.encode()))
     except Exception:
         return None
 
@@ -102,6 +176,16 @@ def _jwt_exp(token: str) -> float | None:
         return None
     exp = payload.get("exp")
     return float(exp) if isinstance(exp, (int, float)) else None
+
+
+def _is_oauth_access_token(token: str) -> bool:
+    """True for OAuth access tokens (carry ``scope``) rather than ``id_token``s.
+
+    ingrazzio resolves the license from the id_token only, so an access token
+    stored as the bearer token would authenticate but report no license.
+    """
+    claims = _decode_jwt_payload(token)
+    return bool(claims and isinstance(claims.get("scope"), str))
 
 
 # ---------------------------------------------------------------------------
@@ -124,17 +208,23 @@ def _creds_from_dict(data: dict[str, Any]) -> JunieCredentials | None:
     id_token = str(data.get("id_token") or "")
     if not refresh and not id_token and not access:
         return None
-    grazie = str(data.get("grazie_token") or "")
     return JunieCredentials(
         refresh=refresh,
         access=access,
         id_token=id_token,
         expires_at=float(data.get("expires_at") or 0.0),
-        grazie_token=grazie,
-        grazie_expires_at=float(data.get("grazie_expires_at") or 0.0),
-        license_id=str(data.get("license_id") or ""),
         account_id=data.get("account_id"),
         email=data.get("email"),
+        license_type=str(data.get("license_type") or ""),
+        license_active=bool(data.get("license_active") or False),
+        license_free=bool(data.get("license_free", True)),
+        balance_left=(
+            float(data["balance_left"])
+            if isinstance(data.get("balance_left"), (int, float))
+            else None
+        ),
+        balance_unit=str(data.get("balance_unit") or ""),
+        license_checked_at=float(data.get("license_checked_at") or 0.0),
     )
 
 
@@ -144,29 +234,25 @@ def load_junie_credentials() -> JunieCredentials | None:
     path = get_junie_auth_path()
     if path.exists():
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            creds = _creds_from_dict(data)
-            if creds is not None:
-                if env_key:
-                    creds.grazie_token = env_key
-                    creds.grazie_expires_at = _jwt_exp(env_key) or 0.0
-                return creds
+            creds = _creds_from_dict(json.loads(path.read_text(encoding="utf-8")))
         except (OSError, json.JSONDecodeError, TypeError):
-            pass
+            creds = None
+        if creds is not None:
+            if env_key:
+                creds.id_token = env_key
+                creds.access = ""
+                creds.expires_at = _jwt_exp(env_key) or 0.0
+            return creds
     native = _load_native_credentials()
     if native is not None:
         if env_key:
-            native.grazie_token = env_key
-            native.grazie_expires_at = _jwt_exp(env_key) or 0.0
+            native.id_token = env_key
+            native.access = ""
+            native.expires_at = _jwt_exp(env_key) or 0.0
         return native
     if env_key:
         return JunieCredentials(
-            refresh="",
-            access="",
-            id_token="",
-            expires_at=0.0,
-            grazie_token=env_key,
-            grazie_expires_at=_jwt_exp(env_key) or 0.0,
+            refresh="", access="", id_token=env_key, expires_at=_jwt_exp(env_key) or 0.0
         )
     return None
 
@@ -179,11 +265,14 @@ def save_junie_credentials(creds: JunieCredentials) -> None:
         "access": creds.access,
         "id_token": creds.id_token,
         "expires_at": creds.expires_at,
-        "grazie_token": creds.grazie_token,
-        "grazie_expires_at": creds.grazie_expires_at,
-        "license_id": creds.license_id,
         "account_id": creds.account_id,
         "email": creds.email,
+        "license_type": creds.license_type,
+        "license_active": creds.license_active,
+        "license_free": creds.license_free,
+        "balance_left": creds.balance_left,
+        "balance_unit": creds.balance_unit,
+        "license_checked_at": creds.license_checked_at,
     }
     data = {k: v for k, v in data.items() if v not in (None, "", 0, 0.0)}
     path.write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -200,6 +289,20 @@ def clear_junie_credentials() -> None:
 
 def is_junie_logged_in() -> bool:
     return load_junie_credentials() is not None
+
+
+def _cached_license_free() -> bool:
+    """Fast, no-subprocess read of the cached free/paid verdict.
+
+    Used when building provider headers: defaults to the free tier when the
+    cache says nothing, so an unauthenticated or freshly logged-in session
+    still gets headers that work.
+    """
+    try:
+        data = json.loads(get_junie_auth_path().read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return True
+    return bool(data.get("license_free", True))
 
 
 # ---------------------------------------------------------------------------
@@ -240,7 +343,7 @@ def _load_native_credentials() -> JunieCredentials | None:
     return JunieCredentials(
         refresh=refresh,
         access=access,
-        id_token=id_token,
+        id_token=id_token or access,
         expires_at=0.0,  # refresh on first use; the refresh token is durable
         email=jb.get("email"),
         account_id=str(jb.get("id") or "") or None,
@@ -248,7 +351,64 @@ def _load_native_credentials() -> JunieCredentials | None:
 
 
 # ---------------------------------------------------------------------------
-# Token refresh / exchange
+# Header helpers
+# ---------------------------------------------------------------------------
+
+
+def license_headers(free: bool) -> dict[str, str]:
+    return dict(_FREE_LICENSE_HEADERS if free else _PAID_LICENSE_HEADERS)
+
+
+def junie_headers(
+    token: str,
+    *,
+    free: bool | None = None,
+    vendor: str = "openai",
+    stream: bool = True,
+    listing: bool = True,
+) -> dict[str, str]:
+    """Full ingrazzio header set for ``token``.
+
+    ``free`` defaults to the cached license verdict.  ``listing`` adds the
+    ``X-Keep-Path`` header the gateway needs to serve ``/v1/models`` with the
+    vendor-specific path intact.
+    """
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+        "Accept": "text/event-stream" if stream else "application/json",
+        **_CLIENT_HEADERS,
+        **license_headers(_cached_license_free() if free is None else free),
+        "X-LLM-Model": vendor,
+    }
+    if vendor == "openai" or vendor == "grok":
+        headers["Openai-Version"] = "2020-11-07"
+    if vendor == "anthropic":
+        headers["anthropic-version"] = "2023-06-01"
+    if listing:
+        headers["X-Keep-Path"] = "true"
+    return headers
+
+
+def junie_provider_headers() -> dict[str, str]:
+    """Headers for the ctx transport (provider catalog).
+
+    Static per process by design: the license mode is read once from the
+    credential cache, so a paid login gets the paid header set and the free
+    tier the lite one.
+    """
+    headers = {
+        **_CLIENT_HEADERS,
+        **license_headers(_cached_license_free()),
+        "Openai-Version": "2020-11-07",
+        "X-LLM-Model": "openai",
+        "X-Keep-Path": "true",
+    }
+    return headers
+
+
+# ---------------------------------------------------------------------------
+# Token refresh / license check
 # ---------------------------------------------------------------------------
 
 
@@ -273,27 +433,52 @@ async def _post_form(url: str, data: dict[str, str]) -> dict[str, Any]:
             raise RuntimeError(f"Invalid Junie token response: {text[:200]}") from exc
 
 
-async def _post_json(
-    url: str, token: str, payload: dict[str, Any] | None = None
-) -> dict[str, Any]:
+def _post_form_sync(url: str, data: dict[str, str]) -> dict[str, Any]:
+    import urllib.request
+
+    req = urllib.request.Request(
+        url,
+        data=urlencode(data).encode(),
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=_REQUEST_TIMEOUT) as resp:
+        return json.loads(resp.read())
+
+
+async def _get_json(url: str, headers: dict[str, str]) -> tuple[int, Any]:
     import aiohttp
 
     async with (
         aiohttp.ClientSession() as session,
-        session.post(
-            url,
-            json=payload if payload is not None else {},
-            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-            timeout=aiohttp.ClientTimeout(total=_REQUEST_TIMEOUT),
+        session.get(
+            url, headers=headers, timeout=aiohttp.ClientTimeout(total=_REQUEST_TIMEOUT)
         ) as resp,
     ):
         text = await resp.text()
-        if resp.status >= 400:
-            raise RuntimeError(f"Junie auth request failed ({resp.status}): {text[:300]}")
         try:
-            return json.loads(text)
-        except json.JSONDecodeError as exc:
-            raise RuntimeError(f"Invalid Junie auth response: {text[:200]}") from exc
+            return resp.status, json.loads(text) if text else None
+        except json.JSONDecodeError:
+            return resp.status, text[:300]
+
+
+def _expires_at(data: dict[str, Any]) -> float:
+    expires_in = data.get("expires_in")
+    if isinstance(expires_in, (int, float)):
+        return time.time() + float(expires_in)
+    return time.time() + 3600
+
+
+def _account_from_id_token(id_token: str) -> tuple[str | None, str | None]:
+    payload = _decode_jwt_payload(id_token) or {}
+    auth = (
+        payload.get("https://api.jetbrains.com/auth")
+        or payload.get("https://api.jetbrains.ai/auth")
+        or {}
+    )
+    account_id = payload.get("jba_account_id") or auth.get("account_id")
+    email = payload.get("email") or payload.get("preferred_username")
+    return (str(account_id) if account_id else None), (str(email) if email else None)
 
 
 async def _refresh_jba(creds: JunieCredentials) -> JunieCredentials:
@@ -306,85 +491,92 @@ async def _refresh_jba(creds: JunieCredentials) -> JunieCredentials:
     id_token = str(data.get("id_token") or creds.id_token)
     if not access and not id_token:
         raise RuntimeError("Junie refresh response missing tokens")
-    expires_in = data.get("expires_in")
-    expires_at = (
-        time.time() + float(expires_in)
-        if isinstance(expires_in, (int, float))
-        else time.time() + 3600
-    )
-    payload = _decode_jwt_payload(id_token) or {}
-    auth = (
-        payload.get("https://api.jetbrains.com/auth")
-        or payload.get("https://api.jetbrains.ai/auth")
-        or {}
-    )
-    account_id = auth.get("account_id") or creds.account_id
-    email = payload.get("email") or creds.email
+    account_id, email = _account_from_id_token(id_token)
     return JunieCredentials(
         refresh=refresh,
-        access=access,
+        access=access or creds.access,
         id_token=id_token,
-        expires_at=expires_at,
-        grazie_token=creds.grazie_token,
-        grazie_expires_at=creds.grazie_expires_at,
-        license_id=creds.license_id,
-        account_id=account_id,
-        email=email,
+        expires_at=_expires_at(data),
+        account_id=account_id or creds.account_id,
+        email=email or creds.email,
+        license_type=creds.license_type,
+        license_active=creds.license_active,
+        license_free=creds.license_free,
+        balance_left=creds.balance_left,
+        balance_unit=creds.balance_unit,
+        license_checked_at=creds.license_checked_at,
     )
 
 
-async def _exchange_grazie(creds: JunieCredentials) -> tuple[str, float, str]:
-    """Exchange the JBA id_token for a grazie inference JWT.
+async def _fetch_auth_info(creds: JunieCredentials) -> dict[str, Any] | None:
+    """Check ``/auth/test`` for the active license.
 
-    Returns (token, expires_at, license_id).
+    Queries without license headers first (paid licenses answer here), then
+    with ``X-Forced-License-Free`` (the Junie Lite tier).
     """
-    if not creds.id_token:
-        raise RuntimeError("Junie credentials missing id_token")
-    # Ensure the lite license is granted (idempotent).
-    with contextlib.suppress(Exception):
-        await _post_json(f"{_GRAZIE_BASE}{_LICENSE_OBTAIN}", creds.id_token)
-    data = await _post_json(
-        f"{_GRAZIE_BASE}{_LICENSE_EXCHANGE}",
-        creds.id_token,
-        {"licenseId": creds.license_id or _LITE_LICENSE_ID},
-    )
-    token = str(data.get("token") or "")
+    token = creds.token
     if not token:
-        raise RuntimeError(f"Junie license exchange returned no token: {data}")
-    exp = _jwt_exp(token) or (time.time() + 3600)
-    return token, exp, str(data.get("licenseId") or creds.license_id or _LITE_LICENSE_ID)
+        return None
+    for free in (False, True):
+        headers = {
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/json",
+            **_CLIENT_HEADERS,
+            **license_headers(free),
+        }
+        try:
+            status, payload = await _get_json(_AUTH_TEST_URL, headers)
+        except Exception as exc:
+            log.debug("Junie /auth/test failed: %s", exc)
+            return None
+        if status != 200 or not isinstance(payload, dict):
+            continue
+        if payload.get("active") and str(payload.get("licenseType") or "NONE") != "NONE":
+            payload["_free"] = free
+            return payload
+    return None
+
+
+def _apply_auth_info(creds: JunieCredentials, info: dict[str, Any] | None) -> JunieCredentials:
+    creds.license_checked_at = time.time()
+    if not info:
+        return creds
+    creds.license_type = str(info.get("licenseType") or "")
+    creds.license_active = bool(info.get("active"))
+    creds.license_free = bool(info.get("_free", True))
+    balance = info.get("balanceLeft")
+    creds.balance_left = float(balance) if isinstance(balance, (int, float)) else None
+    creds.balance_unit = str(info.get("balanceUnit") or "")
+    return creds
 
 
 async def get_valid_junie_credentials() -> JunieCredentials | None:
-    """Return credentials with a fresh grazie token, refreshing as needed."""
+    """Return credentials with a usable ``id_token`` for the gateway."""
     creds = load_junie_credentials()
     if creds is None:
         return None
 
     env_key = os.environ.get("JUNIE_API_KEY", "").strip()
     if env_key:
-        creds.grazie_token = env_key
-        creds.grazie_expires_at = _jwt_exp(env_key) or 0.0
+        # Static key (perm-* or a pasted JWT): nothing to refresh.
+        creds.id_token = env_key
+        creds.access = ""
+        creds.expires_at = _jwt_exp(env_key) or creds.expires_at
+        creds.license_free = _cached_license_free()
         return creds
 
-    # Need a usable JBA id_token for the exchange.
-    if not creds.id_token or creds.expires_at <= time.time() + _REFRESH_BUFFER_S:
+    stale = creds.expires_at <= time.time() + _REFRESH_BUFFER_S
+    if stale or not creds.token:
         if not creds.refresh:
             return None
         try:
             creds = await _refresh_jba(creds)
-        except Exception:
+        except Exception as exc:
+            log.debug("Junie token refresh failed: %s", exc)
             return None
 
-    # Need a fresh grazie token.
-    if not creds.grazie_token or creds.grazie_expires_at <= time.time() + _REFRESH_BUFFER_S:
-        try:
-            token, exp, license_id = await _exchange_grazie(creds)
-        except Exception:
-            return None
-        creds.grazie_token = token
-        creds.grazie_expires_at = exp
-        creds.license_id = license_id
+    if time.time() - creds.license_checked_at > 3600:
+        creds = _apply_auth_info(creds, await _fetch_auth_info(creds))
 
     save_junie_credentials(creds)
     return creds
@@ -392,42 +584,76 @@ async def get_valid_junie_credentials() -> JunieCredentials | None:
 
 async def get_valid_junie_token() -> str | None:
     creds = await get_valid_junie_credentials()
-    return creds.grazie_token if creds else None
+    return creds.token if creds else None
 
 
 def get_valid_junie_token_sync() -> str | None:
-    """Sync token getter for model catalog / provider init.
+    """Sync token getter for provider init / model catalog.
 
-    Returns the cached grazie token if present (even if near expiry - the async
-    path refreshes on next request).  Returns ``None`` until the first async
-    refresh lands a grazie JWT in the CTX cache.
+    Refreshes the JBA tokens inline when they are stale, so the returned
+    ``id_token`` is valid rather than merely present.
     """
     env_key = os.environ.get("JUNIE_API_KEY", "").strip()
     if env_key:
         return env_key
     creds = load_junie_credentials()
-    if creds and creds.grazie_token:
-        return creds.grazie_token
-    return None
+    if creds is None:
+        return None
+    if creds.refresh and creds.expires_at <= time.time() + _REFRESH_BUFFER_S:
+        try:
+            data = _post_form_sync(
+                _TOKEN_URL,
+                {
+                    "grant_type": "refresh_token",
+                    "refresh_token": creds.refresh,
+                    "client_id": _CLIENT_ID,
+                },
+            )
+            creds.access = str(data.get("access_token") or creds.access)
+            creds.refresh = str(data.get("refresh_token") or creds.refresh)
+            creds.id_token = str(data.get("id_token") or creds.id_token)
+            creds.expires_at = _expires_at(data)
+            account_id, email = _account_from_id_token(creds.id_token)
+            creds.account_id = account_id or creds.account_id
+            creds.email = email or creds.email
+            save_junie_credentials(creds)
+        except Exception as exc:
+            log.debug("Junie sync token refresh failed: %s", exc)
+    return creds.token or None
+
+
+def get_junie_account_summary() -> dict[str, Any] | None:
+    """Human-readable status for ``ctx auth status`` style output."""
+    creds = load_junie_credentials()
+    if creds is None:
+        return None
+    return {
+        "email": creds.email,
+        "account_id": creds.account_id,
+        "license_type": creds.license_type,
+        "license_active": creds.license_active,
+        "license_free": creds.license_free,
+        "balance": creds.balance_left,
+        "balance_unit": creds.balance_unit,
+    }
 
 
 # ---------------------------------------------------------------------------
-# Login (JBA OAuth2 authorization-code + PKCE)
+# Login (JBA OAuth2 authorization-code + PKCE, via junie cli-auth)
 # ---------------------------------------------------------------------------
 
 
 def _pkce_pair() -> tuple[str, str]:
     verifier = secrets.token_urlsafe(64)
     digest = hashlib.sha256(verifier.encode()).digest()
-    challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+    challenge = b64.urlsafe_b64encode(digest).rstrip(b"=").decode()
     return verifier, challenge
 
 
-async def _exchange_code(
+def _exchange_code_sync(
     code: str, verifier: str, redirect_uri: str
 ) -> tuple[str, str, str, float]:
-    """Exchange an authorization code for (access, refresh, id_token, expires_at)."""
-    data = await _post_form(
+    data = _post_form_sync(
         _TOKEN_URL,
         {
             "grant_type": "authorization_code",
@@ -442,27 +668,42 @@ async def _exchange_code(
     id_token = str(data.get("id_token") or "")
     if not refresh or not id_token:
         raise RuntimeError("Junie login response missing tokens")
-    expires_in = data.get("expires_in")
-    expires_at = (
-        time.time() + float(expires_in)
-        if isinstance(expires_in, (int, float))
-        else time.time() + 3600
+    return access, refresh, id_token, _expires_at(data)
+
+
+def _bind_callback_server(handler_cls: type) -> Any:
+    from http.server import HTTPServer
+
+    last_error: Exception | None = None
+    for port in range(_CALLBACK_PORT_START, _CALLBACK_PORT_END + 1):
+        try:
+            return HTTPServer(("localhost", port), handler_cls)
+        except OSError as exc:
+            last_error = exc
+    raise RuntimeError(
+        f"Cannot bind Junie OAuth callback on ports "
+        f"{_CALLBACK_PORT_START}-{_CALLBACK_PORT_END}: {last_error}"
     )
-    return access, refresh, id_token, expires_at
 
 
 async def login(on_auth_url: Any | None = None) -> JunieCredentials:
-    """Run the JBA OAuth flow and store credentials.
+    """Run the Junie browser OAuth flow and store credentials.
 
     ``on_auth_url(url)`` is called with the authorize URL so the caller can
     open a browser.  A localhost callback server receives the redirect.
     """
-    from http.server import BaseHTTPRequestHandler, HTTPServer
+    import threading
+    from http.server import BaseHTTPRequestHandler
 
+    loop = asyncio.get_running_loop()
     verifier, challenge = _pkce_pair()
     state = secrets.token_urlsafe(16)
     result: dict[str, str] = {}
-    done = asyncio.Event()
+    callback: asyncio.Future[None] = loop.create_future()
+
+    def _resolved() -> None:
+        if not callback.done():
+            callback.set_result(None)
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -470,72 +711,102 @@ async def login(on_auth_url: Any | None = None) -> JunieCredentials:
             params = parse_qs(parsed.query)
             code = params.get("code", [None])[0]
             st = params.get("state", [None])[0]
-            if code and st == state:
+            error = params.get("error", [None])[0]
+            if error:
+                result["error"] = error
+                self._reply(400, "Junie login failed", f"{error}. You can close this window.")
+                loop.call_soon_threadsafe(_resolved)
+                return
+            if code and (st is None or st == state):
                 result["code"] = code
-                done.set()
-                body = (
-                    b"<html><body><h2>Junie login complete</h2><p>Return to ctx.</p></body></html>"
-                )
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-            else:
-                self.send_response(400)
-                self.end_headers()
+                self._reply(200, "Junie login complete", "Return to ctx.")
+                loop.call_soon_threadsafe(_resolved)
+                return
+            self._reply(400, "Junie login failed", "Missing authorization code.")
+
+        def _reply(self, status: int, title: str, body: str) -> None:
+            html = f"<html><body><h2>{title}</h2><p>{body}</p></body></html>".encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(html)))
+            self.end_headers()
+            self.wfile.write(html)
 
         def log_message(self, format: str, *args: object) -> None:
             pass
 
-    server = HTTPServer(("127.0.0.1", 0), Handler)
+    server = _bind_callback_server(Handler)
     port = server.server_address[1]
-    redirect_uri = f"http://localhost:{port}/callback"
+    redirect_uri = f"http://localhost:{port}"
 
     params = {
         "client_id": _CLIENT_ID,
-        "response_type": "code",
-        "redirect_uri": redirect_uri,
         "scope": _SCOPE,
         "state": state,
         "code_challenge": challenge,
-        "code_challenge_method": "S256",
+        "redirect_uri": redirect_uri,
     }
-    auth_url = f"{_AUTHORIZE_URL}?{urlencode(params)}"
+    auth_url = f"{_LOGIN_URL}?{urlencode(params)}"
 
-    loop = asyncio.get_running_loop()
-    serve_task = loop.run_in_executor(None, server.handle_request)
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True
+    )
+    thread.start()
 
     if on_auth_url:
         with contextlib.suppress(Exception):
             on_auth_url(auth_url)
 
     try:
-        await asyncio.wait_for(done.wait(), timeout=300)
+        await asyncio.wait_for(callback, timeout=300)
     except TimeoutError:
-        server.server_close()
         raise TimeoutError("Junie OAuth login timed out") from None
-    await serve_task
-    server.server_close()
+    finally:
+        server.shutdown()
+        server.server_close()
 
+    if result.get("error"):
+        raise RuntimeError(f"Junie OAuth login failed: {result['error']}")
     code = result.get("code")
     if not code:
         raise RuntimeError("Junie OAuth login missing authorization code")
 
-    access, refresh, id_token, expires_at = await _exchange_code(code, verifier, redirect_uri)
-    creds = JunieCredentials(
-        refresh=refresh, access=access, id_token=id_token, expires_at=expires_at
+    access, refresh, id_token, expires_at = await asyncio.to_thread(
+        _exchange_code_sync, code, verifier, redirect_uri
     )
-    # Exchange for a grazie token immediately so the provider works right away.
-    try:
-        token, exp, license_id = await _exchange_grazie(creds)
-        creds.grazie_token = token
-        creds.grazie_expires_at = exp
-        creds.license_id = license_id
-    except Exception:
-        pass
+    account_id, email = _account_from_id_token(id_token)
+    if not email:
+        with contextlib.suppress(Exception):
+            email, account_id = await _fetch_userinfo(access) or (email, account_id)
+    creds = JunieCredentials(
+        refresh=refresh,
+        access=access,
+        id_token=id_token,
+        expires_at=expires_at,
+        account_id=account_id,
+        email=email,
+    )
+    creds = _apply_auth_info(creds, await _fetch_auth_info(creds))
     save_junie_credentials(creds)
     return creds
+
+
+async def _fetch_userinfo(access_token: str) -> tuple[str | None, str | None]:
+    if not access_token:
+        return None, None
+    try:
+        status, payload = await _get_json(
+            _USERINFO_URL,
+            {"Authorization": f"Bearer {access_token}", "Accept": "application/json"},
+        )
+    except Exception:
+        return None, None
+    if status != 200 or not isinstance(payload, dict):
+        return None, None
+    email = payload.get("email") or payload.get("preferred_username")
+    return (str(email) if email else None), (
+        str(payload.get("sub")) if payload.get("sub") else None
+    )
 
 
 async def logout() -> None:
@@ -543,20 +814,16 @@ async def logout() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Model catalog (ingrazzio /llm/v1/models)
+# Model catalog
 # ---------------------------------------------------------------------------
 
-# Only OpenAI-chat-shaped APIs are exposed to ctx; the ingrazzio catalog also
-# lists Anthropic/XAI/Vertex/Bedrock protocols that need different wire formats.
-_CHAT_APIS = {"OPENAI_COMPLETIONS", "VLLM_COMPLETIONS"}
-_PROTOCOLS = {"OPENAI", "VLLM"}
-
-# The catalog lists every model the gateway *can* route, but the free lite
-# license only unlocks a couple of them — the rest return 477 "Out of quota".
-# Probe each chat model once with a 1-token request and cache the verdict.
+# Probe cache: the gateway lists every model the license *could* route, but the
+# free tier only answers 200 for gpt-6-luna and 477 "Out of quota" elsewhere.
 _PROBE_CACHE = "junie_probe.json"
 _PROBE_TTL_S = 24 * 3600
 _PROBE_MAX_TOKENS = 8
+
+_NON_CHAT_MARKERS = ("embedding", "whisper", "transcribe", "tts", "dall-e", "moderation")
 
 
 def _probe_cache_path() -> Path:
@@ -587,115 +854,158 @@ def _write_probe_cache(results: dict[str, Any]) -> None:
         pass
 
 
-async def _probe_model(session: Any, model: dict[str, Any], token: str) -> tuple[str, bool]:
-    """Return (snapshot, usable) for one catalog entry."""
+def _wire_path(vendor: str, model_id: str) -> str:
+    if vendor == "anthropic":
+        return _MESSAGES_PATH
+    if model_id.startswith(_RESPONSES_PREFIX):
+        return _RESPONSES_PATH
+    return _CHAT_PATH
+
+
+def _base_url_for_api(api: str) -> str:
+    """Transport root for a wire protocol.
+
+    The OpenAI SDKs append ``/responses`` or ``/chat/completions`` to
+    ``base_url`` (so it must include ``/v1``), while the Anthropic SDK posts to
+    an absolute ``/v1/messages`` path (so its root must not).
+    """
+    return _INGRAZZIO_BASE if api == "anthropic" else f"{_INGRAZZIO_BASE}/v1"
+
+
+def _api_for(vendor: str, model_id: str) -> str:
+    if vendor == "anthropic":
+        return "anthropic"
+    if _wire_path(vendor, model_id) == _RESPONSES_PATH:
+        return "openai-responses"
+    return "openai-sdk"
+
+
+def _probe_body(path: str, model_id: str) -> dict[str, Any]:
+    if path == _RESPONSES_PATH:
+        return {"model": model_id, "input": "hi", "max_output_tokens": 16, "store": False}
+    if path == _MESSAGES_PATH:
+        return {
+            "model": model_id,
+            "max_tokens": _PROBE_MAX_TOKENS,
+            "messages": [{"role": "user", "content": "hi"}],
+        }
+    return {
+        "model": model_id,
+        "messages": [{"role": "user", "content": "hi"}],
+        "max_completion_tokens": _PROBE_MAX_TOKENS,
+        "stream": False,
+    }
+
+
+async def _probe_model(
+    session: Any, model: dict[str, Any], token: str, free: bool
+) -> tuple[str, bool]:
     import aiohttp
 
-    snapshot = model["snapshot"]
-    url = model["route_url"]
-    if url.endswith("/responses"):
-        body: dict[str, Any] = {
-            "model": snapshot,
-            "input": "hi",
-            "max_output_tokens": 16,
-            "store": False,
-        }
-    else:
-        body = {
-            "model": snapshot,
-            "messages": [{"role": "user", "content": "hi"}],
-            "max_completion_tokens": _PROBE_MAX_TOKENS,
-            "stream": False,
-        }
+    key = f"{model['vendor']}:{model['id']}"
+    url = f"{_INGRAZZIO_BASE}{model['path']}"
+    headers = junie_headers(token, free=free, vendor=model["vendor"], stream=False, listing=False)
     try:
         async with session.post(
             url,
-            json=body,
-            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-            timeout=aiohttp.ClientTimeout(total=15),
+            json=_probe_body(model["path"], model["id"]),
+            headers=headers,
+            timeout=aiohttp.ClientTimeout(total=20),
         ) as resp:
             await resp.read()
-            return snapshot, resp.status == 200
+            return key, resp.status == 200
     except Exception:
-        return snapshot, False
+        return key, False
 
 
-async def _filter_free_models(models: list[dict[str, Any]], token: str) -> list[dict[str, Any]]:
-    """Probe the catalog and keep only models the lite license can run."""
+async def _filter_usable_models(
+    models: list[dict[str, Any]], token: str, free: bool
+) -> list[dict[str, Any]]:
+    """Probe the listings and keep only models the current license can run."""
     import aiohttp
 
     cached = _read_probe_cache()
-    todo = [m for m in models if m["snapshot"] not in cached]
+    todo = [m for m in models if f"{m['vendor']}:{m['id']}" not in cached]
     results = dict(cached)
     if todo:
         async with aiohttp.ClientSession() as session:
-            verdicts = await asyncio.gather(*(_probe_model(session, m, token) for m in todo))
-        for snapshot, ok in verdicts:
-            results[snapshot] = ok
+            verdicts = await asyncio.gather(*(_probe_model(session, m, token, free) for m in todo))
+        for key, ok in verdicts:
+            results[key] = ok
         _write_probe_cache(results)
-    return [m for m in models if results.get(m["snapshot"]) is True]
+    return [m for m in models if results.get(f"{m['vendor']}:{m['id']}") is True]
 
 
-def _catalog_to_models(payload: dict[str, Any]) -> list[dict[str, Any]]:
+def _listing_to_models(payload: dict[str, Any], vendor: str) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
-    for proto in payload.get("protocols", []):
-        protocol = str(proto.get("protocol") or "")
-        if protocol not in _PROTOCOLS:
+    for item in payload.get("data") or []:
+        model_id = str(item.get("id") or "")
+        if not model_id or any(marker in model_id.lower() for marker in _NON_CHAT_MARKERS):
             continue
-        base_path = str(proto.get("basePath") or "")
-        for model in proto.get("models", []):
-            apis = set(model.get("apis") or [])
-            if not (apis & _CHAT_APIS):
-                continue
-            snapshot = str(model.get("snapshot") or "")
-            if not snapshot:
-                continue
-            # gpt-6-luna rejects function tools with reasoning_effort on
-            # /chat/completions; the Responses API accepts both, so route the
-            # OPENAI protocol there.  VLLM (Qwen) has no /responses endpoint.
-            if "OPENAI_RESPONSES" in apis:
-                route_path = "responses"
-                api = "openai-responses"
-            else:
-                route_path = "chat/completions"
-                # VLLM has no /responses; force the chat-completions transport
-                # even though the provider default is openai-responses.
-                api = "openai-sdk"
-            out.append(
-                {
-                    "id": snapshot,
-                    "name": str(model.get("displayName") or snapshot),
-                    "snapshot": snapshot,
-                    "route_url": f"{_INGRAZZIO_BASE}/{base_path}/{route_path}",
-                    "api": api,
-                    "is_free": True,  # lite license only exposes free models here
-                    "protocol": protocol,
-                }
-            )
+        path = _wire_path(vendor, model_id)
+        api = _api_for(vendor, model_id)
+        out.append(
+            {
+                "id": model_id,
+                "name": str(item.get("display_name") or item.get("name") or model_id),
+                "vendor": vendor,
+                "path": path,
+                "route_url": f"{_INGRAZZIO_BASE}{path}",
+                "base_url": _base_url_for_api(api),
+                "api": api,
+                "is_free": model_id == _JUNIE_LITE_MODEL,
+                "context_length": int(item.get("context_length") or 0),
+            }
+        )
     return out
 
 
-async def list_junie_models() -> list[dict[str, Any]]:
-    """Fetch the ingrazzio catalog and return chat-capable models."""
+async def _fetch_listing(
+    session: Any, vendor: str, token: str, free: bool
+) -> list[dict[str, Any]]:
     import aiohttp
 
-    token = await get_valid_junie_token()
-    if not token:
+    url = f"{_INGRAZZIO_BASE}{_MODELS_PATH}"
+    headers = junie_headers(token, free=free, vendor=vendor, stream=False)
+    try:
+        async with session.get(
+            url, headers=headers, timeout=aiohttp.ClientTimeout(total=_REQUEST_TIMEOUT)
+        ) as resp:
+            if resp.status != 200:
+                log.debug("Junie %s listing returned %s", vendor, resp.status)
+                return []
+            payload = await resp.json(content_type=None)
+    except Exception as exc:
+        log.debug("Junie %s listing failed: %s", vendor, exc)
         return []
-    headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
-    async with (
-        aiohttp.ClientSession() as session,
-        session.get(
-            _INGRAZZIO_MODELS_URL,
-            headers=headers,
-            timeout=aiohttp.ClientTimeout(total=_REQUEST_TIMEOUT),
-        ) as resp,
-    ):
-        if resp.status != 200:
-            return []
-        payload = await resp.json(content_type=None)
-    models = _catalog_to_models(payload)
-    return await _filter_free_models(models, token)
+    if not isinstance(payload, dict):
+        return []
+    return _listing_to_models(payload, vendor)
+
+
+async def list_junie_models() -> list[dict[str, Any]]:
+    """Fetch the vendor listings and return the models this license can run."""
+    import aiohttp
+
+    creds = await get_valid_junie_credentials()
+    if creds is None or not creds.token:
+        return []
+    free = creds.license_free
+    async with aiohttp.ClientSession() as session:
+        listings = await asyncio.gather(
+            *(_fetch_listing(session, vendor, creds.token, free) for vendor in _VENDORS.values())
+        )
+    seen: set[str] = set()
+    models: list[dict[str, Any]] = []
+    for entries in listings:
+        for entry in entries:
+            if entry["id"] in seen:
+                continue
+            seen.add(entry["id"])
+            models.append(entry)
+    models = await _filter_usable_models(models, creds.token, free)
+    save_junie_credentials(creds)  # persist refreshed tokens / license info
+    return models
 
 
 def list_junie_models_sync() -> list[dict[str, Any]]:
@@ -703,26 +1013,31 @@ def list_junie_models_sync() -> list[dict[str, Any]]:
     try:
         return asyncio.run(list_junie_models())
     except RuntimeError:
-        # Already inside an event loop - use the cached grazie token.
+        # Already inside an event loop: use blocking urllib on the cached token.
         token = get_valid_junie_token_sync()
         if not token:
             return []
         import urllib.request
 
-        req = urllib.request.Request(
-            _INGRAZZIO_MODELS_URL,
-            headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=10.0) as resp:
-                payload = json.loads(resp.read())
-        except Exception:
-            return []
-        models = _catalog_to_models(payload)
-        # Sync path: apply whatever probe verdicts are already cached; a fresh
-        # probe needs the async path (model fetcher calls this inside
-        # asyncio.run when no loop is running, so asyncio.run works there).
+        free = _cached_license_free()
+        models: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for vendor in _VENDORS.values():
+            headers = junie_headers(token, free=free, vendor=vendor, stream=False)
+            req = urllib.request.Request(f"{_INGRAZZIO_BASE}{_MODELS_PATH}", headers=headers)
+            try:
+                with urllib.request.urlopen(req, timeout=10.0) as resp:
+                    payload = json.loads(resp.read())
+            except Exception:
+                continue
+            if not isinstance(payload, dict):
+                continue
+            for entry in _listing_to_models(payload, vendor):
+                if entry["id"] in seen:
+                    continue
+                seen.add(entry["id"])
+                models.append(entry)
         cached = _read_probe_cache()
         if cached:
-            models = [m for m in models if cached.get(m["snapshot"]) is True]
+            models = [m for m in models if cached.get(f"{m['vendor']}:{m['id']}") is True]
         return models

@@ -12,7 +12,7 @@ from typing import Any
 
 from vx.tui import ansi, cache
 from vx.tui import theme as _theme
-from vx.tui.latex import preprocess_latex
+from vx.tui.latex import DISPLAY_BREAK, preprocess_latex
 
 _FENCE_RE = re.compile(r"^(?P<indent>[ ]{0,3})(?P<marker>`{3,}|~{3,})(?P<info>.*)$")
 _HEADING_RE = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$")
@@ -434,6 +434,13 @@ def render(text: str, cols: int) -> list[str]:
     def flush_paragraph() -> None:
         nonlocal paragraph
         if not paragraph:
+            return
+        if any(DISPLAY_BREAK in item for item in paragraph):
+            # A display grid is emitted verbatim: its rows carry NBSP padding
+            # and a hanging indent that ``strip``/reflow would destroy.
+            for chunk in "".join(paragraph).split(DISPLAY_BREAK):
+                rows.extend(ansi.wrap_cached(_inline(chunk), cols) or [""])
+            paragraph = []
             return
         joined = " ".join(x.strip() for x in paragraph)
         paragraph = []

@@ -20,6 +20,7 @@ import logging
 import shutil
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from dataclasses import replace as dc_replace
 from pathlib import Path
@@ -214,6 +215,8 @@ class SwarmEngine:
         self._lock = asyncio.Lock()
         self._closed = False
         self.created_at = time.time()
+        self._all_idle_callback: Callable[[], None] | None = None
+        self._all_idle_notified = False
         #: ``async (member, event) -> ApprovalResponse | None``, installed by an
         #: interactive UI that wants to review what workers run. ``None`` keeps
         #: the unattended default: approve, because the brief is the permission.
@@ -542,11 +545,30 @@ class SwarmEngine:
         ]
 
     def _save_row(self, member: Member) -> None:
-        if member.name == mn.COORDINATOR:
+        if member.name != mn.COORDINATOR:
+            member.row.state = member.state
+            with contextlib.suppress(Exception):
+                self.board.upsert(member.row)
+        self._check_all_idle()
+
+    def set_all_idle_callback(self, callback: Callable[[], None] | None) -> None:
+        """Notify the host once when every live worker is waiting or stopped."""
+        self._all_idle_callback = callback
+        self._check_all_idle()
+
+    def _check_all_idle(self) -> None:
+        workers = [member for member in self.members.values() if not member.row.killed]
+        all_idle = bool(workers) and all(member.state in (WAITING, STOPPED) for member in workers)
+        if not all_idle:
+            self._all_idle_notified = False
             return
-        member.row.state = member.state
-        with contextlib.suppress(Exception):
-            self.board.upsert(member.row)
+        if self._all_idle_notified or self._all_idle_callback is None:
+            return
+        self._all_idle_notified = True
+        try:
+            self._all_idle_callback()
+        except Exception:
+            log.exception("all-idle callback failed")
 
     def _free_name(self, wanted: str) -> str:
         base = _clean_name(wanted)
@@ -674,6 +696,7 @@ class SwarmEngine:
         member.task = asyncio.create_task(self._member_loop(member), name=f"swarm-{spawn.name}")
         self.members[spawn.name] = member
         self.board.upsert(row)
+        self._check_all_idle()
         return member
 
     async def kill(self, name: str, actor: str = mn.COORDINATOR) -> str:
