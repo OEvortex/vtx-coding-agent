@@ -51,6 +51,29 @@ class GenerationResponse:
     reasoning_content: str = ""
 
 
+#: Metadata keys that are legal on the Chat Completions wire, per role.
+#:
+#: ``Message.metadata`` is an internal carrier: it also holds replay payloads
+#: (``reasoning_items``, ``thinking_blocks``) and flags (``is_error``) that have
+#: no meaning in a chat message. Splatting all of it into the JSON body made
+#: strict providers reject the whole request with "unrecognized field", so the
+#: wire copy is filtered through this allow-list.
+_WIRE_METADATA: dict[str, frozenset[str]] = {
+    "assistant": frozenset({"tool_calls", "reasoning_content", "name", "refusal"}),
+    "tool": frozenset({"tool_call_id", "name"}),
+    "function": frozenset({"name"}),
+    "system": frozenset({"name"}),
+    "user": frozenset({"name"}),
+}
+
+
+def _wire_metadata(role: str, metadata: dict[str, Any] | None) -> dict[str, Any]:
+    if not metadata:
+        return {}
+    allowed = _WIRE_METADATA.get((role or "").lower(), frozenset({"name"}))
+    return {k: v for k, v in metadata.items() if k in allowed and v is not None}
+
+
 class BaseLLMSDK(ABC):
     def __init__(self, api_key: str, base_url: str | None = None):
         self.api_key = api_key
@@ -78,13 +101,16 @@ class BaseLLMSDK(ABC):
     def get_available_models(self) -> list[str]: ...
 
     def convert_messages_to_dict(self, messages: list[Message]) -> list[dict]:
-        result = []
+        result: list[dict] = []
         for msg in messages:
+            extra = _wire_metadata(msg.role, msg.metadata)
             if msg.image_parts:
-                content: list[dict[str, Any]] = [{"type": "text", "text": msg.content}]
+                parts: list[dict[str, Any]] = []
+                if msg.content:
+                    parts.append({"type": "text", "text": msg.content})
                 for image_url in msg.image_parts:
-                    content.append({"type": "image_url", "image_url": {"url": image_url}})
-                result.append({"role": msg.role, "content": content, **(msg.metadata or {})})
+                    parts.append({"type": "image_url", "image_url": {"url": image_url}})
+                result.append({"role": msg.role, "content": parts, **extra})
             else:
-                result.append({"role": msg.role, "content": msg.content, **(msg.metadata or {})})
+                result.append({"role": msg.role, "content": msg.content, **extra})
         return result

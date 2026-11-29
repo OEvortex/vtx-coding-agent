@@ -235,7 +235,9 @@ class OpenAISDKProvider(BaseProvider):
 
         config = GenerationConfig(
             model=self.config.model,
-            temperature=temp or 0.7,
+            # ``temp or 0.7`` silently turned an explicit 0.0 (the deterministic
+            # setting) back into 0.7.
+            temperature=temp if temp is not None else 0.7,
             max_tokens=max_tok,
             thinking_level=thinking_level or self.config.thinking_level,
             thinking_level_map=self.config.thinking_level_map,

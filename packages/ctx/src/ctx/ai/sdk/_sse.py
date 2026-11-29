@@ -1,4 +1,4 @@
-"""Incremental SSE decoder shared by the raw-HTTP OpenAI SDKs.
+"""Incremental SSE decoder shared by the raw-HTTP LLM SDKs.
 
 The wire format is line-based UTF-8, and the interesting failure is not a
 malformed line but a stream that *stops*: a proxy resets the connection, a
@@ -22,6 +22,21 @@ from typing import Any
 import aiohttp
 
 
+class StreamTruncatedError(RuntimeError):
+    """The response body ended before the provider said it was finished.
+
+    A cut stream used to look exactly like a completed one: the last delta was
+    displayed, the connection closed, and the turn ended mid-sentence with no
+    error anywhere. There is no way to tell the two apart from the chunks
+    alone, so the transport records what it saw and raises this; the caller
+    turns it into a resumable partial answer instead of a half reply saved as
+    a successful turn.
+
+    Shared by every transport (Chat Completions, Responses, Anthropic) so a
+    provider wrapper can catch one class for all of them.
+    """
+
+
 @dataclass
 class SSEState:
     """What the decoder saw, so a caller can tell a finished stream from a cut one."""
@@ -38,6 +53,18 @@ class SSEState:
     #: this way is a strong hint the connection died rather than the stream ended.
     incomplete_tail: bool = False
 
+    def looks_cut(self, *, finished: bool) -> bool:
+        """Whether a stream that ended without ``finished`` was interrupted.
+
+        Empty bodies are *not* cut: nothing was shown, so the turn runner's own
+        empty-response retry is the right handler. A body that delivered
+        anything (or stopped mid-line) and then ended without the provider's
+        terminal marker was interrupted.
+        """
+        if finished or self.done:
+            return False
+        return self.events > 0 or self.incomplete_tail
+
 
 async def iter_sse_json(
     response: aiohttp.ClientResponse, state: SSEState | None = None
@@ -48,6 +75,11 @@ async def iter_sse_json(
     or a line. Blank lines are skipped, ``[DONE]`` is recorded in ``state`` rather
     than yielded, and a malformed payload is counted instead of raising: one bad
     frame should not discard the rest of a working stream.
+
+    Lines are dispatched one at a time rather than accumulated until a blank
+    line. Every provider ctx talks to puts one JSON object per ``data:`` line,
+    and several send no blank-line separators at all — accumulating would merge
+    a whole answer into a single frame that never parses.
     """
     state = state if state is not None else SSEState()
     decoder = codecs.getincrementaldecoder("utf-8")("replace")
@@ -57,7 +89,9 @@ async def iter_sse_json(
         line = line.rstrip("\r")
         if not line.startswith("data:"):
             return None
-        data = line[5:].strip()
+        # SSE allows ``data:payload`` with no space after the colon; providers
+        # that emit it that way used to have every frame silently dropped.
+        data = line[5:].lstrip()
         if not data:
             return None
         if data == "[DONE]":

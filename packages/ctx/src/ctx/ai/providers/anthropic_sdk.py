@@ -7,6 +7,7 @@ import aiohttp
 
 from ctx.ai.base import BaseProvider, LLMStream, ProviderConfig, resolve_api_key
 from ctx.ai.providers.sanitize import sanitize_surrogates
+from ctx.ai.sdk._sse import StreamTruncatedError
 from ctx.ai.sdk.anthropic import AnthropicSDK
 from ctx.ai.sdk.base import GenerationConfig
 from ctx.ai.sdk.base import Message as SDKMessage
@@ -199,6 +200,10 @@ class AnthropicSDKProvider(BaseProvider):
         stop_reason: StopReason = StopReason.STOP
         # anthropic block index -> {"id", "name", "logical", "args"}
         tool_use_blocks: dict[int, dict[str, Any]] = {}
+        # A monotonic counter, not ``len(tool_use_blocks)``: entries are removed
+        # on content_block_stop, so two tool calls in one message both got
+        # logical index 0 and the agent overwrote the first with the second.
+        next_logical_index = 0
 
         try:
             async for event in response:
@@ -224,7 +229,8 @@ class AnthropicSDKProvider(BaseProvider):
                     if block.get("type") == "tool_use":
                         from ctx.ai.streaming_json import ToolCallArgumentsStream
 
-                        logical_index = len(tool_use_blocks)
+                        logical_index = next_logical_index
+                        next_logical_index += 1
                         tool_use_blocks[event.get("index", 0)] = {
                             "id": block.get("id", ""),
                             "name": block.get("name", ""),
@@ -287,8 +293,24 @@ class AnthropicSDKProvider(BaseProvider):
                             ),
                         )
 
+                elif event_type == "error":
+                    # An error frame carries the reason the stream is stopping
+                    # (overloaded, policy, invalid request). Ignoring it made a
+                    # mid-answer failure look like a normal end of turn.
+                    error = event.get("error") or {}
+                    if isinstance(error, dict):
+                        detail = error.get("message") or error.get("type") or str(error)
+                    else:
+                        detail = str(error)
+                    yield StreamError(error=f"Anthropic stream error: {detail}")
+                    return
+
             yield StreamDone(stop_reason=stop_reason)
 
+        except StreamTruncatedError as e:
+            # The stream ended without message_stop: what arrived is real text,
+            # so the turn runner is told it may continue instead of stopping.
+            yield StreamError(error=format_error(e), truncated=True)
         except Exception as e:
             yield StreamError(error=format_error(e))
 

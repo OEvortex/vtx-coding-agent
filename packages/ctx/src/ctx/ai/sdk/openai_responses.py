@@ -35,14 +35,28 @@ from typing import Any
 import aiohttp
 
 from ctx.ai.provider_hooks import prepare_request
-from ctx.ai.sdk._sse import iter_sse_json
+from ctx.ai.sdk._sse import SSEState, StreamTruncatedError, iter_sse_json
 from ctx.ai.sdk.base import BaseLLMSDK, GenerationConfig, GenerationResponse, Message, ToolCall
-from ctx.ai.sdk.openai import _retry_on_transient
+from ctx.ai.sdk.openai import _downgrade_body, _retry_on_transient
 from ctx.ai.thinking import clamp_thinking_level, get_supported_thinking_levels, is_budget_level
 
 logger = logging.getLogger(__name__)
 
 _DEFAULT_MODEL = "gpt-5"
+_MAX_PARAM_FALLBACKS = 3
+
+#: (wire key, replacement or None). Gateways in front of the Responses API are
+#: far from uniform, and a single rejected optional field used to fail the whole
+#: turn before the model was ever called.
+_PARAM_FALLBACKS: tuple[tuple[str, str | None], ...] = (
+    ("include", None),
+    ("store", None),
+    ("truncation", None),
+    ("text", None),
+    ("reasoning", None),
+    ("parallel_tool_calls", None),
+    ("prompt_cache_key", None),
+)
 
 
 class OpenAIResponsesSDK(BaseLLMSDK):
@@ -73,7 +87,11 @@ class OpenAIResponsesSDK(BaseLLMSDK):
             # authenticates with ``Api-Key`` and rejects the bearer).
             self._client = aiohttp.ClientSession(
                 base_url=f"{self.base_url.rstrip('/')}/",
-                timeout=aiohttp.ClientTimeout(total=None, connect=30, sock_read=60),
+                # ``sock_read`` is deliberately unset: a reasoning model can be
+                # silent for minutes before its first byte and a read timeout
+                # there aborted the stream mid-turn. Stall detection lives in
+                # the turn runner, which knows how long the model may be quiet.
+                timeout=aiohttp.ClientTimeout(total=None, connect=30, sock_read=None),
             )
         return self._client
 
@@ -294,6 +312,9 @@ class OpenAIResponsesSDK(BaseLLMSDK):
             "has_function_call": False,
             "usage": None,
             "finish_reason": None,
+            # Number of reasoning summary parts seen, so the part separator only
+            # appears between parts instead of in front of the first one.
+            "summary_parts": 0,
         }
 
     def _open_tool_call(
@@ -316,6 +337,11 @@ class OpenAIResponsesSDK(BaseLLMSDK):
         }
         state["tool_count"] += 1
         state["calls"][item_id] = call
+        # The delta events address the item by ``item_id``, while ``output_item``
+        # events may carry only the index. Registering both keys keeps the
+        # argument stream attached whichever spelling arrives first.
+        if item.get("id"):
+            state["calls"].setdefault(str(item["id"]), call)
         state["has_function_call"] = True
         chunks = [
             {
@@ -357,6 +383,7 @@ class OpenAIResponsesSDK(BaseLLMSDK):
         ):
             delta = event.get("delta") or event.get("text") or ""
             if delta:
+                state["summary_parts"] = state.get("summary_parts", 0) + 1
                 chunks.append({"type": "reasoning", "content": delta})
 
         elif etype == "response.output_item.added":
@@ -364,11 +391,19 @@ class OpenAIResponsesSDK(BaseLLMSDK):
             if item.get("type") == "function_call":
                 item_id = item.get("id") or f"idx-{event.get('output_index', 0)}"
                 _call, open_chunks = self._open_tool_call(state, item_id, item)
+                state["calls"].setdefault(f"idx-{event.get('output_index', 0)}", _call)
                 chunks.extend(open_chunks)
 
         elif etype == "response.function_call_arguments.delta":
-            item_id = event.get("item_id")
+            item_id = event.get("item_id") or f"idx-{event.get('output_index', 0)}"
             call = state["calls"].get(item_id)
+            if call is None and event.get("delta"):
+                # A delta for an item we never saw announced used to be dropped,
+                # which lost argument text and left the tool call truncated.
+                call, open_chunks = self._open_tool_call(
+                    state, item_id, {"id": item_id, "name": event.get("name", "")}
+                )
+                chunks.extend(open_chunks)
             if call is not None and event.get("delta"):
                 partial = call["args"].append(event["delta"])
                 chunks.append(
@@ -402,8 +437,10 @@ class OpenAIResponsesSDK(BaseLLMSDK):
                     )
 
         elif etype == "response.reasoning_summary_part.done":
-            # Separator between summary parts
-            chunks.append({"type": "reasoning", "content": "\n\n"})
+            # Separator between summary parts — only once a part was actually
+            # sent, otherwise the block opened with stray blank lines.
+            if state.get("summary_parts"):
+                chunks.append({"type": "reasoning", "content": "\n\n"})
 
         elif etype == "response.output_item.done":
             item = event.get("item") or {}
@@ -462,12 +499,15 @@ class OpenAIResponsesSDK(BaseLLMSDK):
                 else None
             )
             if status == "incomplete":
-                # Only max_output_tokens maps to length; everything else is error
+                # Only max_output_tokens maps to length; everything else stopped
+                # the answer for a reason the user has to see.
                 if incomplete_reason == "max_output_tokens":
                     state["finish_reason"] = "length"
                 else:
-                    state["finish_reason"] = "error"
-                    state["error"] = incomplete_reason or "incomplete"
+                    details = resp_obj.get("incomplete_details") or {}
+                    raise RuntimeError(
+                        f"OpenAI Responses stopped early: {details.get('reason') or 'incomplete'}"
+                    )
             else:
                 state["finish_reason"] = "tool_calls" if state["has_function_call"] else "stop"
             # Terminal chunks are emitted in-step.
@@ -589,8 +629,13 @@ class OpenAIResponsesSDK(BaseLLMSDK):
         self, payload: dict[str, Any], headers: dict[str, str] | None = None
     ) -> AsyncGenerator[dict[str, Any], None]:
         state = self._new_stream_state()
+        # Without a state object the Responses transport could not tell a
+        # finished stream from a cut one, and every reset connection was
+        # reported as a normal end of turn.
+        sse = SSEState()
         finish_emitted = False
         usage_emitted = False
+        emitted = False
         body, sdk_headers = self._http_request_args(payload)
         body["stream"] = True
         request_headers = dict(headers or {})
@@ -598,32 +643,29 @@ class OpenAIResponsesSDK(BaseLLMSDK):
             request_headers.update(sdk_headers)
         if not request_headers:
             request_headers = self._request_headers(None, None)
-        request_kwargs: dict[str, Any] = {"json": body, "headers": request_headers}
         try:
-            # Hold the response open for the whole generator: the `async with`
-            # closes it only once the SSE body is fully consumed (or the
-            # generator is closed/cancelled).
-            async def _open_stream() -> aiohttp.ClientResponse:
-                response = await self.client.post(self._endpoint("responses"), **request_kwargs)
-                if response.status >= 400:
-                    error_body = await response.text()
-                    response.release()
-                    raise RuntimeError(
-                        f"OpenAI Responses API error {response.status}: {error_body[:300]}"
-                    )
-                return response
-
-            response = await _retry_on_transient(_open_stream)
+            response = await self._open_response(body, request_headers)
             try:
-                async for event in iter_sse_json(response):
+                async for event in iter_sse_json(response, sse):
                     for chunk in self._stream_step(state, event):
                         if chunk["type"] == "finish_reason":
                             finish_emitted = True
                         elif chunk["type"] == "usage":
                             usage_emitted = True
+                        else:
+                            emitted = True
                         yield chunk
             finally:
-                response.release()
+                # ``release()`` returns a partially-read body to the pool; a
+                # cut stream must not be pooled as if it were complete.
+                response.close()
+
+            if not finish_emitted and not sse.done and (emitted or sse.events):
+                raise StreamTruncatedError(
+                    "the Responses stream ended without a terminal event "
+                    "(response.completed / incomplete / failed): the connection "
+                    "was most likely reset, or the provider closed it early"
+                )
 
             # Terminal flush — only for streams that
             # never sent a terminal event.
@@ -634,6 +676,41 @@ class OpenAIResponsesSDK(BaseLLMSDK):
                 yield {"type": "finish_reason", "finish_reason": reason}
         except (GeneratorExit, asyncio.CancelledError):
             return
+        except (aiohttp.ClientError, TimeoutError, ConnectionError) as exc:
+            if emitted or sse.events:
+                raise StreamTruncatedError(
+                    f"the connection dropped mid-stream: {type(exc).__name__}: {exc}"
+                ) from exc
+            raise
+
+    async def _open_response(
+        self, body: dict[str, Any], headers: dict[str, str]
+    ) -> aiohttp.ClientResponse:
+        """Open the streaming response, shedding optional params the gateway rejects."""
+        for attempt in range(_MAX_PARAM_FALLBACKS + 1):
+            current = body
+            tried: set[str] = set()
+
+            async def _open(current: dict[str, Any] = current) -> aiohttp.ClientResponse:
+                response = await self.client.post(
+                    self._endpoint("responses"), json=current, headers=headers
+                )
+                if response.status >= 400:
+                    error_body = await response.text()
+                    response.release()
+                    raise RuntimeError(
+                        f"OpenAI Responses API error {response.status}: {error_body[:300]}"
+                    )
+                return response
+
+            try:
+                return await _retry_on_transient(_open)
+            except RuntimeError as exc:
+                downgraded = _downgrade_body(current, str(exc), tried, _PARAM_FALLBACKS)
+                if downgraded is None or attempt == _MAX_PARAM_FALLBACKS:
+                    raise
+                body = downgraded
+        raise RuntimeError("OpenAI Responses request could not be built for this provider")
 
     def get_available_models(self) -> list[str]:
         return []

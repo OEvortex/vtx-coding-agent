@@ -12,20 +12,75 @@ from typing import Any
 import aiohttp
 
 from ctx.ai.provider_hooks import prepare_request
-from ctx.ai.sdk._sse import SSEState, iter_sse_json
+from ctx.ai.sdk._sse import SSEState, StreamTruncatedError, iter_sse_json
 from ctx.ai.sdk.base import BaseLLMSDK, GenerationConfig, GenerationResponse, Message, ToolCall
 from ctx.ai.thinking import OPENAI_COMPLETIONS, resolve_reasoning_params
 
 logger = logging.getLogger(__name__)
 
+__all__ = ["OpenAISDK", "StreamTruncatedError"]
+
 _DEFAULT_MODEL = "gpt-4o"
 _MAX_RETRIES = 3
 _RETRY_BASE_DELAY = 1.0
 _ERROR_BODY_LIMIT = 300
+#: How many times a request may be re-sent with an unsupported parameter
+#: removed. Gateways differ wildly in which optional fields they implement,
+#: and a 400 for one unknown key used to fail the whole turn.
+_MAX_PARAM_FALLBACKS = 3
+
+#: (wire key, replacement key or None to drop it). Only consulted when the
+#: provider's own error body names the parameter, so an unrelated 400 is never
+#: silently rewritten into a different request.
+_PARAM_FALLBACKS: tuple[tuple[str, str | None], ...] = (
+    ("max_completion_tokens", "max_tokens"),
+    ("max_tokens", "max_completion_tokens"),
+    ("stream_options", None),
+    ("reasoning_effort", None),
+    ("parallel_tool_calls", None),
+    ("store", None),
+    ("temperature", None),
+    ("top_p", None),
+)
+
+
+def _downgrade_body(
+    body: dict[str, Any],
+    error_text: str,
+    tried: set[str] | None = None,
+    params: tuple[tuple[str, str | None], ...] | None = None,
+) -> dict[str, Any] | None:
+    """A copy of ``body`` with the parameter the provider rejected removed.
+
+    Returns ``None`` when the error does not name a known-optional parameter, so
+    a genuine request error still surfaces unchanged. ``tried`` stops the
+    rename fallbacks from ping-ponging between ``max_tokens`` and
+    ``max_completion_tokens`` forever on a provider that accepts neither.
+    """
+    tried = tried if tried is not None else set()
+    lowered = error_text.lower()
+    for key, replacement in params if params is not None else _PARAM_FALLBACKS:
+        if key not in body or key in tried:
+            continue
+        if key not in lowered and key.replace("_", " ") not in lowered:
+            continue
+        new_body = dict(body)
+        value = new_body.pop(key)
+        if replacement is not None:
+            new_body.setdefault(replacement, value)
+        tried.add(key)
+        logger.warning("Provider rejected %r; retrying without it (%s)", key, error_text[:160])
+        return new_body
+    return None
 
 
 def _is_transient_error(e: Exception) -> bool:
     msg = str(e).lower()
+    # Status codes appear in the message built by the transport; a retryable
+    # status must be retried here too, or a single 503 fails the whole turn
+    # before the agent's own open-retry loop ever sees it.
+    if any(f" {code}" in msg for code in (429, 500, 502, 503, 504, 529)):
+        return True
     return any(
         s in msg
         for s in [
@@ -70,6 +125,33 @@ async def _retry_on_transient(coro_factory, max_retries: int = _MAX_RETRIES) -> 
         raise last_error
 
 
+def _first_choice(completion: dict[str, Any]) -> dict[str, Any]:
+    """The first choice, or a real error when the provider sent none.
+
+    A 200 with an empty ``choices`` list happens (content filters, some
+    gateways' error envelopes). Indexing it raised ``KeyError: 'choices'``,
+    which the caller reported as a generation failure with no explanation.
+    """
+    choices = completion.get("choices")
+    if not choices:
+        detail = completion.get("error") or completion.get("detail") or completion
+        raise RuntimeError(f"the provider returned no choices: {str(detail)[:300]}")
+    return choices[0]
+
+
+def _text_of(value: Any) -> str:
+    """Coerce a wire content field to text (some gateways send part lists)."""
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list):
+        return "".join(
+            part.get("text", "") if isinstance(part, dict) else str(part) for part in value
+        )
+    return str(value)
+
+
 def _normalize_usage(usage: Any) -> dict[str, Any]:
     """Flatten OpenAI chat/completions usage into the SDK's canonical token names.
 
@@ -112,39 +194,71 @@ def _normalize_usage(usage: Any) -> dict[str, Any]:
     return out
 
 
-class StreamTruncatedError(RuntimeError):
-    """The response body ended before the provider said it was finished.
-
-    A cut stream used to look exactly like a completed one: the last delta was
-    displayed, the connection closed, and the turn ended mid-sentence with no
-    error anywhere. There is no way to tell the two apart from the chunks
-    alone, so the transport records it and this is what gets raised — the
-    caller turns it into a visible error instead of a half answer saved as a
-    successful turn.
-    """
-
-
 async def _openai_stream_chunks(
     stream: AsyncIterator[dict[str, Any]], *, state: SSEState | None = None
 ) -> AsyncGenerator[dict[str, Any], None]:
     from ctx.ai.phase_parser import (
         INLINE_THINK_SIGNATURE,
         ResponseDelta,
-        ResponseEnd,
-        ResponseStart,
         ThinkDelta,
         ThinkEnd,
         ThinkingPhaseParser,
-        ThinkStart,
     )
 
     # Per tool call: accumulated ToolCallArgumentsStream plus the identity the
     # provider has emitted so far. Stream state stays off any content block.
     tool_calls_acc: dict[int, dict[str, Any]] = {}
     phase_parser = ThinkingPhaseParser()
-    think_emitted_len = 0
+    # Chars of the current thinking block already handed downstream, so the
+    # end-of-think flush only sends the remainder.
+    thinking_emitted = 0
     finish_reason: str | None = None
     emitted = False
+
+    def _to_chunks(phase_events) -> list[dict[str, Any]]:
+        """Turn splitter events into stream chunks, tracking what was shown.
+
+        Shared by the per-delta path and the end-of-body flush so both account
+        for emitted reasoning text the same way.
+        """
+        nonlocal thinking_emitted, emitted
+        out: list[dict[str, Any]] = []
+        for phase_event in phase_events:
+            if isinstance(phase_event, ThinkDelta):
+                thinking_emitted += len(phase_event.text)
+                out.append(
+                    {
+                        "type": "reasoning",
+                        "content": phase_event.text,
+                        "signature": INLINE_THINK_SIGNATURE,
+                    }
+                )
+            elif isinstance(phase_event, ThinkEnd):
+                remaining = phase_event.full_thinking[thinking_emitted:]
+                if remaining:
+                    out.append(
+                        {
+                            "type": "reasoning",
+                            "content": remaining,
+                            "signature": INLINE_THINK_SIGNATURE,
+                        }
+                    )
+                thinking_emitted = 0
+            elif isinstance(phase_event, ResponseDelta):
+                emitted = True
+                out.append({"type": "text", "content": phase_event.text})
+            # ThinkStart / ResponseStart / ResponseEnd carry no text of their own.
+        return out
+
+    def _feed_content(text: str) -> list[dict[str, Any]]:
+        """Run assistant text through the inline-think splitter.
+
+        A single delta can carry both reasoning and answer text (reasoning
+        gateways do this), so this is called independently of the reasoning
+        branch instead of in an ``elif`` that dropped the text.
+        """
+        return _to_chunks(phase_parser.feed(text))
+
     try:
         async for chunk in stream:
             # A mid-stream error frame is a failure, not a missing chunk: the
@@ -179,33 +293,9 @@ async def _openai_stream_chunks(
                     "content": reasoning_delta,
                     "signature": "reasoning_content",
                 }
-            elif delta.get("content"):
-                for phase_event in phase_parser.feed(delta["content"]):
-                    if isinstance(phase_event, ThinkStart):
-                        pass
-                    elif isinstance(phase_event, ThinkDelta):
-                        think_emitted_len += len(phase_event.text)
-                        yield {
-                            "type": "reasoning",
-                            "content": phase_event.text,
-                            "signature": INLINE_THINK_SIGNATURE,
-                        }
-                    elif isinstance(phase_event, ThinkEnd):
-                        remaining = phase_event.full_thinking[think_emitted_len:]
-                        if remaining:
-                            yield {
-                                "type": "reasoning",
-                                "content": remaining,
-                                "signature": INLINE_THINK_SIGNATURE,
-                            }
-                        think_emitted_len = 0
-                    elif isinstance(phase_event, ResponseStart):
-                        pass
-                    elif isinstance(phase_event, ResponseDelta):
-                        emitted = True
-                        yield {"type": "text", "content": phase_event.text}
-                    elif isinstance(phase_event, ResponseEnd):
-                        pass
+            if delta.get("content"):
+                for phase_chunk in _feed_content(delta["content"]):
+                    yield phase_chunk
             tc_deltas = delta.get("tool_calls")
             if tc_deltas:
                 for tc_delta in tc_deltas:
@@ -257,26 +347,24 @@ async def _openai_stream_chunks(
                             "id": acc["id"],
                             "name": acc["name"],
                         }
-        for phase_event in phase_parser.flush():
-            if isinstance(phase_event, ThinkDelta):
-                think_emitted_len += len(phase_event.text)
-                yield {
-                    "type": "reasoning",
-                    "content": phase_event.text,
-                    "signature": INLINE_THINK_SIGNATURE,
-                }
-            elif isinstance(phase_event, ThinkEnd):
-                remaining = phase_event.full_thinking[think_emitted_len:]
-                if remaining:
-                    yield {
-                        "type": "reasoning",
-                        "content": remaining,
-                        "signature": INLINE_THINK_SIGNATURE,
-                    }
-                think_emitted_len = 0
-            elif isinstance(phase_event, ResponseDelta):
-                emitted = True
-                yield {"type": "text", "content": phase_event.text}
+        # End of the body: whatever the splitter was still holding is real
+        # answer text, so it must be shown before the stream is judged.
+        for phase_chunk in _to_chunks(phase_parser.flush()):
+            yield phase_chunk
+
+        # Judge completeness *before* finalising tool calls. A cut stream
+        # leaves half-written JSON arguments, and finalising those handed the
+        # agent a tool call that could only fail (or, worse, silently ran with
+        # the arguments that happened to parse). A cut turn is now reported as
+        # recoverable instead.
+        cut = state is not None and state.looks_cut(finished=bool(finish_reason))
+        if cut:
+            raise StreamTruncatedError(
+                "the response was cut off mid-stream (no [DONE] and no "
+                f"finish_reason){'' if emitted else ' before any content'}:"
+                " the connection was most likely reset, or the provider closed "
+                "it early"
+            )
         for idx in sorted(tool_calls_acc):
             acc = tool_calls_acc[idx]
             if not acc["started"]:
@@ -295,17 +383,17 @@ async def _openai_stream_chunks(
             }
         if finish_reason:
             yield {"type": "finish_reason", "finish_reason": finish_reason}
-        elif state is not None and (emitted or state.incomplete_tail) and not state.done:
-            # Nothing said the response was complete: no ``[DONE]``, no
-            # ``finish_reason``, and the body ended in the middle of a line or
-            # after content. That is a cut connection, not a finished answer.
-            raise StreamTruncatedError(
-                "the response was cut off mid-stream (no [DONE] and no "
-                "finish_reason): the connection was most likely reset, "
-                "or the provider closed it early"
-            )
     except (GeneratorExit, asyncio.CancelledError):
         return
+    except (aiohttp.ClientError, TimeoutError, ConnectionError) as exc:
+        # The socket died mid-answer. Before this was caught, a reset mid-stream
+        # surfaced as a raw aiohttp traceback (or, worse, as a normal end of
+        # stream) instead of a resumable partial answer.
+        if emitted or (state is not None and state.events):
+            raise StreamTruncatedError(
+                f"the connection dropped mid-stream: {type(exc).__name__}: {exc}"
+            ) from exc
+        raise
     finally:
         if hasattr(stream, "close"):
             try:
@@ -363,7 +451,12 @@ class OpenAISDK(BaseLLMSDK):
             # default. DeepAI wants ``Api-Key`` and no Bearer at all.
             self._async_client = aiohttp.ClientSession(
                 base_url=f"{self.base_url.rstrip('/')}/",
-                timeout=aiohttp.ClientTimeout(total=None, connect=30, sock_read=60),
+                # ``sock_read`` is deliberately unset. A reasoning model can
+                # think for minutes before its first byte, and a read timeout
+                # there aborted the stream mid-turn: the turn looked like a
+                # provider that had answered nothing. Stall detection lives in
+                # the turn runner, which knows how long the model may be quiet.
+                timeout=aiohttp.ClientTimeout(total=None, connect=30, sock_read=None),
             )
         return self._async_client
 
@@ -464,11 +557,7 @@ class OpenAISDK(BaseLLMSDK):
         stack = AsyncExitStack()
         state = SSEState()
         try:
-
-            async def _open() -> aiohttp.ClientResponse:
-                return await stack.enter_async_context(self._post_stream(url, body, headers))
-
-            resp = await _retry_on_transient(_open)
+            resp = await self._open_stream(stack, url, body, headers)
             async for chunk in _openai_stream_chunks(iter_sse_json(resp, state), state=state):
                 yield chunk
         except (GeneratorExit, asyncio.CancelledError):
@@ -476,22 +565,61 @@ class OpenAISDK(BaseLLMSDK):
         finally:
             await stack.aclose()
 
+    async def _open_stream(
+        self, stack: AsyncExitStack, url: str, body: dict[str, Any], headers: dict[str, str]
+    ) -> aiohttp.ClientResponse:
+        """Open the streaming response, shedding optional params the provider rejects.
+
+        Gateways disagree about which optional fields exist: ``stream_options``
+        breaks Mistral and older Azure, ``max_completion_tokens`` breaks most
+        OpenAI-compatible servers, ``reasoning_effort`` breaks anything that
+        predates it. A 400 for one unknown key used to fail the entire turn
+        before a single token arrived. Retrying happens only while nothing has
+        been read, so no output is ever duplicated.
+        """
+        for attempt in range(_MAX_PARAM_FALLBACKS + 1):
+            current = body
+            tried: set[str] = set()
+
+            async def _open(current: dict[str, Any] = current) -> aiohttp.ClientResponse:
+                return await stack.enter_async_context(self._post_stream(url, current, headers))
+
+            try:
+                return await _retry_on_transient(_open)
+            except RuntimeError as exc:
+                downgraded = _downgrade_body(current, str(exc), tried)
+                if downgraded is None or attempt == _MAX_PARAM_FALLBACKS:
+                    raise
+                body = downgraded
+        raise RuntimeError("OpenAI API request could not be built for this provider")
+
     async def _request_completion(
         self, url: str, body: dict[str, Any], headers: dict[str, str]
     ) -> dict[str, Any]:
-        async def _do_generate() -> dict[str, Any]:
-            async with self.client.post(url, json=body, headers=headers) as resp:
-                if not 200 <= resp.status < 300:
-                    text = await resp.text()
-                    raise RuntimeError(
-                        f"OpenAI API error {resp.status}: {text[:_ERROR_BODY_LIMIT]}"
-                    )
-                data = await resp.json(content_type=None)
-            if not isinstance(data, dict):
-                raise RuntimeError("OpenAI API returned a non-object JSON response")
-            return data
+        for attempt in range(_MAX_PARAM_FALLBACKS + 1):
+            current = body
+            tried: set[str] = set()
 
-        return await _retry_on_transient(_do_generate)
+            async def _do_generate(current: dict[str, Any] = current) -> dict[str, Any]:
+                async with self.client.post(url, json=current, headers=headers) as resp:
+                    if not 200 <= resp.status < 300:
+                        text = await resp.text()
+                        raise RuntimeError(
+                            f"OpenAI API error {resp.status}: {text[:_ERROR_BODY_LIMIT]}"
+                        )
+                    data = await resp.json(content_type=None)
+                if not isinstance(data, dict):
+                    raise RuntimeError("OpenAI API returned a non-object JSON response")
+                return data
+
+            try:
+                return await _retry_on_transient(_do_generate)
+            except RuntimeError as exc:
+                downgraded = _downgrade_body(current, str(exc), tried)
+                if downgraded is None or attempt == _MAX_PARAM_FALLBACKS:
+                    raise
+                body = downgraded
+        raise RuntimeError("OpenAI API request could not be built for this provider")
 
     async def generate(
         self, messages: list[Message], config: GenerationConfig, stream: bool = False
@@ -511,14 +639,11 @@ class OpenAISDK(BaseLLMSDK):
                 return self._stream_chunks(url, body, headers)
 
             completion = await self._request_completion(url, body, headers)
-            choice = completion["choices"][0]
-            msg = choice["message"]
-            content = msg.get("content") or ""
-            reasoning = (
-                msg.get("reasoning_content")
-                or msg.get("reasoning")
-                or msg.get("reasoning_text")
-                or ""
+            choice = _first_choice(completion)
+            msg = choice.get("message") or {}
+            content = _text_of(msg.get("content"))
+            reasoning = _text_of(
+                msg.get("reasoning_content") or msg.get("reasoning") or msg.get("reasoning_text")
             )
             usage = completion.get("usage")
             usage_dict: dict[str, Any] | None = _normalize_usage(usage) if usage else None
@@ -557,14 +682,11 @@ class OpenAISDK(BaseLLMSDK):
                 return self._stream_chunks(url, body, headers)
 
             completion = await self._request_completion(url, body, headers)
-            choice = completion["choices"][0]
-            msg = choice["message"]
-            content = msg.get("content") or ""
-            reasoning = (
-                msg.get("reasoning_content")
-                or msg.get("reasoning")
-                or msg.get("reasoning_text")
-                or ""
+            choice = _first_choice(completion)
+            msg = choice.get("message") or {}
+            content = _text_of(msg.get("content"))
+            reasoning = _text_of(
+                msg.get("reasoning_content") or msg.get("reasoning") or msg.get("reasoning_text")
             )
             tool_calls = []
             for tc in msg.get("tool_calls") or []:
