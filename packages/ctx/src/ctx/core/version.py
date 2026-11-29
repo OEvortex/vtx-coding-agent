@@ -5,18 +5,19 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 
-def _get_package_name() -> str:
-    pyproject_path = Path(__file__).parent.parent.parent / "pyproject.toml"
+def _get_project_metadata() -> tuple[str, str]:
+    pyproject_path = Path(__file__).resolve().parents[3] / "pyproject.toml"
     if pyproject_path.exists():
         try:
             data = tomllib.loads(pyproject_path.read_text())
-            return data["project"]["name"]
+            project = data["project"]
+            return project["name"], project["version"]
         except Exception:
             pass
-    return "ctx-code"
+    return "ctx-sdk", "0.1.0"
 
 
-PACKAGE_NAME = _get_package_name()
+PACKAGE_NAME, _FALLBACK_VERSION = _get_project_metadata()
 
 
 def _is_editable_install() -> bool:
@@ -39,7 +40,7 @@ else:
     try:
         VERSION = version(PACKAGE_NAME)
     except PackageNotFoundError:
-        VERSION = "1.3.0"  # Fallback version if package metadata is not available
+        VERSION = _FALLBACK_VERSION
 
 
 def format_version() -> str:

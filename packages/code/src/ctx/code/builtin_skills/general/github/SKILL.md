@@ -83,7 +83,7 @@ Below are the most common GitHub CLI operations. Always prefer using built-in `g
 When built-in `gh` commands do not support the operation, use `gh api` to talk directly to GitHub's REST or GraphQL endpoints.
 
 ### Key Features of `gh api`
-1. **Automatic Placeholders:** The API command automatically expands `{owner}` and `{repo}` with the details of your current repository directory (e.g. `repos/{owner}/{repo}/issues` maps to `repos/OEvortex/ctx-code/issues`).
+1. **Automatic Placeholders:** The API command automatically expands `{owner}` and `{repo}` with the details of your current repository directory (e.g. `repos/{owner}/{repo}/issues` maps to `repos/OEvortex/ctx-coding-agent/issues`).
 2. **Method Detection:** Defaults to `GET`. Automatically switches to `POST` if request parameters (`-f`/`-F`) are passed. You can override with `--method DELETE` or `--method PUT`.
 3. **Type Binding:**
    * `-f / --raw-field` maps parameters as raw strings.

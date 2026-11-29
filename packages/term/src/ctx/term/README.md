@@ -3,11 +3,11 @@
 `term` ships the product-neutral half of the `ctx.term` namespace: Textual
 widgets, scrollback blocks, formatting, and input primitives. The coding
 agent app, its slash commands, its panels, and every tool-specific block
-live in `ctx-code` and join the same namespace through
+live in `ctx-agent` and join the same namespace through
 `pkgutil.extend_path`.
 
-The split is a one-way dependency: `ctx-code` imports these building blocks;
-this package never imports `ctx-code`. In particular, `ToolBlock` knows
+The split is a one-way dependency: `ctx-agent` imports these building blocks;
+this package never imports `ctx-agent`. In particular, `ToolBlock` knows
 nothing about individual tools — it renders the generic `ui_summary`,
 `ui_details`, and `ui_data` fields and exposes hooks a product block can
 override (`_source_path`, `_render_custom_output`, `_streaming_body_text`,
@@ -94,10 +94,10 @@ completion, and history navigation. It does not own the overlay widget.
 
 ## Rendering
 
-- `blocks` holds the generic scrollback widgets: `ToolBlock`, `ThinkingBlock`, `ContentBlock`, `UserBlock`, `RunSummaryBlock`, `HandoffLinkBlock`, `UpdateAvailableBlock`, `LaunchWarningsBlock`, `CompactionBlock`, and `UsageBlock`, plus `LaunchWarning` and `stylize_badge_markers`. Tool-specific blocks (`read`, `apply_patch`, `bash`, `ask_user`, `delegate_subagent`, `todo`, `codemode`, …) live in `ctx.term.tool_blocks` in `ctx-code`. The private `_StreamingMarkdownMixin` splits completed text at stable block boundaries and caches the closed prefix, so a streaming delta re-renders only the open tail.
+- `blocks` holds the generic scrollback widgets: `ToolBlock`, `ThinkingBlock`, `ContentBlock`, `UserBlock`, `RunSummaryBlock`, `HandoffLinkBlock`, `UpdateAvailableBlock`, `LaunchWarningsBlock`, `CompactionBlock`, and `UsageBlock`, plus `LaunchWarning` and `stylize_badge_markers`. Tool-specific blocks (`read`, `apply_patch`, `bash`, `ask_user`, `delegate_subagent`, `todo`, `codemode`, …) live in `ctx.term.tool_blocks` in `ctx-agent`. The private `_StreamingMarkdownMixin` splits completed text at stable block boundaries and caches the closed prefix, so a streaming delta re-renders only the open tail.
 - `chat.ChatLog` is the generic scrollback pane. It mounts whatever block class `tool.ui_block` selects and forwards progress/events through block hooks; it does not recognise tool names.
 - `formatting` renders markdown for the chat: `format_markdown(text, width=None)` and `format_markdown_block(text, width)` return `rich.text.Text`, `find_stable_block_boundary` is what the streaming mixin uses to pick a safe split point, and `strip_markdown_for_collapsed_text` and `markdown_render_width` produce the collapsed form. `format_bash_command` styles a shell command, `format_python_source` highlights a script as indented `Text` for a notebook cell, and `format_tokens` formats a token count. `MARKDOWN_THEME` and `CustomMarkdown` are the theme.
-- `tool_output` (collapsed-output truncation: `escape_tool_output_text`, `truncate_tool_output_text`, `format_expand_hint`) and `task_ui` (the `delegate_subagent` glyphs and renderers) moved to `ctx-code`: they belong with the tools that produce them.
+- `tool_output` (collapsed-output truncation: `escape_tool_output_text`, `truncate_tool_output_text`, `format_expand_hint`) and `task_ui` (the `delegate_subagent` glyphs and renderers) moved to `ctx-agent`: they belong with the tools that produce them.
 - `latex.preprocess_latex(text)` converts inline and display math to Unicode. Adapted from innomd by Innomatica GmbH (MIT).
 - `diff_display` provides `blend_hex` and `DIFF_BG_PAD_MARKER`, for tinting diff backgrounds into the configured palette.
 
@@ -105,7 +105,7 @@ completion, and history navigation. It does not own the overlay widget.
 
 - `get_styles()` returns the app CSS built from the configured palette; `styles.STYLES` is the module-level cache of it. Call `get_styles()` again after a theme change.
 - `copy_to_clipboard(text)` and `read_clipboard_image()` handle X11, Wayland, macOS, and Windows.
-- `status_lines` owns the witty status lines and the generic live-activity probe (`set_live_activity_probe`). The delegate_subagent registry in `ctx-code` registers itself here, so this module stays product-neutral.
+- `status_lines` owns the witty status lines and the generic live-activity probe (`set_live_activity_probe`). The delegate_subagent registry in `ctx-agent` registers itself here, so this module stays product-neutral.
 
 ## Notes on use
 
@@ -113,4 +113,4 @@ completion, and history navigation. It does not own the overlay widget.
 
 ## Where the app lives
 
-The interactive app, its mixins (`agent_runner`, `session_ui`, `startup`, `recap`, `completion_ui`, `queue_ui`), the slash-command registry, the panels (`agents_panel`, `todo_panel`), the session browser, and every tool block are in `ctx-code` under `ctx/term/`. See that package's README.
+The interactive app, its mixins (`agent_runner`, `session_ui`, `startup`, `recap`, `completion_ui`, `queue_ui`), the slash-command registry, the panels (`agents_panel`, `todo_panel`), the session browser, and every tool block are in `ctx-agent` under `ctx/term/`. See that package's README.

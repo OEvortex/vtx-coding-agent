@@ -85,14 +85,13 @@ bash .agents/skills/ctx-tmux-test/run-e2e-tests.sh
 ### Tab Path Completion Tests (LLM-independent)
 
 - **Unique match**: Type `pypr` + Tab, verify completes to `pyproject.toml`
-- **Multiple alternatives**: Type `src/ctx/ui/s` + Tab, verify floating list shows `selection_mode.py`, `session_ui.py`, `styles.py`
-- **Nested unique file**: Type `src/ctx/ui/widg` + Tab, verify completes to `src/ctx/ui/widgets.py`
-- **Select from list**: Type `src/ctx/ui/s` + Tab + Enter, verify first completion is applied to input
+- **Multiple alternatives**: Type `packages/term/src/ctx/term/s` + Tab; verify the list includes `selection_mode.py`, `styles.py`, and `status_lines.py`
+- **Nested unique file**: Type `packages/term/src/ctx/term/widg` + Tab, verify completes to `packages/term/src/ctx/term/widgets.py`
+- **Select from list**: Type `packages/term/src/ctx/term/s` + Tab + Enter, verify the first completion is applied to input
 
 ### Tool Execution Tests (Filesystem verification)
 
-- **Write tool**: Creates `/tmp/ctx-test-project/test1.txt`, verified by file existence
-- **Edit tool**: Modifies `test1.txt`, verified by content changing from `hello` to `world`
+- **`apply_patch` tool**: Creates and updates `/tmp/ctx-test-project/test1.txt`, verified by content changing from `hello` to `world`
 - **List files**: Shows directory contents in captured pane
 - **Calculation**: Computes `3+3`, verified in LLM output where practical
 
@@ -180,9 +179,9 @@ After running the test script, evaluate results by reading the output files.
 **Tab Path Completion Tests:**
 
 - `pypr` + Tab shows `pyproject.toml`
-- `src/ctx/ui/s` + Tab shows `selection_mode.py`, `session_ui.py`, `styles.py`
-- `src/ctx/ui/widg` + Tab shows `src/ctx/ui/widgets.py`
-- `src/ctx/ui/s` + Tab + Enter applies a selected completion
+- `packages/term/src/ctx/term/s` + Tab shows `selection_mode.py`, `styles.py`, and `status_lines.py`
+- `packages/term/src/ctx/term/widg` + Tab shows `packages/term/src/ctx/term/widgets.py`
+- `packages/term/src/ctx/term/s` + Tab + Enter applies a selected completion
 
 **Tool Execution Tests:**
 

@@ -34,4 +34,4 @@ Full reference at [github.com/OEvortex/ctx-coding-agent](https://github.com/OEvo
 
 ## License
 
-[Apache License 2.0](LICENSE)
+[Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0.html)

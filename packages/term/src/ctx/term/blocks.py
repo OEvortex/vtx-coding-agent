@@ -35,7 +35,7 @@ from textual.message import Message
 from textual.timer import Timer
 from textual.widgets import Label, ProgressBar, Static
 
-_UPDATE_COMMAND = "uv tool upgrade ctx-code"
+_UPDATE_COMMAND = "uv tool upgrade ctx-agent"
 
 # The tool-output toggle hint is shared by every tool block. Questionnaires
 # and other interactive tool UIs live in the product package and own their

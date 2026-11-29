@@ -136,7 +136,7 @@ ThinkPart(think="a", signature="s1").merge(ThinkPart(think="b"))
 - `ToolDefinition` is what you send a provider: `name`, `description`, a JSON-Schema `parameters`, and optional `constrained_sampling`. `ToolParameter` is the simple `{type, description, enum}` descriptor for building that schema.
 - `ConstrainedSampling` is grammar-constrained decoding, opt-in per tool and keyed by provider slug. `for_provider(slug)` returns the grammar for that provider or `None` when it has no dialect, and `None` means send the request unconstrained. The key is a discriminator, not a fallback chain.
 - `ToolResult` is what a tool returns: `success`, `result` (the string handed to the model), `images`, the `ui_*` fields, `file_changes`, and `structured` - the untruncated value a `codemode` script receives. Splitting `result` from `structured` is what lets the model see a clipped summary while a script still gets the whole object.
-- `FileChanges` is `{path, added, removed}` line counts, filled in by edit and write tools.
+- `FileChanges` is `{path, added, removed}` line counts, filled in by `apply_patch`.
 
 ## Contracts
 

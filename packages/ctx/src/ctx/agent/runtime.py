@@ -152,7 +152,7 @@ def _script_callable(tool: BaseTool) -> bool:
     try:
         from ctx.mcp.exposure import SCRIPT_CALLABLE
     except ImportError:
-        # ctx.mcp ships in ctx-code; without it there are no exposure-tagged
+        # ctx.mcp ships in ctx-agent; without it there are no exposure-tagged
         # tools, so nothing is script-callable.
         SCRIPT_CALLABLE: frozenset[str] = frozenset()  # noqa: N806
 
@@ -274,7 +274,7 @@ class ConversationRuntime:
 
         # The system prompt can carry the live todo list; the todo tool fires
         # this callback after every mutation so the next turn sees it fresh.
-        # The todo tool ships in the coding-agent product (ctx-code); a bare
+        # The todo tool ships in the coding-agent product (ctx-agent); a bare
         # ``ctx`` install simply has no todo list to refresh.
         try:
             from ctx.code.tools.todo import register_todo_refresh
@@ -718,7 +718,7 @@ class ConversationRuntime:
             # Imported here rather than at module scope: ctx.mcp builds on the
             # harness tool contract in ctx.agent.tools, so a top-level
             # import would close the dependency loop. The package ships in
-            # ctx-code; a bare ctx install simply has no MCP integration.
+            # ctx-agent; a bare ctx-sdk install simply has no MCP integration.
             try:
                 from ctx.mcp.manager import McpManager
             except ImportError:

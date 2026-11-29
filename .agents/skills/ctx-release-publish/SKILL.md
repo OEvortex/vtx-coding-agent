@@ -10,6 +10,7 @@ Use this skill when the user asks to cut a new Ctx version, tag it, publish to P
 
 ## Inputs to confirm
 
+- Target distribution (default: `ctx-agent`; the workspace also includes `ctx-sdk` and `ctx-term`)
 - Target version (example: `0.2.1`)
 - Base range for notes (usually previous tag, example: `v0.2.0..HEAD`)
 - Whether to push `main`
@@ -24,9 +25,8 @@ Use this skill when the user asks to cut a new Ctx version, tag it, publish to P
 
 ## Files to bump
 
-- `pyproject.toml` → `[project].version`
-- `src/ctx/version.py` → fallback `VERSION = "..."`
-- `uv.lock` → local package version block
+- `packages/<member>/pyproject.toml` → `[project].version` for the target distribution
+- `uv.lock` → corresponding workspace package entry
 
 ## Release workflow
 
@@ -47,7 +47,7 @@ Use this skill when the user asks to cut a new Ctx version, tag it, publish to P
    - `uv run ruff format .`
    - `uv run ruff check .`
    - `uvx ty check .`
-   - `uv run python -m pytest`
+   - `uv run python -m pytest <relevant test files>`; do not run the full suite unless explicitly requested
 
 5. **Commit**
    - Commit message: `build: bump version to <version>`
@@ -61,15 +61,15 @@ Use this skill when the user asks to cut a new Ctx version, tag it, publish to P
    - `git push ctx v<version>`
 
 8. **Build + verify artifacts**
-   - `rm -rf dist && uv build`
-   - `uv run python -m twine check dist/*`
+   - `uv build --package <distribution> --out-dir dist/<distribution>`
+   - `uv run python -m twine check dist/<distribution>/*`
 
 9. **Publish to PyPI**
    - Prefer token file if present (example `~/.pypi-token`):
-   - `TWINE_USERNAME=__token__ TWINE_PASSWORD="$(< ~/.pypi-token)" uv run python -m twine upload dist/*`
+   - `TWINE_USERNAME=__token__ TWINE_PASSWORD="$(< ~/.pypi-token)" uv run python -m twine upload dist/<distribution>/*`
    - Verify:
-     - `https://pypi.org/project/ctx-code/<version>/`
-     - `https://pypi.org/pypi/ctx-code/json` reports latest version
+     - `https://pypi.org/project/<distribution>/<version>/`
+     - `https://pypi.org/pypi/<distribution>/json` reports the latest version
 
 10. **Create GitHub release**
     - If token exists at `~/.github-token`, call Releases API:

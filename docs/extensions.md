@@ -21,7 +21,7 @@ def register(api): ...
 ```
 
 There is no decorator to import: the loader looks for a top-level `register`
-callable and calls it once with the API (`src/ctx/plugins/extensions.py:229-236`).
+callable and calls it once with the API (`packages/ctx/src/ctx/plugins/extensions.py:229-236`).
 
 `ExtensionAPI` is implemented over the running composition's `Context`, so a
 registration lands on the same tool registry, the same command registry, and the same
@@ -29,7 +29,7 @@ registration lands on the same tool registry, the same command registry, and the
 
 ## The API surface
 
-`src/ctx/plugins/api.py`.
+`packages/ctx/src/ctx/plugins/api.py`.
 
 ### Registration
 
@@ -45,7 +45,7 @@ registration lands on the same tool registry, the same command registry, and the
 | `register_flag(name, options)` / `get_flag(name)` | Read a user-set feature flag |
 | `register_shortcut(shortcut, options)` | Bind a keyboard shortcut |
 
-`register_tool` is at `src/ctx/plugins/api.py:234`; it builds an `ExtensionTool`, converts
+`register_tool` is at `packages/ctx/src/ctx/plugins/api.py:234`; it builds an `ExtensionTool`, converts
 the JSON Schema to a pydantic params model, and calls `mount_tool`, so teardown is wired.
 
 Set `mutating=True` on a tool that changes state and it routes through the permission
@@ -54,7 +54,7 @@ gate; `mutating=False` tools never prompt.
 ### Events
 
 `api.on(event, handler)` subscribes to the composition's `EventHub`. There are 44 event
-names in `ALL_EVENTS` (`src/ctx/plugins/event_contract.py:77`).
+names in `ALL_EVENTS` (`packages/ctx/src/ctx/plugins/event_contract.py:77`).
 
 ```python
 @api.on("tool_result")
@@ -79,7 +79,7 @@ async def on_tool_result(event, payload): ...
 `on_*` methods are registered but have **zero internal callers**. They are public surface
 that nothing in this repo exercises, so a bug there is caught by nothing. Use
 `api.on(event, handler)` instead, which is the path the built-ins use
-(`src/ctx/plugins/builtins/hooks.py:114`).
+(`packages/ctx/src/ctx/plugins/builtins/hooks.py:114`).
 
 `unregister_provider`, `register_flag`, and `register_shortcut` are likewise unreferenced
 internally. Treat any of them as unverified until you have run it.
@@ -96,7 +96,7 @@ Ctx discovers extensions automatically and silently, with no prompt:
 A file becomes one `extension:<stem>` row appended to the profile's row list, which is
 why `/reload` and `ctx --dump-config` both affect extensions. A package extension with a
 `pyproject.toml` can also declare entry points under the `ctx.extensions` or
-`ctx.agent.extensions` groups (`ENTRYPOINT_KEYS`, `src/ctx/plugins/extensions.py:42`).
+`ctx.agent.extensions` groups (`ENTRYPOINT_KEYS`, `packages/ctx/src/ctx/plugins/extensions.py:42`).
 
 The same files can be named explicitly (the `extensions:` list in `config.yml` feeds the
 same path):
@@ -108,12 +108,12 @@ ctx --list-extensions                # print what mounted, with tools and comman
 ```
 
 Auto-discovery order is project first, then user, then explicitly configured paths,
-deduplicated by resolved path (`discover_extension_paths`, `src/ctx/plugins/extensions.py:280`).
+deduplicated by resolved path (`discover_extension_paths`, `packages/ctx/src/ctx/plugins/extensions.py:280`).
 
 ## Hot reload
 
 `/reload` re-runs extension discovery and re-executes the files, so an edit takes effect
-without a restart. The sequence is (`src/ctx/term/commands/reload.py:70`):
+without a restart. The sequence is (`packages/code/src/ctx/term/commands/reload.py:70`):
 
 1. outgoing extensions are told to let go, **before** the module cache is cleared
 2. the imported extension modules are dropped, so a re-mounted file re-executes
@@ -124,7 +124,7 @@ Package submodules are handled too: `_invalidate_extension_modules` drops every
 `ctx_ext_*` module (submodules included) from `sys.modules`, and
 `invalidate_extension_bytecode` removes a package's `__pycache__` as it loads, so an
 edit that keeps the same byte length in the same mtime tick is still really re-read
-(`src/ctx/term/commands/reload.py:366-373`, `src/ctx/plugins/extensions.py:362-381`).
+(`packages/code/src/ctx/term/commands/reload.py:366-373`, `packages/ctx/src/ctx/plugins/extensions.py:362-381`).
 
 `/reload` is refused while a turn is running, because swapping the tool set mid-flight
 leaves the advertised tools and the running tools out of sync. Wait for the turn or
@@ -133,7 +133,7 @@ interrupt it first.
 ## Providers
 
 `register_provider(provider_or_name, config=None)` records a provider registration -
-a name plus a config dict, or a provider object (`src/ctx/plugins/api.py:430-441`). The
+a name plus a config dict, or a provider object (`packages/ctx/src/ctx/plugins/api.py:430-441`). The
 config dict is what becomes a `ProviderConfig` (`ctx.ai.base.ProviderConfig`) when the
 provider is built: a base URL, an API key (an environment variable name or a literal),
 the API family, custom headers, an auth header, a model list, and an OAuth block.
@@ -173,7 +173,7 @@ review with `ctx --dump-config`.
   unexercised public surface rather than a supported path.
 - `register_flag`, `register_shortcut`, and `unregister_provider` are likewise
   unreferenced internally (`get_flag` is bound to a stub that always returns `None`,
-  `src/ctx/term/app.py:433`).
+  `packages/code/src/ctx/term/app.py:433`).
 - The old `register(api)`-style extension manager in `ctx.agent` was removed. The live
   path is `ctx.plugins.extensions`: `ExtensionService.load`, `load_for_runtime`, and
   `reload_extensions`.

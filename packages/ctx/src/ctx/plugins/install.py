@@ -4,7 +4,7 @@ A plugin declares the runtime versions it was built against in its
 ``pyproject.toml``::
 
     [project.optional-dependencies]
-    ctx = [">=1.2,<2.0"]
+    ctx = [">=0.1.0,<0.2.0"]
 
 An incompatible one refuses to install before anything is downloaded or any
 build script runs, and the refusal prints the exact command that grants an
@@ -96,8 +96,8 @@ def write_exemption(
 
 #: Requirement groups whose entries are constraints on ctx itself.
 CTX_GROUPS = frozenset({"ctx", "ctx-plugin", "plugins"})
-#: The distribution names that mean "this runtime".
-CTX_PACKAGES = ("ctx-code", "ctx")
+#: The distribution names that mean "this runtime", including the old alias.
+CTX_PACKAGES = ("ctx-agent", "ctx-code", "ctx")
 
 
 def _package_of(spec: str) -> str:
@@ -117,8 +117,8 @@ def _declared_range(pyproject: dict[str, Any]) -> str | None:
     Both spellings are accepted, because both are in the wild::
 
         [project.optional-dependencies]
-        ctx = [">=1.2,<2.0"]                      # the group *is* the requirement
-        ctx = ["ctx-code>=1.2,<2.0"]       # the entry names the package
+        ctx = [">=0.1.0,<0.2.0"]                  # the group *is* the requirement
+        ctx = ["ctx-agent>=0.1.0,<0.2.0"]  # the entry names the package
     """
     optional = pyproject.get("project", {}).get("optional-dependencies", {})
     for group, entries in optional.items():
@@ -139,8 +139,8 @@ def _declared_range(pyproject: dict[str, Any]) -> str | None:
 def _satisfies(version: str, requirement: str) -> bool:
     """Whether ``version`` satisfies ``requirement``.
 
-    Accepts both a bare specifier (``>=1.2,<2.0``) and one that names the
-    package (``ctx-code>=1.2,<2.0``). A runtime version that is not
+    Accepts both a bare specifier (``>=0.1.0,<0.2.0``) and one that names the
+    package (``ctx-agent>=0.1.0,<0.2.0``). A runtime version that is not
     PEP 440 — an editable checkout reports ``"editable"`` — cannot be compared,
     so it is treated as satisfied rather than crashing the gate; see
     :func:`comparable`.
@@ -215,12 +215,19 @@ def verify_installed(package: str, *, profile: str = DEFAULT_PROFILE) -> Install
         distribution = importlib.metadata.distribution(package)
     except importlib.metadata.PackageNotFoundError:
         return InstallPlan(package, "", package, None, False, "not installed")
+    from packaging.requirements import InvalidRequirement, Requirement
+
     requires = distribution.requires or []
     for entry in requires:
-        name = entry.split(";")[0].split()[0] if entry.split() else ""
-        if name.replace("_", "-") not in ("ctx-code", "ctx"):
+        try:
+            parsed = Requirement(entry)
+        except InvalidRequirement:
             continue
-        requirement = entry.split(";")[0]
+        if parsed.marker is not None and not parsed.marker.evaluate():
+            continue
+        if parsed.name.replace("_", "-").lower() not in CTX_PACKAGES:
+            continue
+        requirement = str(parsed)
         ok = _satisfies(VERSION, requirement)
         return InstallPlan(
             package,

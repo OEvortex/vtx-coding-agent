@@ -147,21 +147,12 @@ ctx --profile minimal                 # boot the minimal composition
 `enable`/`disable` rewrite only the `disabled` flag, appending an `override` when there is
 none yet and leaving the rest of the file alone, so repeated toggles do not accumulate.
 
-### Disabling a row is not always disabling its tool
+### Disabling a row unregisters its tool
 
-Three tool rows are **inert as disables**: `tool-web`, `tool-ask-user`, and
-`tool-subagent`. `src/ctx/agent/tools/__init__.py:220-223` registers `WebTool`,
-`AskUserTool` and `TaskTool` into the global registry at *import time* with
-`is_default=True`, so `ctx plugin disable tool-web` unmounts the row while the tool stays
-registered and in the default set - `--dump-config` shows `[disabled]` and the model still
-has the tool. Service rows, and the coding-agent tool rows (`tool-read`, `tool-apply-patch`,
-`tool-bash`, `tool-find`, `tool-grep`, `tool-skill`, `tool-codemode`,
-`tool-search`), disable correctly.
-
-So verify a disable with the live tool set, not the row list: `ctx --dump-config` must show
-`[disabled]` *and* the tool's name must be absent from `ctx.tools.assemble()`. A row that
-does not take effect is a bug to report, not something to work around by editing
-`src/ctx/**`.
+Tool rows register tools as reversible effects. Unmounting a row unregisters the tool,
+so `ctx plugin disable <row-id>` removes that tool from the composition. Use
+`ctx --dump-config` to inspect which rows are enabled and disabled; report a row that
+does not take effect rather than working around it by editing `packages/**/src/ctx/**`.
 
 Shipped profiles: `default` (`base` + `tui`), `headless` (`base`), `minimal`.
 
@@ -172,7 +163,7 @@ A plugin declares which Ctx versions it was built against:
 ```toml
 # my-plugin/pyproject.toml
 [project.optional-dependencies]
-ctx = [">=1.2,<2.0"]          # or: ctx = ["ctx-code>=1.2,<2.0"]
+ctx = [">=0.1.0,<0.2.0"]
 ```
 
 `ctx plugin install` checks this **before anything is downloaded and before any build
@@ -182,7 +173,7 @@ exact Ctx version pair. `allow-version` needs `--accept-risk`. Neither a plugin 
 nor a Ctx upgrade inherits a grant.
 
 Note Ctx's own update check only understands strict numeric `MAJOR.MINOR.PATCH`
-(`src/ctx/core/update_check.py:4`), so never declare or cut a prerelease like
+(`packages/code/src/ctx/code/update_check.py:4`), so never declare or cut a prerelease like
 `1.3.0rc1` - update detection will silently stop working.
 
 ## Embedding, and swapping a seam

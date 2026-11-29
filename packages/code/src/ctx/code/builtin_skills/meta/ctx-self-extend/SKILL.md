@@ -10,20 +10,19 @@ category: meta
 
 You can add capability to yourself. This skill is the decision flow and the safety
 boundary. Detail lives in `references/`: `skill-authoring.md`, `plugin-rows.md`, and
-`extensions.md` for the three surfaces, and `references/docs/` for the full 23-page
-reference set that ships with the package.
+`extensions.md` for the three surfaces. The repository documentation is under `docs/`;
+its source-checkout link is `references/docs/`.
 
 User-provided focus or constraints (honor these):
 $ARGUMENTS
 
 ## Where the truth lives
 
-The full reference set ships **inside this skill** at `references/docs/`. In the repo that
-path is a symlink to the repository's `docs/` directory, so there is one source of truth;
-the build follows it and the wheel carries the pages as real files, which is why they are
-present in an installed `ctx` where `docs/` is not. Read the page that owns the thing you
-are touching rather than guessing - the pages were generated from the source, so they are
-the cheapest way to be right.
+In a source checkout, `references/docs/` links to the repository's `docs/` directory, so
+there is one source of truth. The `ctx-agent` wheel excludes that documentation tree; if
+the link is absent in an installed environment, use the bundled surface references and
+inspect the current source rather than assuming those pages are available. Read the page
+that owns the thing you are touching rather than guessing.
 
 | When you need... | Read |
 |---|---|
@@ -51,7 +50,7 @@ the cheapest way to be right.
 
 These pages link to each other by bare filename, so opening any one in this directory keeps
 every cross-link working. The repo's `docs/` and the CLI-facing `AGENTS.md` are not
-installed; if you need the repo itself, it is `github.com/OEvortex/ctx-code`.
+installed; if you need the repo itself, it is `github.com/OEvortex/ctx-coding-agent`.
 
 Cite `path:line` for anything you claim. If a page and the code disagree, the code wins and
 the page is a bug worth reporting.
@@ -67,11 +66,11 @@ the page is a bug worth reporting.
 
 **You MUST NOT do:**
 
-- Upgrade the `ctx-code` package. Never run `self_update()`, `ctx update`,
-  `uv tool upgrade ctx`, `pip install --upgrade ctx`, or anything equivalent. Ctx
+- Upgrade the `ctx-agent` package. Never run `self_update()`, `ctx update`,
+  `uv tool upgrade ctx-agent`, `pip install --upgrade ctx-agent`, or anything equivalent. Ctx
   deliberately exposes this only as the user-typed `/update` slash command. If a fix
   needs a newer Ctx, detect it, verify the version, and tell the user to run `/update`.
-- Edit anything under `src/ctx/**`. Those edits do not survive a reinstall, they are
+- Edit anything under `packages/**/src/ctx/**`. Those edits do not survive a reinstall, they are
   invisible to `/reload`, and they put you outside the composition the profile owns.
 
 ## Pick the surface
@@ -99,7 +98,7 @@ so a body written as API docs ("call `await my.run()`") will dead-end. If you ne
 executable behavior, write a plugin row, not a python skill.
 
 **2. Prefer `ctx.on(...)` over `ExtensionAPI.on_*`.** The plugin `EventHub` is the live
-dispatch path and is what the built-ins use (`src/ctx/plugins/builtins/hooks.py:114`).
+dispatch path and is what the built-ins use (`packages/ctx/src/ctx/plugins/builtins/hooks.py:114`).
 All 18 `ExtensionAPI.on_*` methods have zero internal callers - they are unexercised
 public surface, so a bug there will not be caught by anything in this repo.
 
@@ -127,23 +126,17 @@ a single command:
 - Skill: delete the directory. Nothing references it.
 - Plugin row: `ctx plugin --profile <name> disable <row-id>`. This rewrites only the
   `disabled` flag in `cordis.yml` and leaves the rest of the file alone, so repeated
-  toggles do not accumulate. **Three tool rows are inert as disables**: `tool-web`,
-  `tool-ask-user`, and `tool-subagent`. `src/ctx/agent/tools/__init__.py:220-223`
-  registers `WebTool`, `AskUserTool`, and `TaskTool` at *import time* with
-  `is_default=True`, so disabling the row unmounts it while the tool stays in the global
-  registry and in the default set - `--dump-config` shows `[disabled]` and the model
-  still has the tool. Service rows and the coding-agent tool rows (`tool-read`,
-  `tool-apply-patch`, `tool-bash`, `tool-find`, `tool-grep`, `tool-skill`,
-  `tool-codemode`, `tool-search`) disable correctly. Verify with
-  `ctx.tools.assemble()`, not with the row list alone; report a row that does not take
-  effect rather than editing `src/ctx/**` to work around it.
+  toggles do not accumulate. Tool rows register their tools as reversible effects, so
+  disabling a row unregisters its tool. Verify enabled rows with `ctx --dump-config`;
+  report a row that does not take effect rather than editing `packages/**/src/ctx/**`
+  to work around it.
 - Extension: `unregister_provider`-style calls exist but several are uncalled internally;
   prefer a plugin row so teardown is wired for you.
 
 ## Never do this
 
 - Never run the full test suite.
-- Never touch `src/ctx/**`.
+- Never touch `packages/**/src/ctx/**`.
 - Never run the package updater.
 - Never `git commit`, `git push`, or `git reset --hard` to make a self-extension land.
   These are local, reversible edits; a commit is a separate decision the user makes.
@@ -153,7 +146,7 @@ a single command:
 
 There is exactly one reliable channel, and it is not the prompt. `mount_tool` puts the
 tool into the active tool set, `ToolService.assemble` builds the list
-(`src/ctx/plugins/services.py:118`), and that list is what the provider serializes into
+(`packages/ctx/src/ctx/plugins/services.py:118`), and that list is what the provider serializes into
 tool schemas. A tool that is registered but not in the active set is invisible.
 
 So after registering a tool, confirm it is in the active set - `ctx.tools.assemble()` -
@@ -164,8 +157,9 @@ Overriding a built-in by name replaces it, in both `register_tool` and the plugi
 ## Security
 
 A plugin row runs in-process with the user's full permissions. There is no sandbox
-around plugin code; the `ctx.sandbox` seam is a confined runner for *scripts*, not an
-isolation boundary for a plugin.
+around plugin code. Codemode runs scripts in a separate worker process, but scripts
+retain the user's filesystem, network, and subprocess access; it is not an isolation
+boundary.
 
 The trust boundary is therefore the profile. `~/.ctx/profiles/<name>/cordis.yml` is a
 config file that names arbitrary importable modules, and `ctx plugin install` will build
@@ -174,5 +168,5 @@ that appeared in a repo you just opened, as untrusted code execution. Check
 `ctx --dump-config` for row ids you do not recognise before you extend anything.
 
 When you add a mutating tool, set `mutating=True` so it goes through the permission gate
-rather than auto-approving (`src/ctx/plugins/api.py:234`).
+rather than auto-approving (`packages/ctx/src/ctx/plugins/api.py:234`).
 

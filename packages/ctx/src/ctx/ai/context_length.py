@@ -130,8 +130,10 @@ class ContextLengthManager:
         # 2-gram -> candidate indices into ``_norm_limits``, for the
         # contains-match fallback. A candidate can only contain the target if
         # it contains the target's rarest gram, which turns an O(N) scan per
-        # miss into a lookup of one posting list.
-        self._gram_postings: dict[str, Any] = {}
+        # miss into a lookup of one posting list. Built on first need: see
+        # ``_ensure_gram_postings``. ``None`` means "not built yet".
+        self._gram_postings: dict[str, Any] | None = None
+        self._gram_lock = threading.Lock()
         self._fuzzy_cache: dict[tuple[str, str | None], TokenLimits] = {}
 
     def _load_from_cache(self) -> bool:
@@ -268,22 +270,41 @@ class ContextLengthManager:
             self._norm_provider_prefix[p] = prefix
 
         # Postings for the contains-match fallback, global scope only:
-        # provider lists are small enough to keep scanning. ``array("i")``
-        # keeps ~300k postings at a few MB instead of tens.
-        from array import array
+        # provider lists are small enough to keep scanning. Built lazily — the
+        # build is a third of a second of pure Python over ~450k postings and
+        # only the fuzzy fallback ever reads it.
+        self._gram_postings = None
 
-        postings: dict[str, Any] = {}
-        for idx, (norm, _lim) in enumerate(self._norm_limits):
-            if len(norm) < 2:
-                continue
-            seen: set[str] = set()
-            for i in range(len(norm) - 1):
-                gram = norm[i : i + 2]
-                if gram in seen:
+    def _ensure_gram_postings(self) -> dict[str, Any]:
+        """The 2-gram posting lists, built the first time a fuzzy miss needs them.
+
+        Every startup used to build this table for all ~15k catalog keys (~300
+        ms of pure Python) even though only an unmatched model name ever
+        consults it. Deferring it keeps that cost off the path between launch
+        and the first prompt.
+        """
+        built = self._gram_postings
+        if built is not None:
+            return built
+        with self._gram_lock:
+            if self._gram_postings is not None:
+                return self._gram_postings
+            from array import array
+
+            postings: dict[str, Any] = {}
+            norm_limits = self._norm_limits
+            for idx, (norm, _lim) in enumerate(norm_limits):
+                if len(norm) < 2:
                     continue
-                seen.add(gram)
-                postings.setdefault(gram, array("i")).append(idx)
-        self._gram_postings = postings
+                seen: set[str] = set()
+                for i in range(len(norm) - 1):
+                    gram = norm[i : i + 2]
+                    if gram in seen:
+                        continue
+                    seen.add(gram)
+                    postings.setdefault(gram, array("i")).append(idx)
+            self._gram_postings = postings
+            return postings
 
     def _schedule_refresh(self) -> None:
         """Fetch models.dev without blocking the caller.
@@ -522,8 +543,9 @@ class ContextLengthManager:
             # ``target in cand_norm``: the candidate contains every target
             # gram, hence the rarest one — one posting list instead of 14k.
             if grams:
-                rarest = min(grams, key=lambda g: len(self._gram_postings.get(g, ())))
-                for idx in self._gram_postings.get(rarest, ()):
+                postings = self._ensure_gram_postings()
+                rarest = min(grams, key=lambda g: len(postings.get(g, ())))
+                for idx in postings.get(rarest, ()):
                     cand_norm, limits = self._norm_limits[idx]
                     _score_fallback(cand_norm, limits)
 

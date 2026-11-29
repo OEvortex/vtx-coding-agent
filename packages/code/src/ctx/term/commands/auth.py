@@ -2,20 +2,22 @@
 
 There are three kinds of "logins" in ctx, each a sub-picker under /login:
 
-- **OAuth flows** from ``src/ctx/ai/oauth`` (GitHub Copilot, OpenAI/Codex,
-  Cline), where the user is sent to a browser to authorize and we store
-  long-lived tokens.
-- **API-key entries** for every keyed provider in
-  ``src/ctx/ai/provider.yaml``. These don't need OAuth; the user pastes an
+- **OAuth or delegated sign-in** for GitHub Copilot, OpenAI/Codex, Cline, Devin,
+  and Junie. Devin delegates to ``devin auth login``; the other flows use browser
+  or device-code authorization.
+- **DeepAI credential import** is also listed in the sign-in picker, but it reuses
+  a desktop credential or asks for an API key rather than running OAuth.
+- **API-key entries** for every keyed provider in the catalog. These don't need
+  OAuth; the user pastes an
   API key and we store it in the key file (``~/ctx/dynamic_auth.yml``,
   plain text, mode 0600 - see :mod:`ctx.ai.oauth.dynamic` for the exact
   path resolution).
-- **Keyless/local providers** (``api_key_optional: true`` in provider.yaml,
+- **Keyless/local providers** (``api_key_optional: true`` in the provider catalog,
   e.g. Ollama) that need no credential at all - selecting one just fetches
   its model list.
 
-Adding a new provider to ``provider.yaml`` automatically makes it appear in
-the matching sub-picker.
+Adding a provider to the catalog makes it appear in the matching picker. FreePi
+credentials are read from the external FreePi CLI and are not managed by ``/login``.
 """
 
 from __future__ import annotations
@@ -71,7 +73,7 @@ def _status_label(provider: str) -> str:
 
 
 def _oauth_login_providers() -> list[tuple[str, str, bool]]:
-    """(provider_id, display_name, has_saved_credentials) per OAuth flow in src/ctx/ai/oauth."""
+    """(provider_id, display_name, has_saved_credentials) per sign-in picker option."""
     return [
         ("github-copilot", "GitHub Copilot", has_saved_copilot_credentials()),
         ("codex", "OpenAI Codex", has_saved_codex_credentials()),
@@ -90,8 +92,8 @@ class AuthCommands(CommandSupport):
         items = [
             ListItem(
                 value="oauth",
-                label="OAuth",
-                description="browser login: " + ", ".join(name for _, name, _ in oauth),
+                label="Sign in",
+                description="sign-in options: " + ", ".join(name for _, name, _ in oauth),
             ),
             ListItem(
                 value="apikey",

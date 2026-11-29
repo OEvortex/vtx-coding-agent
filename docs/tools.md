@@ -7,68 +7,43 @@ the first place.
 
 ## The tool set
 
-Ctx registers 14 tools. The composition decides which are on, so the authoritative
-default set is the one the running profile resolves, not a constant in the source.
+The shipped coding-agent composition exposes ten default tools. Profiles and extensions
+can change the available set; the list below distinguishes default tools from optional
+or on-demand helpers.
 
-Run this to see what your profile actually boots with:
+Inspect the rows in your selected profile with:
 
 ```bash
-ctx --dump-config | grep -E "id:|disabled:"
+ctx --dump-config
 ```
 
 | Tool | Default on | Mutating | Purpose |
 |---|---|---|---|
 | `read` | yes | no | Read a file or list a directory |
-| `edit` | yes | **yes** | Replace text in a file |
-| `write` | yes | **yes** | Write a whole file |
+| `apply_patch` | yes | **yes** | Create, update, delete, or move files |
 | `bash` | yes | **yes** | Run a shell command |
-| `todo` | yes | no | Track a task list for multi-step work |
-| `find` | no | no | Find files by glob |
-| `grep` | no | no | Search file contents |
+| `grep` | yes | no | Search file contents |
 | `skill` | yes | **yes** | Load, create, and patch skills |
+| `todo` | yes | no | Track a task list for multi-step work |
 | `web` | yes | no | Web search via Exa (no API key) |
-| `web_search` | no | no | Same search, different name |
 | `ask_user` | yes | no | Ask the user a question mid-turn |
 | `delegate_subagent` | yes | no | Run a sub-agent, foreground or background |
-| `codemode` | yes | **yes** | Run a Python script in a confined sandbox |
+| `codemode` | yes | **yes** | Run a Python script in a separate worker process |
+| `web_search` | no | no | Alternate web-search tool name |
 | `tool_search` | on demand | no | Find a tool by what it does |
 
-The default set is resolved by the plugin composition
-(`ctx.tools.defaults()`, `src/ctx/plugins/services.py:108`). `find`, `grep`, and
-`web_search` are registered but off by default - `find`'s row is not even in the
-`base` bundle (`src/ctx/plugins/builtins/__init__.py:48`) - so turn one on by
-naming its row in your profile, or let `tool_search` surface it.
-
-`tool_search` is the one row that is neither simply on nor simply off. It is
-*registered*, so it can be overridden and wired, but it is declared to the model
-only when the session has tools it has not been offered: `tool-search` is off by
-default and `ConversationRuntime.declared_tools` adds it back when an MCP server's
-tools are `codemode`, `codemode-deferred`, or `deferred`
-(`src/ctx/agent/runtime.py:795-818`). A declaration is sent on every turn, so a session
-with nothing to search should not pay for the tool that finds it -- the same rule
-pi-mono uses, activating `tool_search` for a `deferred` server. Name it in a
-profile's tool list to force it on; `tools_deny: ["tool_search"]` keeps it off
-whatever is connected.
+`web_search` is registered but not on by default. `tool_search` is declared when the
+session has tools the model has not yet been offered; see [Codemode](codemode.md) for
+the related tool-discovery behavior. `find` is not a registered tool; use `bash` for
+file discovery.
 
 A tool marked **mutating** changes state and is therefore routed through the permission
 gate before it runs. See [permissions.md](permissions.md).
 
-### Turning a tool off is not always one command
-
-Every tool above belongs to a plugin row, so `ctx plugin disable <row-id>` is the way to
-remove one - except that three rows do not take effect. `web`, `ask_user`, and
-`delegate_subagent` are also registered at *import time* with `is_default=True`
-(`src/ctx/agent/tools/__init__.py:216-218`), so `ctx plugin disable tool-web`,
-`tool-ask-user`, and `tool-subagent` unmount their rows while the tools stay
-in the registry and the model keeps calling them. `tool-read`, `tool-edit`, `tool-write`,
-`tool-bash`, `tool-grep`, `tool-skill`, `tool-todo`, `tool-codemode`, `tool-search`,
-`tool-find`, and every service row disable correctly. Confirm a disable with `ctx.tools.assemble()`; see
-[plugins.md](plugins.md).
-
 ## How a tool is described to the model
 
 Each tool carries a JSON Schema derived from its `params` pydantic model
-(`json_schema_to_pydantic`, `src/ctx/agent/tools/schema.py`), plus the tool's
+(`json_schema_to_pydantic`, `packages/ctx/src/ctx/agent/tools/schema.py`), plus the tool's
 description string. The model sees the name, the description, and the schema - never
 the docstring. That is why the parameter descriptions below matter: they are the only
 contract the model has.
@@ -86,7 +61,7 @@ Read a file or list a directory. Non-mutating, so it never prompts.
 | `limit` | `int \| None` | `None` | Line count (for large files) |
 
 Reads are capped at 2000 lines and 2000 characters per line
-(`src/ctx/code/tools/read.py:19-20`), and a directory listing at 1000 entries. Use
+(`packages/code/src/ctx/code/tools/read.py:19-20`), and a directory listing at 1000 entries. Use
 `offset` and `limit` to page through anything larger.
 
 ```json
@@ -94,61 +69,30 @@ Reads are capped at 2000 lines and 2000 characters per line
 ```
 
 ```json
-{"path": "src/ctx/agent", "limit": 40}
+{"path": "packages/ctx/src/ctx/agent", "limit": 40}
 ```
 
 Listing a directory returns its entries rather than file contents.
 
-## `edit`
+## `apply_patch`
 
-Replace text in an existing file. Mutating.
-
-| Parameter | Type | Default | Description |
-|---|---|---|---|
-| `path` | `str` | required | Absolute path of file to edit |
-| `old_string` | `str` | required | Text to replace (exact match) |
-| `new_string` | `str` | required | Replacement text (must differ) |
-| `replace_all` | `bool` | `False` | Replace all occurrences |
-
-`old_string` must appear in the file; without `replace_all` only the **first**
-occurrence is replaced (`content.replace(old, new, 1)`,
-`src/ctx/code/tools/edit.py:227-230`), so include enough surrounding
-context to make the target unambiguous. Read the file first; the model has no
-file cache.
-
-```json
-{
-  "path": "/repo/src/ctx/core/version.py",
-  "old_string": "VERSION = \"1.2.2\"",
-  "new_string": "VERSION = \"1.3.0\""
-}
-```
-
-```json
-{
-  "path": "/repo/README.md",
-  "old_string": "pi agent",
-  "new_string": "ctx agent",
-  "replace_all": true
-}
-```
-
-## `write`
-
-Write a whole file, creating it if needed. Mutating.
+Apply a list of file operations atomically. Mutating; if any operation fails, none of
+the changes are written.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `path` | `str` | required | Absolute path of file to write |
-| `content` | `str` | required | Full file contents to write |
+| `ops` | `list[PatchOp]` | required | Ordered `update`, `create`, `delete`, or `move` operations |
 
-`write` replaces the entire file. For a targeted change, use `edit` - a `write` over a
-file you have not read destroys it.
+An `update` uses `path` plus either `old`/`new` or a list of `edits`; `create` uses
+`path` and `content`; `delete` uses `path`; and `move` uses `path` and `new_path`.
+Each text replacement is exact, and `replace_all` defaults to `False`.
 
 ```json
 {
-  "path": "/repo/notes.md",
-  "content": "# Notes\n\nFirst line.\n"
+  "ops": [
+    {"op": "update", "path": "README.md", "old": "Old title", "new": "New title"},
+    {"op": "create", "path": "notes.md", "content": "# Notes\n"}
+  ]
 }
 ```
 
@@ -162,9 +106,9 @@ about.
 | `command` | `str` | required | Command line string to execute |
 | `timeout` | `int` | `180` | Timeout in seconds |
 
-The default timeout is 180 seconds (`src/ctx/code/tools/bash.py:21`). Output
+The default timeout is 180 seconds (`packages/code/src/ctx/code/tools/bash.py:21`). Output
 is tail-truncated to the last 2000 lines and 50 KB, with the full log written to a temp
-file (`src/ctx/code/tools/bash.py:22-23`, `:92`, `:376-378`).
+file (`packages/code/src/ctx/code/tools/bash.py:22-23`, `:92`, `:376-378`).
 
 ```json
 {"command": "git status --short"}
@@ -177,32 +121,9 @@ file (`src/ctx/code/tools/bash.py:22-23`, `:92`, `:376-378`).
 There is no shell state between calls. `cd` in one call does not persist to the next;
 chain with `&&` inside a single command.
 
-## `find`
-
-Find files and directories by glob. Registered but off by default: its
-`tool-find` row is not in the `base` bundle, so a profile has to add it
-explicitly (`src/ctx/plugins/builtins/__init__.py:48`).
-
-| Parameter | Type | Default | Description |
-|---|---|---|---|
-| `pattern` | `str` | required | Glob pattern to match paths |
-| `path` | `str \| None` | `None` | Directory to search within (defaults to cwd) |
-
-Respects `.gitignore`. Results are sorted by modification time and truncated to 100
-entries (`src/ctx/code/tools/find.py:17`).
-
-```json
-{"pattern": "*.py", "path": "src/ctx/agent"}
-```
-
-```json
-{"pattern": "test_codemode*.py"}
-```
-
 ## `grep`
 
-Search file contents by regular expression or literal text. Registered but off by
-default.
+Search file contents by regular expression or literal text. Default-on and non-mutating.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
@@ -237,14 +158,14 @@ Search the web through Exa's MCP endpoint. No API key required.
 ```
 
 `web_search` is the same tool under a second name, registered but off by default
-(`src/ctx/agent/tools/web.py:135`, mounted with `is_default=False` at
-`src/ctx/plugins/builtins/tools/web.py:13`). It exists so a provider that reserves
+(`packages/code/src/ctx/code/tools/web.py:135`, mounted with `is_default=False` at
+`packages/code/src/ctx/code/tools/web.py:13`). It exists so a provider that reserves
 `web` can still reach the capability.
 
 ## `todo`
 
 Track a task list for multi-step work. Default-on, and `mutating=False` in the
-code (`src/ctx/code/tools/todo.py:182`) because it only mutates its own
+code (`packages/code/src/ctx/code/tools/todo.py:182`) because it only mutates its own
 task state, never the filesystem - so it never prompts.
 
 | Parameter | Type | Default | Description |
@@ -263,7 +184,7 @@ task state, never the filesystem - so it never prompts.
 | `include_deleted` | `bool` | `False` | Include deleted tasks in `list` |
 
 `action` may be omitted: it is inferred from which fields are present
-(`src/ctx/code/tools/todo.py:116-147`). Plan the whole list in one
+(`packages/code/src/ctx/code/tools/todo.py:116-147`). Plan the whole list in one
 `set` call rather than creating tasks one at a time - the tool's own guidelines
 say so.
 
@@ -286,7 +207,7 @@ only tool that stops the agent to get input.
 
 Use `questions` when you need several answers at once; use the single-question shape
 only for a genuinely one-off. Options need 2-4 entries with a label and an
-explanation (`src/ctx/agent/tools/ask_user.py:112`).
+explanation (`packages/code/src/ctx/code/tools/ask_user.py:112`).
 
 ```json
 {
@@ -323,7 +244,7 @@ Run a sub-agent in an isolated session. Non-mutating from the parent's perspecti
 | `background` | `bool` | `False` | Return a `task_id` immediately; completion arrives next turn |
 
 The prompt is the only context the sub-agent gets, so put everything it needs in
-there (`src/ctx/agent/tools/task.py:30`).
+there (`packages/code/src/ctx/code/tools/subagent.py:30`).
 
 ```json
 {
@@ -342,7 +263,8 @@ the result arrives on a later turn.
 
 ## `codemode`
 
-Run a Python script in a confined subprocess sandbox. Default-on. Use it
+Run a Python script in a separate worker process with the current user's filesystem,
+network, and subprocess access. It is not a security sandbox. Default-on. Use it
 whenever a task needs two or more tool calls: one script costs one turn, while a
 chain of direct calls costs one turn each.
 
@@ -352,10 +274,10 @@ chain of direct calls costs one turn each.
 
 Tools are reached as `tools.<identifier>(**kwargs)` inside the script, so a gated tool
 needs an admission the first time. `tools.search(query=..., limit=...)` lists what is
-available (`src/ctx/code/tools/codemode.py`).
+available (`packages/code/src/ctx/code/tools/codemode.py`).
 
 ```json
-{"code": "paths = (await tools.find(pattern='src/**/*.py')).splitlines()[:20]\ntexts = await asyncio.gather(*(tools.read(path=p) for p in paths))\nreturn [{'path': p, 'lines': len(t.splitlines())} for p, t in zip(paths, texts)]"}
+{"code": "import os\npath = os.path.abspath('pyproject.toml')\ntext = await tools.read(path=path)\nreturn {'path': path, 'lines': len(text.splitlines())}"}
 ```
 
 The sandbox is a subprocess, not a persistent interpreter. There is no state between
@@ -448,8 +370,8 @@ See [skills.md](skills.md) for the full authoring contract.
 - `bash` shares no state between calls, so multi-step shell work must be one command.
 - `codemode` is a subprocess per call; there is no persistent interpreter to hold
   variables across calls.
-- `find`, `grep`, and `web_search` are off by default, so an agent that needs them
-  must have them enabled by profile or find them with `tool_search`.
+- `find` is not a registered tool; use `bash` for file discovery. `web_search` is
+  registered but off by default, and `tool_search` is conditional/on demand.
 - A tool that a plugin registers by overriding a built-in's name replaces it
-  (`ToolService.assemble`, `src/ctx/plugins/services.py:118`), which also
+  (`ToolService.assemble`, `packages/ctx/src/ctx/plugins/services.py:118`), which also
   means a buggy plugin can silently take `bash` away.

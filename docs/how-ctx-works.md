@@ -11,14 +11,14 @@ This page is the map. [plugins.md](plugins.md) is the authoring contract.
 
 A **row** is one addressable plugin with an `id`, a `name` (a `module:attr` import
 path), an optional `config`, a `disabled` flag, and a `meta` bag
-(`src/ctx/plugins/loader.py:108-114`). A **profile** is an ordered list of
+(`packages/ctx/src/ctx/plugins/loader.py:108-114`). A **profile** is an ordered list of
 bundles plus one YAML patch layer the user owns.
 
-Ctx ships four bundles (`src/ctx/plugins/builtins/__init__.py:20-93`):
+Ctx ships four bundles (`packages/ctx/src/ctx/plugins/builtins/__init__.py:20-93`):
 
 | Bundle | Role |
 |---|---|
-| `base` | 27 rows: 15 services plus 12 built-in tool rows. Every profile starts here. |
+| `base` | 27 rows: 13 harness services plus 14 coding-product rows (11 tools and 3 support rows). Every profile starts here. |
 | `tui` | The interactive surface: `ctx.ui` and `ctx.commands`. |
 | `headless` | Adds nothing - a serverless run boots `base` alone. |
 | `minimal` | A tool registry, a provider seam, `read`, `bash`. For embedding. |
@@ -69,18 +69,18 @@ does outside those leaks past unload.
 ## 3. The agent loop
 
 The CLI's first job is composition: resolve `--profile` and `--patch`, call
-`ctx.plugins.boot`, then build a runtime (`src/ctx/code/cli.py`).
+`ctx.plugins.boot`, then build a runtime (`packages/code/src/ctx/code/cli.py`).
 
 From there, one turn is:
 
 1. `ConversationRuntime.resolve_system_prompt()` assembles the prompt from
    `ctx.prompts` - identity, tool guidelines, project context, the skill catalog,
    git context, and the environment line, in that order
-   (`src/ctx/agent/runtime.py:635`, `src/ctx/agent/prompts/builder.py:87-113`).
+   (`packages/ctx/src/ctx/agent/runtime.py:635`, `packages/ctx/src/ctx/agent/prompts/builder.py:87-113`).
 2. `ConversationRuntime._new_agent()` builds the engine from `ctx.agentLoop`
-   (`src/ctx/agent/runtime.py:996`).
+   (`packages/ctx/src/ctx/agent/runtime.py:996`).
 3. `ctx.tools.assemble()` produces the active tool list, which is what the provider
-   serializes into tool schemas (`src/ctx/plugins/services.py:118`).
+   serializes into tool schemas (`packages/ctx/src/ctx/plugins/services.py:118`).
 4. The model emits tool calls. Each mutating call goes through the permission gate
    first. Results stream back into the transcript.
 5. The turn ends when the model stops calling tools.
@@ -98,7 +98,7 @@ silently becomes invisible.
 ```text
 mount_tool(ctx, tool)
   -> the row's tool map
-  -> ctx.tools.assemble()          (src/ctx/plugins/services.py:118)
+  -> ctx.tools.assemble()          (packages/ctx/src/ctx/plugins/services.py:118)
        -> the active list the provider serializes
             -> provider request: name, description, JSON schema
 ```
@@ -108,7 +108,7 @@ registered but not in the active set is invisible to the model, no matter how go
 description is.
 
 A plugin can override a built-in by registering under the same name - the composition
-replaces it (`ToolService.assemble`, `src/ctx/plugins/services.py:118`). That is how
+replaces it (`ToolService.assemble`, `packages/ctx/src/ctx/plugins/services.py:118`). That is how
 you swap `bash`, and also how a buggy plugin can take `bash` away.
 
 ## 5. Events
@@ -133,7 +133,7 @@ have no internal callers, so a bug there is caught by nothing.
 
 ## 6. The system prompt
 
-Assembled from ordered sections, not one blob (`src/ctx/agent/prompts/builder.py:87-113`):
+Assembled from ordered sections, not one blob (`packages/ctx/src/ctx/agent/prompts/builder.py:87-113`):
 
 1. `identity` - the base Ctx prompt, plus any active agent's `instructions`
    (appended, or replacing the base when `instructions_mode` is `"replace"`)
@@ -150,7 +150,7 @@ description is its routing signal and a vague description means the skill never 
 ## 7. Hot reload
 
 `/reload` re-applies config, extensions, agents, tools, and context in place
-(`src/ctx/term/commands/reload.py`). It:
+(`packages/code/src/ctx/term/commands/reload.py`). It:
 
 - tells outgoing extensions to let go, before clearing the module cache
 - drops the imported extension modules so a re-mounted file re-executes
@@ -175,5 +175,6 @@ list):
   builds the manager, but the TUI still calls `_connect_mcp` directly.
 - Session resume is not a row: `ConversationRuntime.initialize` still calls
   `Session.continue_by_id` itself.
-- There is no persistent Python kernel. `codemode` runs a confined script in a
-  subprocess per call, which is why there is no Python-backed skill runtime.
+- There is no persistent Python kernel. `codemode` runs a script in a separate
+  subprocess per call; scripts still run with the user's permissions, so this is not
+  a security boundary.

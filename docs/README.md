@@ -25,8 +25,8 @@ If Ctx is already installed, pick what you need:
 ## Configure it
 
 - [Configuration](configuration.md) - the config file and every field.
-- [Providers](providers.md) - the 62 providers in the shipped catalog, the 16 slugs
-  `--provider` accepts, and how each authenticates.
+- [Providers](providers.md) - the 67 providers in the shipped catalog, custom providers,
+  and how each authenticates.
 - [Permissions](permissions.md) - modes, rules, and which tools are gated.
 - [Theming](theming.md) - themes and terminal appearance.
 - [Keybindings](keybindings.md) and [slash commands](slash-commands.md).
@@ -48,7 +48,7 @@ Ctx expects to be changed. Three surfaces, smallest first:
 - [Headless](headless.md) - one prompt in, one exit code out, for CI.
 - [SDK](sdk.md) - run Ctx inside your own application.
 - [MCP](mcp.md) - connect external tool servers.
-- [Codemode](codemode.md) - the confined sandbox the model runs Python in.
+- [Codemode](codemode.md) - the worker process that runs model-written Python and exposes tools.
 
 ## Contributing
 

@@ -62,7 +62,7 @@ Four rules to internalise:
   register methods all record teardown. Anything you do outside them leaks.
 - **`mount_tool`, not `ctx.tools.register`.** The helper wires the row's teardown, so
   disabling the row while Ctx runs does not leave two copies
-  (`src/ctx/plugins/builtins/tools/_register.py:13`).
+  (`packages/ctx/src/ctx/plugins/builtins/tools/_register.py:13`).
 - **Return a dict from a blocking handler.** At `tools/execute`-style seams,
   `{"block": True, "reason": ...}` denies; `{"args": {...}}` rewrites.
 
@@ -96,7 +96,7 @@ schema reports every offending field, with the row id, at load time.
 | `compaction` | `builtins/services/compaction.py` | Overflow detection and summarisation |
 | `skills` | `builtins/services/skills.py` | The skill catalog a prompt indexes |
 | `telemetry` | `builtins/services/telemetry.py` | The span exporters |
-| `sandbox` | `builtins/services/sandbox.py` | The confined-script runner seam |
+| `sandbox` | `builtins/services/sandbox.py` | The separate codemode worker seam; scripts still run with the user's permissions |
 | `mcp` | `builtins/services/mcp.py` | External servers and the tools they expose |
 | `agents` | `builtins/services/agents.py` | Agent profiles and the active selection |
 | `agentLoop` | `builtins/services/agent_loop.py` | The driver `ConversationRuntime._new_agent` calls |
@@ -121,7 +121,7 @@ prove it by swapping the service and watching the real harness change
 
 ## Events
 
-There are 44 event names in `ALL_EVENTS` (`src/ctx/plugins/event_contract.py:77`),
+There are 44 event names in `ALL_EVENTS` (`packages/ctx/src/ctx/plugins/event_contract.py:77`),
 covering the session lifecycle (`session_start` through `session_shutdown`), the agent
 and turn lifecycle, tool calls and results, permission decisions, compaction, provider
 requests, and input.
@@ -158,7 +158,7 @@ caller uses `hub.emit_nowait(...)`.
 ### Profiles and bundles
 
 A profile lives in `~/.ctx/profiles/<name>/` (`profiles_dir()`,
-`src/ctx/plugins/profile.py:54`):
+`packages/ctx/src/ctx/plugins/profile.py:54`):
 
 ```text
 ~/.ctx/profiles/default/
@@ -166,7 +166,7 @@ A profile lives in `~/.ctx/profiles/<name>/` (`profiles_dir()`,
   cordis.yml     # the user's patch layer
 ```
 
-Ctx ships four bundles (`src/ctx/plugins/builtins/__init__.py:88`) and three profile
+Ctx ships four bundles (`packages/ctx/src/ctx/plugins/builtins/__init__.py:88`) and three profile
 templates (`:96`):
 
 | Bundle | Rows | Role |
@@ -192,7 +192,7 @@ For `insert`, `set`, and `replace` a row's `config` is a whole value, not a merg
 That is deliberate: a row whose value differs by mode lives in that mode's bundle,
 so every row is owned by exactly one bundle plus the user's patch. `override` is
 the exception - it requires the row to exist and merges only the fields it names,
-with `config` merged key-by-key (`src/ctx/plugins/loader.py:228-238`).
+with `config` merged key-by-key (`packages/ctx/src/ctx/plugins/loader.py:228-238`).
 
 ### The patch language
 
@@ -245,22 +245,13 @@ ctx --profile minimal                 # boot the minimal composition
 
 `enable` and `disable` rewrite only the `disabled` flag in `cordis.yml`, appending an
 `override` when there is none yet and leaving the rest of the file alone
-(`src/ctx/code/plugin_cmd.py:78`). Every row keeps exactly one home in the file,
+(`packages/code/src/ctx/code/plugin_cmd.py:78`). Every row keeps exactly one home in the file,
 so repeated toggles do not accumulate.
 
-**Disabling a tool row is not always disabling the tool.** Three tool rows are inert
-as disables: `tool-web`, `tool-ask-user`, and `tool-subagent`.
-`src/ctx/agent/tools/__init__.py:216-218` registers `WebTool`, `AskUserTool`,
-and `TaskTool` at *import time* with `is_default=True`, so disabling the row unmounts it
-while the tool stays in the global registry and in the default set - `--dump-config`
-shows `[disabled]` and the model still has the tool. Service rows, and the coding-agent
-tool rows (`tool-read`, `tool-edit`, `tool-write`, `tool-bash`, `tool-grep`,
-`tool-skill`, `tool-todo`, `tool-codemode`, `tool-search`), disable correctly.
-
-So verify a disable against the live tool set, not the row list: `--dump-config` must show
-`[disabled]` *and* the tool's name must be absent from `ctx.tools.assemble()`
-(`src/ctx/plugins/services.py:118`). A row that does not take effect is a bug worth
-reporting, not something to paper over in `src/ctx/**`.
+Tool rows register tools as reversible effects: unmounting a row unregisters its tool
+(`packages/ctx/src/ctx/plugins/builtins/tools/_register.py`). Disabling a tool row in a
+profile therefore removes that tool from the composition; `ctx --dump-config` shows
+which rows are enabled or disabled.
 
 `--dump-config` prints the tree your machine boots, and **any row it prints can be
 replaced by a patch of your own**.
@@ -272,7 +263,7 @@ A plugin declares which Ctx versions it was built against:
 ```toml
 # my-plugin/pyproject.toml
 [project.optional-dependencies]
-ctx = [">=1.2,<2.0"]          # or: ctx = ["ctx-code>=1.2,<2.0"]
+ctx = [">=0.1.0,<0.2.0"]
 ```
 
 `ctx plugin install` judges what it can **before anything runs**: a local path or
@@ -295,7 +286,7 @@ A local path is judged before install. A registry name, a git URL, or a tarball 
 be judged without fetching, so those install first and are verified afterwards: an
 incompatible one is uninstalled and rolled back, and a rollback that itself fails is
 reported (`"(and the rollback also failed)"`) rather than swallowed
-(`src/ctx/plugins/install.py:273-283`).
+(`packages/ctx/src/ctx/plugins/install.py:273-283`).
 
 An editable checkout reports its version as `"editable"`, which cannot be ordered against
 a requirement. That is treated as satisfied rather than crashing the gate -
@@ -351,8 +342,9 @@ event: `RowError`, `ConfigError`, `DuplicateRowError`, `ServiceMissingError`, `C
 ## Security
 
 Plugin code runs **in-process with the user's full permissions**. There is no sandbox
-around a plugin; the `ctx.sandbox` seam is a confined runner for scripts that a plugin
-may use, not an isolation boundary around the plugin itself.
+around a plugin. The `ctx.sandbox` seam runs scripts in a separate worker process, but
+the scripts still have the user's filesystem, network, and subprocess access; it is not
+an isolation boundary.
 
 The trust boundary is therefore the profile. `~/.ctx/profiles/<name>/cordis.yml` names
 arbitrary importable modules, and `ctx plugin install` will build and run a package's

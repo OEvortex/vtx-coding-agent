@@ -6,7 +6,7 @@
 [![Python](https://img.shields.io/pypi/pyversions/ctx-term.svg)](https://pypi.org/project/ctx-term/)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
-`ctx-term` ships the product-neutral half of the `ctx.term` namespace: Textual widgets, scrollback blocks, formatting, and input primitives. The coding agent app, its slash commands, its panels, and every tool-specific block live in [ctx-code](https://pypi.org/project/ctx-code/) and join the same namespace through `pkgutil.extend_path`. It depends on [ctx-sdk](https://pypi.org/project/ctx-sdk/).
+`ctx-term` ships the product-neutral half of the `ctx.term` namespace: Textual widgets, scrollback blocks, formatting, and input primitives. The coding agent app, its slash commands, its panels, and every tool-specific block live in [ctx-agent](https://pypi.org/project/ctx-agent/) and join the same namespace through `pkgutil.extend_path`. It depends on [ctx-sdk](https://pypi.org/project/ctx-sdk/).
 
 ## Quick start
 
@@ -59,4 +59,4 @@ Full reference at [github.com/OEvortex/ctx-coding-agent](https://github.com/OEvo
 
 ## License
 
-[Apache License 2.0](LICENSE)
+[Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0.html)

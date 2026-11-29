@@ -192,7 +192,7 @@ def __getattr__(name: str) -> Any:
         try:
             module = importlib.import_module(module_name)
         except ModuleNotFoundError as exc:
-            # ``ctx.code`` ships in ctx-code; skip it when absent.
+            # ``ctx.code`` ships in ctx-agent; skip it when absent.
             if exc.name != module_name:
                 raise
             continue

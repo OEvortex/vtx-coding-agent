@@ -42,6 +42,12 @@ else:
     _CommandBase = object
 
 MAX_INPUT_LINES = 8
+
+#: How long the session must stay quiet before the naming call goes out. A
+#: title is background polish; a prompt typed inside this window wins, and the
+#: next turn end asks again.
+_TITLE_QUIET_DELAY_S = 1.5
+
 _SWARM_IDLE_WAKEUP_PROMPT = (
     "All swarm workers are waiting or idle. Read the latest board posts, then "
     "decide whether to assign more work or report the result to the user."
@@ -150,6 +156,7 @@ class VxApp(_CommandBase):
         #: Filled in ``run``: asyncio costs ~85 ms and none of it is needed to
         #: paint the frame or read a key.
         self._events: Any = None
+        self._events_import_done = False
         self._live_assistant: blocks.Assistant | None = None
         self._live_thinking: blocks.Thinking | None = None
         self._thinking_started: float | None = None
@@ -1834,6 +1841,9 @@ class VxApp(_CommandBase):
         # Sending a prompt means "show me the answer", so jump to the tail.
         self.viewport.bottom()
         self.viewport.add(blocks.UserTurn(text=text, attachments=attached))
+        from vx.cli import trace
+
+        trace("prompt submitted")
         self._enqueue_or_run(expand_paths(text, self.cwd), images=images)
 
     # ==================================================================
@@ -1959,6 +1969,9 @@ class VxApp(_CommandBase):
         asyncio.get_running_loop().create_task(self._run_agent(agent, prompt, images))
 
     async def _run_agent(self, agent: Any, prompt: str, images: list[Any] | None = None) -> None:
+        from vx.cli import trace
+
+        trace("turn task started")
         pump = asyncio.get_running_loop().create_task(self._pump_notices(agent))
         try:
             async for event in agent.run(
@@ -2034,6 +2047,11 @@ class VxApp(_CommandBase):
         # ctx.core carries the event types and, through it, ctx.protocol and
         # aiohttp: ~500 ms of imports. During boot nothing is dispatched, so
         # the import happens here, on the first event of the first turn.
+        if not self._events_import_done:
+            self._events_import_done = True
+            from vx.cli import trace
+
+            trace("first event arrived")
         from ctx.core import (
             AgentEndEvent,
             AskUserEvent,
@@ -2268,10 +2286,26 @@ class VxApp(_CommandBase):
             return
         if not titles.needs_title(session, self._titled):
             return
-        self._titled.add(session.id)
-        self._title_task = asyncio.create_task(self._title_session(provider, session))
+        if self._title_task is not None and not self._title_task.done():
+            # One naming call at a time; a second would only race the first.
+            return
+        self._title_task = asyncio.create_task(self._title_session(provider, session, session.id))
 
-    async def _title_session(self, provider: Any, session: Any) -> None:
+    async def _title_session(self, provider: Any, session: Any, session_id: str) -> None:
+        # The request waits for a quiet session. A title is polish, and the
+        # prompt a user is already typing is not: sending the naming call the
+        # instant a turn ends put a second request in flight just as the next
+        # turn started, which is the one thing that *would* make the title
+        # cost someone time. A prompt inside this window wins, and the next
+        # turn end asks again.
+        while self._is_running or self._pending_queue:
+            await asyncio.sleep(0.25)
+        await asyncio.sleep(_TITLE_QUIET_DELAY_S)
+        if self._is_running or self._pending_queue:
+            return
+        if self.runtime is None or self.runtime.session is not session:
+            return
+        self._titled.add(session_id)
         title = await titles.title_session(provider, session)
         if not title:
             return

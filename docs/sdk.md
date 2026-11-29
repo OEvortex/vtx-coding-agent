@@ -2,7 +2,7 @@
 
 The SDK is the programmatic interface to the Ctx agent runtime. This page covers the top-level exports, the `Agent` and `Runner` classes, tool registration, guardrails, handoffs, approvals, permissions, sessions, and tracing, ending with a minimal program that runs as written.
 
-The SDK drives the same engine the TUI and headless modes use  --  the native turn runner's event stream  --  and layers guardrails, handoffs, approvals, and session persistence on top of it (`src/ctx/agent/sdk/runner.py:377-433`). Nothing here needs the TUI, and none of it requires an extensions graph. If you want the composition of subsystems the CLI boots, read [plugins.md](plugins.md); if you are looking for the built-in tools, they are in [tools.md](tools.md).
+The SDK drives the same engine the TUI and headless modes use  --  the native turn runner's event stream  --  and layers guardrails, handoffs, approvals, and session persistence on top of it (`packages/ctx/src/ctx/agent/sdk/runner.py:377-433`). Nothing here needs the TUI, and none of it requires an extensions graph. If you want the composition of subsystems the CLI boots, read [plugins.md](plugins.md); if you are looking for the built-in tools, they are in [tools.md](tools.md).
 
 ## `ctx.sdk` — the unified surface
 
@@ -42,7 +42,7 @@ Both modes raise a clear `RuntimeError` from `context()`/`api()`/`on()`/`registe
 
 ## Minimal program
 
-This is the SDK's own quick start, and it runs as written against a configured provider (`src/ctx/agent/sdk/__init__.py:8-25`):
+This is the SDK's own quick start, and it runs as written against a configured provider (`packages/ctx/src/ctx/agent/sdk/__init__.py:8-25`):
 
 ```python
 from ctx.agent.sdk import Agent, Runner, tool
@@ -62,7 +62,7 @@ result = Runner.run_sync(agent, "Weather in Tokyo?")
 print(result.final_output)
 ```
 
-`Runner.run_sync` runs the coroutine on a one-worker thread pool, so it is safe to call from inside an event loop you already own (`src/ctx/agent/sdk/runner.py:295-325`).
+`Runner.run_sync` runs the coroutine on a one-worker thread pool, so it is safe to call from inside an event loop you already own (`packages/ctx/src/ctx/agent/sdk/runner.py:295-325`).
 
 ## Top-level exports
 
@@ -83,7 +83,7 @@ print(result.final_output)
 
 ## Runner
 
-Three entry points, all static, all with the same argument shape (`src/ctx/agent/sdk/runner.py:265-345`):
+Three entry points, all static, all with the same argument shape (`packages/ctx/src/ctx/agent/sdk/runner.py:265-345`):
 
 ```python
 @staticmethod
@@ -115,7 +115,7 @@ async def run(
 
 A run wraps a `Trace` and a `span("agent_run", agent_name=...)`, so tracing works without extra setup (`runner.py:284-292`, `346-349`).
 
-`RunResult` (`src/ctx/agent/sdk/results.py:12-57`):
+`RunResult` (`packages/ctx/src/ctx/agent/sdk/results.py:12-55`):
 
 | Field | Meaning |
 |---|---|
@@ -129,7 +129,7 @@ A run wraps a `Trace` and a `span("agent_run", agent_name=...)`, so tracing work
 
 ### Streaming
 
-`run_streamed` returns a `RunStreamed` you iterate for typed events (`src/ctx/agent/sdk/runner.py:187-263`):
+`run_streamed` returns a `RunStreamed` you iterate for typed events (`packages/ctx/src/ctx/agent/sdk/runner.py:187-263`):
 
 ```python
 from ctx import Agent, Runner
@@ -155,11 +155,11 @@ print("\n", result.final_output, result.usage)
 | `_ToolResult` | `tool_call_id`, `tool_name`, `output`, `is_error` |
 | `_RunFinished` | `result`  --  consumed by `RunStreamed`, not yielded to you |
 
-Reading `.result` before the iterator is exhausted raises a `RuntimeError` telling you to iterate first (`src/ctx/agent/sdk/runner.py:250-258`).
+Reading `.result` before the iterator is exhausted raises a `RuntimeError` telling you to iterate first (`packages/ctx/src/ctx/agent/sdk/runner.py:250-258`).
 
 ## Agent
 
-`Agent` is a mutable dataclass, so `clone(**overrides)` gives you a variant without touching the original (`src/ctx/agent/sdk/agent.py:94-180`):
+`Agent` is a mutable dataclass, so `clone(**overrides)` gives you a variant without touching the original (`packages/ctx/src/ctx/agent/sdk/agent.py:94-180`):
 
 ```python
 @dataclass
@@ -178,7 +178,7 @@ class Agent:
     needs_approval_tools: set[str] = field(default_factory=set)
 ```
 
-(`src/ctx/agent/sdk/agent.py:168-180`)
+(`packages/ctx/src/ctx/agent/sdk/agent.py:168-180`)
 
 | Field | Meaning |
 |---|---|
@@ -194,7 +194,7 @@ class Agent:
 | `metadata` | Free-form; visible to guardrails and traces |
 | `needs_approval_tools` | Tool names that pause for approval even under a permissive policy |
 
-Methods: `compiled_tools`, `compiled_handoff_tools`, `all_tools`, `as_tool`, `clone`, `resolve_instructions`, `build_system_prompt`, `resolve_provider` (`src/ctx/agent/sdk/agent.py:195-521`).
+Methods: `compiled_tools`, `compiled_handoff_tools`, `all_tools`, `as_tool`, `clone`, `resolve_instructions`, `build_system_prompt`, `resolve_provider` (`packages/ctx/src/ctx/agent/sdk/agent.py:195-511`).
 
 ### Providers
 
@@ -214,11 +214,11 @@ Methods: `compiled_tools`, `compiled_handoff_tools`, `all_tools`, `as_tool`, `cl
 }
 ```
 
-`resolve_provider` picks in this order (`src/ctx/agent/sdk/agent.py:374-521`): a `BaseProvider` passes through untouched; a dict whose `name` matches the built-in provider catalog is built from that; a dict with a custom `name` requires both `sdk` and `base_url` and raises otherwise; anything else falls back to the environment-var and config path the CLI uses, which is why the quick-start program needs no `provider` at all.
+`resolve_provider` picks in this order (`packages/ctx/src/ctx/agent/sdk/agent.py:364-511`): a `BaseProvider` passes through untouched; a dict whose `name` matches the built-in provider catalog is built from that; a dict with a custom `name` requires both `sdk` and `base_url` and raises otherwise; anything else falls back to the environment-var and config path the CLI uses, which is why the quick-start program needs no `provider` at all.
 
 ## Tool registration
 
-`@tool` wraps a sync or async function and builds a Pydantic params model from its type hints and docstring (`src/ctx/agent/sdk/tools.py:252-312`):
+`@tool` wraps a sync or async function and builds a Pydantic params model from its type hints and docstring (`packages/ctx/src/ctx/agent/sdk/tools.py:252-312`):
 
 ```python
 from ctx import tool
@@ -242,13 +242,13 @@ def delete_file(path: str) -> str:
 | `tool_icon` | `"→"` | Badge shown in the TUI |
 | `input_guardrails` / `output_guardrails` | `None` | Per-tool guardrails |
 
-Docstring formats understood: Sphinx `:param name:`, Google `Args:`, and NumPy `Parameters:` (`src/ctx/agent/sdk/tools.py:79-109`). A `None` return is normalized to `"(no output)"`, and an exception becomes `ToolResult(success=False, result=f"Error: {exc}")` rather than aborting the turn.
+Docstring formats understood: Sphinx `:param name:`, Google `Args:`, and NumPy `Parameters:` (`packages/ctx/src/ctx/agent/sdk/tools.py:79-109`). A `None` return is normalized to `"(no output)"`, and an exception becomes `ToolResult(success=False, result=f"Error: {exc}")` rather than aborting the turn.
 
-An agent can be used as a tool too, with `agent.as_tool(...)` (`src/ctx/agent/sdk/agent.py:266-287`). That returns a `_AgentAsTool` with `mutating = False` and icon `↪` (`src/ctx/agent/sdk/tools.py:320-373`), so a nested run is not a write. To send the transcript onward, prefer a [handoff](#handoffs).
+An agent can be used as a tool too, with `agent.as_tool(...)` (`packages/ctx/src/ctx/agent/sdk/agent.py:266-287`). That returns a `_AgentAsTool` with `mutating = False` and icon `↪` (`packages/ctx/src/ctx/agent/sdk/tools.py:320-373`), so a nested run is not a write. To send the transcript onward, prefer a [handoff](#handoffs).
 
 ## Guardrails
 
-Four decorators, two data contracts. Decorate a function and pass the result into an agent (`src/ctx/agent/sdk/guardrails/__init__.py:28-158`):
+Four decorators, two data contracts. Decorate a function and pass the result into an agent (`packages/ctx/src/ctx/agent/sdk/guardrails/__init__.py:28-158`):
 
 | Decorator | Put it on | Data it receives | Tripwire raised |
 |---|---|---|---|
@@ -283,7 +283,7 @@ agent = Agent(
 )
 ```
 
-The two output types (`src/ctx/agent/sdk/guardrails/types.py:12-50`):
+The two output types (`packages/ctx/src/ctx/agent/sdk/guardrails/types.py:12-50`):
 
 ```python
 @dataclass
@@ -307,13 +307,13 @@ class ToolGuardrailFunctionOutput:
     def raise_exception(cls, output_info: Any = None) -> ToolGuardrailFunctionOutput: ...
 ```
 
-`reject_content` builds an `output_info` of `{"rejected_message": message, ...}` -- the soft rejection, meant to give the model something actionable (`src/ctx/agent/sdk/guardrails/types.py:36-46`). `raise_exception` sets `tripwire_triggered=True`, the hard stop. Neither runs today, for the same reason the tool-level decorators do not: the runner never invokes tool guardrails.
+`reject_content` builds an `output_info` of `{"rejected_message": message, ...}` -- the soft rejection, meant to give the model something actionable (`packages/ctx/src/ctx/agent/sdk/guardrails/types.py:36-46`). `raise_exception` sets `tripwire_triggered=True`, the hard stop. Neither runs today, for the same reason the tool-level decorators do not: the runner never invokes tool guardrails.
 
-The data payloads are the dataclasses `_InputGuardrailData`, `_OutputGuardrailData`, `_ToolInputGuardrailData`, and `_ToolOutputGuardrailData` (`src/ctx/agent/sdk/guardrails/types.py:53-82`). Your decorated function takes the same fields in the same order, so name the parameters as they appear. Note that `_ToolInputGuardrailData.tool_arguments` is a **JSON string** (`str | None`), not a dict  --  parse it before inspecting it.
+The data payloads are the dataclasses `_InputGuardrailData`, `_OutputGuardrailData`, `_ToolInputGuardrailData`, and `_ToolOutputGuardrailData` (`packages/ctx/src/ctx/agent/sdk/guardrails/types.py:53-82`). Your decorated function takes the same fields in the same order, so name the parameters as they appear. Note that `_ToolInputGuardrailData.tool_arguments` is a **JSON string** (`str | None`), not a dict  --  parse it before inspecting it.
 
 ## Handoffs
 
-`handoff` turns one agent into a transfer target for another (`src/ctx/agent/sdk/handoffs.py:43-79`):
+`handoff` turns one agent into a transfer target for another (`packages/ctx/src/ctx/agent/sdk/handoffs.py:43-79`):
 
 ```python
 from ctx import Agent, handoff
@@ -326,7 +326,7 @@ support = Agent(
 )
 ```
 
-`Handoff` is a `BaseTool` with `mutating = False` and icon `↪`, and its params model accepts an optional free-form `reason` (`src/ctx/agent/sdk/handoffs.py:82-159`).
+`Handoff` is a `BaseTool` with `mutating = False` and icon `↪`, and its params model accepts an optional free-form `reason` (`packages/ctx/src/ctx/agent/sdk/handoffs.py:82-159`).
 
 | Option | Meaning |
 |---|---|
@@ -337,24 +337,24 @@ support = Agent(
 | `input_filter` | Accepted and stored, but the runner never invokes it today |
 | `input_type` | A Pydantic model used as the handoff tool's `params` schema instead of the default `reason` field (`handoffs.py:120-121`); the transcript itself is unchanged |
 
-The runner detects a handoff by tool name: anything starting with `transfer_to_` (`src/ctx/agent/sdk/runner.py:691`). On transfer, the active agent swaps and a synthetic user note tells the target agent to take over (`runner.py:719-726`):
+The runner detects a handoff by tool name: anything starting with `transfer_to_` (`packages/ctx/src/ctx/agent/sdk/runner.py:691`). On transfer, the active agent swaps and a synthetic user note tells the target agent to take over (`runner.py:719-726`):
 
 ```text
 [handoff from Support → Billing. Take over the conversation from here.]
 ```
 
-That is why every handoff tool name must keep the `transfer_to_` prefix  --  the prefix is the protocol. `RunConfig(nest_handoff_history=True)` is accepted (`src/ctx/agent/sdk/run_config.py:43-44`), but the runner does not read it: the prior transcript is always carried forward.
+That is why every handoff tool name must keep the `transfer_to_` prefix  --  the prefix is the protocol. `RunConfig(nest_handoff_history=True)` is accepted (`packages/ctx/src/ctx/agent/sdk/run_config.py:43-44`), but the runner does not read it: the prior transcript is always carried forward.
 
 ## Approvals
 
-The approval *types* exist and `RunResult` has the fields for a paused run, but the pause path is not reachable today. `ToolApprovalItem`, `ApprovalDecision`, and `RunState` are real (`src/ctx/agent/sdk/approvals.py:15-104`), and `_run_impl` contains a branch that would return `interruptions` populated, `stop_reason=StopReason.TOOL_USE`, and a `state` snapshot (`src/ctx/agent/sdk/runner.py:479-498`) -- but nothing ever appends to `pending_tool_calls`, so `interruptions` is always empty and `state` is always `None`.
+The approval *types* exist and `RunResult` has the fields for a paused run, but the pause path is not reachable today. `ToolApprovalItem`, `ApprovalDecision`, and `RunState` are real (`packages/ctx/src/ctx/agent/sdk/approvals.py:15-104`), and `_run_impl` contains a branch that would return `interruptions` populated, `stop_reason=StopReason.TOOL_USE`, and a `state` snapshot (`packages/ctx/src/ctx/agent/sdk/runner.py:479-498`) -- but nothing ever appends to `pending_tool_calls`, so `interruptions` is always empty and `state` is always `None`.
 
 Two related facts:
 
 - `needs_approval=True` on `@tool` and `Agent.needs_approval_tools` are stored on the objects but never consulted by the runner.
 - The underlying turn engine still enforces `ctx.core.permissions.check_permission` against your `~/.ctx/config.yml`. With the default `permissions.mode: prompt`, a `mutating=True` tool makes the engine emit a `ToolApprovalEvent` whose future nobody resolves -- the SDK runner does not handle that event, so the run hangs until `cancellation` fires. Mark tools `mutating=False` or set `permissions.mode: auto` to avoid it.
 
-`RunState` carries the original input, the pending tool calls, the decisions you queue, the new items, and free-form metadata (`src/ctx/agent/sdk/approvals.py:62-104`):
+`RunState` carries the original input, the pending tool calls, the decisions you queue, the new items, and free-form metadata (`packages/ctx/src/ctx/agent/sdk/approvals.py:62-104`):
 
 | Member | Meaning |
 |---|---|
@@ -370,7 +370,7 @@ A `ToolApprovalItem`'s `to_input_item` raises  --  an approval prompt is never r
 
 ## Permissions
 
-`PermissionPolicy`, `AutoApprove`, `AllowlistApprove`, `PromptApprove`, and `PermissionCallback` are defined (`src/ctx/agent/sdk/permissions.py`), and `RunConfig.permission_policy` accepts one per run (`run_config.py:40-41`) -- but the runner never reads it. The classes describe the intended semantics:
+`PermissionPolicy`, `AutoApprove`, `AllowlistApprove`, `PromptApprove`, and `PermissionCallback` are defined (`packages/ctx/src/ctx/agent/sdk/permissions.py`), and `RunConfig.permission_policy` accepts one per run (`run_config.py:40-41`) -- but the runner never reads it. The classes describe the intended semantics:
 
 | Policy | Behavior |
 |---|---|
@@ -384,7 +384,7 @@ What actually gates a tool call today is the turn engine's `check_permission` ag
 
 ## Sessions
 
-Four methods make a `Session` (`src/ctx/agent/sdk/sessions.py:30-55`):
+Four methods make a `Session` (`packages/ctx/src/ctx/agent/sdk/sessions.py:30-55`):
 
 ```python
 session.get_items(limit=None)  # list[Any]
@@ -401,11 +401,11 @@ session.clear_session()  # None
 
 Cross-process sharing is the useful property: a `JSONLSession` pointed at a session written by a `ctx -p` run gives you that conversation to continue programmatically. See [storage-layout.md](storage-layout.md) for where those files land.
 
-`JSONLSession` also exposes `session_id` and `path` properties if you need to log them (`sessions.py:219-225`). Skill discovery helpers live alongside: `load_ctx_skills(cwd)`, `load_builtin_ctx_skills()`, and `format_skills_for_prompt(skills)` (`src/ctx/agent/sdk/skills.py:15-52`); the frontmatter rules are in [skills.md](skills.md).
+`JSONLSession` also exposes `session_id` and `path` properties if you need to log them (`sessions.py:219-225`). Skill discovery helpers live alongside: `load_ctx_skills(cwd)`, `load_builtin_ctx_skills()`, and `format_skills_for_prompt(skills)` (`packages/ctx/src/ctx/agent/sdk/skills.py:15-52`); the frontmatter rules are in [skills.md](skills.md).
 
 ## Tracing
 
-Every run opens a `Trace` and a nested `Span`, so a processor registered once sees every run in the process (`src/ctx/agent/sdk/runner.py:284-292`, `346-349`). The default processor list is empty until you add one (`src/ctx/telemetry/processor.py:28-30`).
+Every run opens a `Trace` and a nested `Span`, so a processor registered once sees every run in the process (`packages/ctx/src/ctx/agent/sdk/runner.py:284-292`, `346-349`). The default processor list is empty until you add one (`packages/ctx/src/ctx/telemetry/processor.py:28-30`).
 
 ```python
 from ctx import add_trace_processor, ConsoleTraceProcessor, enable_tracing
@@ -432,7 +432,7 @@ add_trace_processor(ConsoleTraceProcessor())
 | `enable_tracing()` / `disable_tracing()` | Global switch (`tracing_impl.py:48`, `53`) |
 | `add_trace_processor(p)` | Appends to the global chain (`tracing_impl.py:58-66`) |
 
-Set `CTX_SDK_DISABLE_TRACING` to `1`, `true`, `yes`, or `on` in the environment to make `span()` a no-op across the process (`src/ctx/telemetry/tracing_impl.py:33-49`). Per run, `RunConfig.tracing_disabled=True` and `RunConfig.trace_include_sensitive_data=False` suppress the trace or strip inputs and outputs from it (`src/ctx/agent/sdk/run_config.py:33-38`).
+Set `CTX_SDK_DISABLE_TRACING` to `1`, `true`, `yes`, or `on` in the environment to make `span()` a no-op across the process (`packages/ctx/src/ctx/telemetry/tracing_impl.py:33-49`). Per run, `RunConfig.tracing_disabled=True` and `RunConfig.trace_include_sensitive_data=False` suppress the trace or strip inputs and outputs from it (`packages/ctx/src/ctx/agent/sdk/run_config.py:33-38`).
 
 ## RunConfig
 
@@ -447,7 +447,7 @@ Set `CTX_SDK_DISABLE_TRACING` to `1`, `true`, `yes`, or `on` in the environment 
 | `nest_handoff_history` | Declared; the runner does not read it yet |
 | `custom` | Free-form data attached to the run |
 
-(`src/ctx/agent/sdk/run_config.py:12-47`)
+(`packages/ctx/src/ctx/agent/sdk/run_config.py:12-47`)
 
 ## Worked example
 
@@ -512,11 +512,11 @@ The trace lands in `/tmp/ctx-trace.jsonl` with one object per trace and span eve
 
 ## Known gaps
 
-- The streamed event classes are underscore-prefixed (`_TextDelta`, `_ToolCallStart`, ...), so matching on the type name is the only stable dispatch. They are not exported from `ctx` (`src/ctx/agent/sdk/runner.py:186-221`).
-- `Agent` is generic over a context type (`Agent[TContext]`), but `context` is passed as `Any` at runtime and there is no runtime check that the type parameters agree (`src/ctx/agent/sdk/agent.py:94-95`).
+- The streamed event classes are underscore-prefixed (`_TextDelta`, `_ToolCallStart`, ...), so matching on the type name is the only stable dispatch. They are not exported from `ctx` (`packages/ctx/src/ctx/agent/sdk/runner.py:186-221`).
+- `Agent` is generic over a context type (`Agent[TContext]`), but `context` is passed as `Any` at runtime and there is no runtime check that the type parameters agree (`packages/ctx/src/ctx/agent/sdk/agent.py:94-95`).
 - A handoff is recognized *only* by the `transfer_to_` tool-name prefix (`runner.py:691`); an override that breaks that prefix silently becomes an ordinary tool call.
-- Several declared surfaces are not wired into the runner: `needs_approval` / `needs_approval_tools` / `permission_policy` / `PermissionCallback`, tool-level guardrails, `RunConfig.nest_handoff_history`, and `handoff(input_filter=...)` are all stored but never read (`src/ctx/agent/sdk/runner.py`). The approval pause branch in `_run_impl` is therefore unreachable, and `decision_for` is never called.
-- Worse, the turn engine still enforces `check_permission` from `ctx.core.permissions` against `~/.ctx/config.yml`. Under the default `permissions.mode: prompt`, any `mutating=True` tool emits a `ToolApprovalEvent` the SDK runner never answers, so the run hangs until `cancellation` is set (`src/ctx/agent/turn.py:1100-1121`, `336-342`). Use `mutating=False` tools or `permissions.mode: auto`.
-- `RunState`'s docstring says to "pass this object back to `Runner.run`", but `Runner.run`, `run_sync`, and `run_streamed` accept no `state` argument (`src/ctx/agent/sdk/runner.py:269-276`, `295-301`, `329-336`), and `decision_for` is never called from the runner. The run pauses and hands you the decisions; continuing after them is not wired up.
-- The default processor list is empty until you add one, so a run with no `add_trace_processor` produces no trace output at all (`src/ctx/telemetry/processor.py:28-30`).
+- Several declared surfaces are not wired into the runner: `needs_approval` / `needs_approval_tools` / `permission_policy` / `PermissionCallback`, tool-level guardrails, `RunConfig.nest_handoff_history`, and `handoff(input_filter=...)` are all stored but never read (`packages/ctx/src/ctx/agent/sdk/runner.py`). The approval pause branch in `_run_impl` is therefore unreachable, and `decision_for` is never called.
+- Worse, the turn engine still enforces `check_permission` from `ctx.core.permissions` against `~/.ctx/config.yml`. Under the default `permissions.mode: prompt`, any `mutating=True` tool emits a `ToolApprovalEvent` the SDK runner never answers, so the run hangs until `cancellation` is set (`packages/ctx/src/ctx/agent/turn.py:1100-1121`, `336-342`). Use `mutating=False` tools or `permissions.mode: auto`.
+- `RunState`'s docstring says to "pass this object back to `Runner.run`", but `Runner.run`, `run_sync`, and `run_streamed` accept no `state` argument (`packages/ctx/src/ctx/agent/sdk/runner.py:269-276`, `295-301`, `329-336`), and `decision_for` is never called from the runner. The run pauses and hands you the decisions; continuing after them is not wired up.
+- The default processor list is empty until you add one, so a run with no `add_trace_processor` produces no trace output at all (`packages/ctx/src/ctx/telemetry/processor.py:28-30`).
 - `Agent.as_tool` spawns a nested run with no recursion guard. An agent that lists itself as its own tool will recurse until `max_turns` runs out.

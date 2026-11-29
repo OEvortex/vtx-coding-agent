@@ -3,7 +3,7 @@
 Generic, product-neutral Textual primitives: input editing, fuzzy matching,
 overlay lists, LaTeX/formatting helpers, styling, scrollback blocks, and the
 chat log. The coding-agent app and every tool-specific block live in
-``ctx-code`` and share this namespace via :func:`pkgutil.extend_path`.
+``ctx-agent`` and share this namespace via :func:`pkgutil.extend_path`.
 """
 
 from __future__ import annotations

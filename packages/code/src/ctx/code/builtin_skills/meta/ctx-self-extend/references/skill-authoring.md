@@ -2,12 +2,12 @@
 
 ## Where a skill lives
 
-Resolved in order, first match per name wins (`src/ctx/agent/context/skills.py:449`):
+Resolved in order, first match per name wins (`packages/ctx/src/ctx/agent/context/skills.py:449`):
 
 1. `.agents/skills/<name>/SKILL.md`, found by walking from the cwd up to the git root
    (`_project_skill_dirs`, `:383`). So a skill in the repo root is visible from any
    subdirectory of that repo, and nowhere else.
-2. `~/.agents/skills/skills/<name>/SKILL.md` (`get_agents_dir()`, `src/ctx/core/paths.py:47`).
+2. `~/.agents/skills/skills/<name>/SKILL.md` (`get_agents_dir()`, `packages/ctx/src/ctx/core/paths.py:47`).
 3. `<ctx config dir>/skills/<name>/SKILL.md` - typically `~/.ctx/skills/`.
 
 A name collision is resolved first-write-wins, so if you edit a skill and nothing
@@ -28,7 +28,7 @@ Paths inside the body resolve against the directory that contains `SKILL.md`.
 
 ## Frontmatter
 
-Ctx parses exactly these keys (`src/ctx/agent/context/skills.py:62-67`):
+Ctx parses exactly these keys (`packages/ctx/src/ctx/agent/context/skills.py:62-67`):
 
 | Key | Required | Rules |
 |---|---|---|
@@ -49,7 +49,7 @@ to load the file, so name the concrete task and the phrases a request would cont
 ## How the model finds it
 
 There is no skill tool. Skills reach the model only as a flat list built by
-`format_skills_for_prompt` (`src/ctx/agent/sdk/skills.py:40`):
+`format_skills_for_prompt` (`packages/ctx/src/ctx/agent/sdk/skills.py:40`):
 
 ```
 # Available skills

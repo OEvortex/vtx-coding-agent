@@ -32,8 +32,8 @@ Resume a session with `ctx -c`, or a specific one with `ctx -r <id>`.
 
 - **Interactive TUI** — keyboard-driven terminal interface with session management
 - **Headless CLI** — run tasks non-interactively for scripts and CI pipelines
-- **Built-in tools** — `read`, `apply_patch`, `bash`, `grep`, `skill`, `todo`, `web`, `ask_user`, `codemode`, `subagent`
-- **65 LLM providers** — supports Anthropic, OpenAI, and 60+ more via provider catalog
+- **Built-in tools** — `read`, `apply_patch`, `bash`, `grep`, `skill`, `todo`, `web`, `ask_user`, `codemode`, `delegate_subagent`
+- **67 LLM providers** — supports Anthropic, OpenAI, and 60+ more via provider catalog
 - **Durable sessions** — resume, fork, and revert turns with snapshots
 - **Plugin system** — every subsystem is replaceable via plugin composition
 - **MCP client** — connect to Model Context Protocol servers
@@ -61,4 +61,4 @@ Full reference at [github.com/OEvortex/ctx-coding-agent](https://github.com/OEvo
 
 ## License
 
-[Apache License 2.0](LICENSE)
+[Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0.html)

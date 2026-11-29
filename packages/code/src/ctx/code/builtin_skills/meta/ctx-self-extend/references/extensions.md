@@ -6,7 +6,7 @@ see `plugin-rows.md`.
 
 ## The API surface
 
-`src/ctx/plugins/api.py:429` onward. The registration methods:
+`packages/ctx/src/ctx/plugins/api.py:429` onward. The registration methods:
 
 | Method | Purpose |
 |---|---|
@@ -34,20 +34,20 @@ by cross-referencing the whole repo, not by reading the file.
 That does not mean they are broken - it means nothing in this repo exercises them, so a
 bug there will not be caught by any test here. If you subscribe to an event, reach for
 `ctx.on(...)` in a plugin row instead: that is the live `EventHub` the built-ins use
-(`src/ctx/plugins/builtins/hooks.py:114`).
+(`packages/ctx/src/ctx/plugins/builtins/hooks.py:114`).
 
 Likewise `unregister_provider`, `register_flag`, and `register_shortcut` are unreferenced
 internally. Treat any of them as unverified until you have run it.
 
 ## The old extension system is gone
 
-`src/ctx/agent/extension_manager.py` and `src/ctx/agent/extensions.py` have been deleted.
-Do not import from them, and do not follow older documentation that references
+The old `ctx.agent.extension_manager` and `ctx.agent.extensions` modules have been
+deleted. Do not import from them, and do not follow older documentation that references
 `ctx.extensions` or an extension manager in the agent package. The live path is
 `ctx.plugins.extensions` (`ExtensionService`, `load_for_runtime`, `reload_extensions`).
 
 ## Verification
 
 After touching an extension, `/reload` reloads extensions and clears the extension module
-cache (`src/ctx/term/commands/reload.py:71-105`). It is refused while a turn is running -
+cache (`packages/code/src/ctx/term/commands/reload.py:71-105`). It is refused while a turn is running -
 wait for the turn to finish or interrupt it first.

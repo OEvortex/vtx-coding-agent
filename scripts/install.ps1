@@ -20,7 +20,7 @@ Write-Host ""
 Write-Host -Object $(
 @"
 ┌─────────────────────────────────────────────────────────┐
-│              ctx-code installer                 │
+│              ctx-agent installer                │
 ├─────────────────────────────────────────────────────────┤
 │  Minimalist coding agent harness                       │
 └─────────────────────────────────────────────────────────┘
@@ -129,7 +129,7 @@ if ($NonInteractive) {
 switch ($SourceChoice) {
     "1" {
         Write-Info "Installing stable version from PyPI..."
-        Invoke-Pip @("install", "--upgrade", "ctx-code")
+        Invoke-Pip @("install", "--upgrade", "ctx-agent")
     }
     "2" {
         if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
@@ -137,7 +137,7 @@ switch ($SourceChoice) {
             Write-Info "Install git first, or switch to the PyPI option."
         }
         Write-Info "Installing latest from GitHub..."
-        Invoke-Pip @("install", "--upgrade", "git+https://github.com/OEvortex/ctx-code.git@main")
+        Invoke-Pip @("install", "--upgrade", "git+https://github.com/OEvortex/ctx-coding-agent.git@main")
     }
     default {
         Write-Err "Invalid choice. Exiting."

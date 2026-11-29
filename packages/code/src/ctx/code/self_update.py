@@ -44,7 +44,7 @@ def _is_pipx_tool(package: str) -> bool:
 
 
 def _installer_choice(
-    package: str = "ctx-code",
+    package: str = "ctx-agent",
 ) -> tuple[Literal["uv tool", "pipx", "uv", "pip"], list[str]]:
     if os.environ.get("CTX_UPDATE_USE_PIP"):
         return "pip", [sys.executable, "-m", "pip", "install", "--upgrade", package]
@@ -57,7 +57,7 @@ def _installer_choice(
     return "pip", [sys.executable, "-m", "pip", "install", "--upgrade", package]
 
 
-def self_update(package: str = "ctx-code") -> tuple[bool, str]:
+def self_update(package: str = "ctx-agent") -> tuple[bool, str]:
     installer, cmd = _installer_choice(package)
 
     try:

@@ -6,10 +6,10 @@ model.
 
 ## 1. Install Ctx
 
-Ctx is distributed on PyPI as `ctx-code` and installs as the `ctx` command.
+Ctx is distributed on PyPI as `ctx-agent` and installs as the `ctx` command.
 
 ```bash
-uv tool install ctx-code
+uv tool install ctx-agent
 ```
 
 Verify the installation:
@@ -23,8 +23,8 @@ If you installed from a source checkout instead, use the editable install descri
 
 ## 2. Connect a model
 
-Ctx needs a provider before it can answer anything. The shipped catalog has 62 providers;
-`--provider` accepts 16 of their API-family slugs, and dropping a YAML file into
+Ctx needs a provider before it can answer anything. The shipped catalog has 67 providers;
+`--provider` accepts catalog slugs, and dropping a YAML file into
 `~/.ctx/providers/` (or `.ctx/providers/` in the project) adds your own. See [providers.md](providers.md) for the full list and
 each one's auth method.
 
@@ -73,7 +73,7 @@ before it runs a mutating tool unless you have changed the permission mode.
 Add a --dry-run flag to the deploy script and update its usage text.
 ```
 
-Watch what happens: Ctx calls `read` on the script, then `edit`, then reports the
+Watch what happens: Ctx calls `read` on the script, then `apply_patch`, then reports the
 change. Every tool call is visible in the transcript, so you can see exactly what it
 did and why.
 

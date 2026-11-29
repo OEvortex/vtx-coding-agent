@@ -6,9 +6,9 @@
 
 **A coding agent that lives in your terminal.**
 
-[![PyPI version](https://img.shields.io/pypi/v/ctx-code.svg)](https://pypi.org/project/ctx-code/)
-[![Python](https://img.shields.io/pypi/pyversions/ctx-code.svg)](https://pypi.org/project/ctx-code/)
-[![GitHub](https://img.shields.io/badge/GitHub-OEvortex%2Fctx--coding--agent-181717?logo=github)](https://github.com/OEvortex/ctx-code)
+[![PyPI version](https://img.shields.io/pypi/v/ctx-agent.svg)](https://pypi.org/project/ctx-agent/)
+[![Python](https://img.shields.io/pypi/pyversions/ctx-agent.svg)](https://pypi.org/project/ctx-agent/)
+[![GitHub](https://img.shields.io/badge/GitHub-OEvortex%2Fctx--coding--agent-181717?logo=github)](https://github.com/OEvortex/ctx-coding-agent)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
 </div>
@@ -20,14 +20,14 @@ runs commands, edits code, and works through multi-step tasks without stopping t
 each one. The same core runs three ways: a keyboard-driven TUI, a headless CLI for
 scripts and CI, and a Python SDK for embedding.
 
-It ships 11 packages under the single `ctx-code` distribution, with 65 providers,
-and an agent runtime whose every subsystem is replaceable without editing the
-harness.
+The coding agent is published as `ctx-agent`, built on `ctx-sdk` and `ctx-term`. It
+includes 67 providers and an agent runtime whose every subsystem is replaceable
+without editing the harness.
 
 ## Quick start
 
 ```bash
-uv tool install ctx-code
+uv tool install ctx-agent
 
 ctx                              # terminal UI
 ctx -p "add tests for ctx.git"   # headless, one task, then exit
@@ -65,9 +65,9 @@ network. There is no interpreter-level confinement and none is attempted. What a
 cannot reach is the host's own state, because that lives in another process - so a
 deadline is a `kill`, not a cooperative request.
 
-**65 providers, 3 API families.** The catalog ships 65 providers (60 from `provider.yaml`
-plus 5 OAuth built-ins) across 3 API families (`anthropic`, `devin`, `openai_compat`);
-`--provider` takes a provider slug, and dropping a YAML file into `~/.ctx/providers/`
+**67 providers, 3 API families.** The catalog ships 67 providers (61 from `provider.yaml`
+plus 6 OAuth built-ins) across 3 API families (`anthropic`, `devin`, `openai_compat`);
+`--provider` takes any catalog slug, and dropping a YAML file into `~/.ctx/providers/`
 (or project-local `.ctx/providers/`) adds your own.
 
 **Sessions are durable and branchable.** Resume the last one, fork a new one mid-task to
@@ -115,27 +115,26 @@ Full reference, generated from the source:
 
 | Package | Description |
 |---------|-------------|
-| **[@ctx.plugins](src/ctx/plugins)** | The plugin kernel: `Context`, `EventHub`, plugin rows, patch layers, profiles, boot composition |
-| **[@ctx.protocol](src/ctx/protocol)** | Leaf. Message, stream, and tool-contract types. Imports nothing from `ctx` |
-| **[@ctx.telemetry](src/ctx/telemetry)** | Leaf. Spans, processors, console and JSONL exporters |
-| **[@ctx.git](src/ctx/git)** | Git and GitHub integration: `gh` CLI wrapper, GitHub App auth |
-| **[@ctx.core](src/ctx/core)** | Agent events, permission gate, compaction, config schema and paths, theme registry |
-| **[@ctx.ai](src/ctx/ai)** | The LLM layer: provider catalog, OAuth, SDK adapters, model catalog, tool parsing |
-| **[@ctx.codemode](src/ctx/codemode)** | The script sandbox and its tool-discovery layer |
-| **[@ctx.mcp](src/ctx/mcp)** | MCP client: server config, transports, tool exposure, trust prompt |
-| **[@ctx.term](src/ctx/term)** | Base terminal-UI toolkit: editing, fuzzy matching, overlays, block renderers |
-| **[@ctx.agent](src/ctx/agent)** | Product-neutral harness: loop, turn engine, sessions, tool registry, prompts, hooks, goals, SDK |
-| **[@ctx.code](src/ctx/code)** | Product layer: CLI entry point, headless runner, filesystem tools, the TUI app |
+| **[@ctx.plugins](packages/ctx/src/ctx/plugins)** | The plugin kernel: `Context`, `EventHub`, plugin rows, patch layers, profiles, boot composition |
+| **[@ctx.protocol](packages/ctx/src/ctx/protocol)** | Leaf. Message, stream, and tool-contract types. Imports nothing from `ctx` |
+| **[@ctx.telemetry](packages/ctx/src/ctx/telemetry)** | Leaf. Spans, processors, console and JSONL exporters |
+| **[@ctx.git](packages/ctx/src/ctx/git)** | Git and GitHub integration: `gh` CLI wrapper, GitHub App auth |
+| **[@ctx.core](packages/ctx/src/ctx/core)** | Agent events, permission gate, compaction, config schema and paths, theme registry |
+| **[@ctx.ai](packages/ctx/src/ctx/ai)** | The LLM layer: provider catalog, OAuth, SDK adapters, model catalog, tool parsing |
+| **[@ctx.codemode](packages/code/src/ctx/codemode)** | The script worker and its tool-discovery layer |
+| **[@ctx.mcp](packages/code/src/ctx/mcp)** | MCP client: server config, transports, tool exposure, trust prompt |
+| **[@ctx.term](packages/term/src/ctx/term)** | Base terminal-UI toolkit: editing, fuzzy matching, overlays, block renderers |
+| **[@ctx.agent](packages/ctx/src/ctx/agent)** | Product-neutral harness: loop, turn engine, sessions, tool registry, prompts, hooks, goals, SDK |
+| **[@ctx.code](packages/code/src/ctx/code)** | Product layer: CLI entry point, headless runner, filesystem tools, the TUI app |
 | **[vx](packages/vx)** | Standalone `vx` distribution: a minimal coding agent on the ctx harness with its own TUI, swarm tools, and headless mode |
 
 Dependencies flow `protocol` and `telemetry` into `core`, `git`, and `ai`; those into
 `agent`; `agent` into `code`, with `mcp`, `tui`, and `plugins` above. Each package
 carries its own README with the public surface and internal notes.
 
-**Tools in the base composition** include `read`, `apply-patch` (writes go through
-`apply-patch`; there is no separate `write` or `edit` tool), `bash`, `grep`, `skill`,
-`todo`, `web`, `ask_user`, `codemode`, and `subagent` (the delegate/sub-agent tool,
-defined internally as `task`/`TaskTool`). `web_search` is registered but not on by
+**Tools in the base composition** include `read`, `apply_patch` (writes go through
+`apply_patch`; there is no separate `write` or `edit` tool), `bash`, `grep`, `skill`,
+`todo`, `web`, `ask_user`, `codemode`, and `delegate_subagent`. `web_search` is registered but not on by
 default, and `find` is not a registered row (use `bash` for file discovery). All are
 resolved by the composition, not by a constant. Agent profiles load from
 `.ctx/agent/<name>.py` and `~/.ctx/agent/`; none ship built in. Configuration lives in

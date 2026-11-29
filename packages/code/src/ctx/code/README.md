@@ -19,7 +19,7 @@ This package holds the wiring and the choices; the UI is `ctx.term`, documented 
 
 ## Usage
 
-The tools are ordinary `BaseTool` instances, so anything that can drive a tool can drive these. Reach them through the registry:
+The tools are ordinary `BaseTool` instances, so anything that can drive a tool can drive these. Reach them through the module catalog:
 
 ```python
 import asyncio
@@ -37,9 +37,9 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-`get_tool(name)` is the registry's default lookup and returns `None` for an unknown name. `tool.params` is the pydantic input model; `execute()` returns a `ToolResult` with `success`, `result`, `ui_summary`, and optional `images`, `file_changes`, and `structured` fields. Each tool also carries `description`, `needs_approval`, `mutating`, and the presentation hooks `format_call`, `format_preview`, and `ui_block`.
+`get_tool(name)` looks up the lazily built module catalog and returns `None` for an unknown name. This catalog is separate from the live composition registry, where each tool is registered by mounting its plugin row. `tool.params` is the pydantic input model; `execute()` returns a `ToolResult` with `success`, `result`, `ui_summary`, and optional `images`, `file_changes`, and `structured` fields. Each tool also carries `description`, `needs_approval`, `mutating`, and the presentation hooks `format_call`, `format_preview`, and `ui_block`.
 
-The same registry feeds the agent loop, so a tool added here is immediately available to the model.
+The module catalog is useful for embedding a built-in tool directly; the agent loop sees tools mounted into the selected plugin composition.
 
 ## The console script
 
@@ -53,11 +53,11 @@ ctx --continue                         # resume the most recent session
 ctx --resume 4f2a -m anthropic/claude-opus-5
 ```
 
-Subcommands are `ctx acp` (Agent Client Protocol server over stdio), `ctx update` (self-update to the latest stable PyPI release and exit), `ctx auth status`, `ctx models list`, `ctx config list|get|set`, and `ctx plugin ...` — `profiles`, `init NAME`, `path NAME`, `enable ROW`, `disable ROW`, `install SPEC`, `allow-version`, `revoke-version`, `version-exemptions` (see `plugin_cmd.py` and [docs/plugins.md](../../docs/plugins.md)).
+Subcommands are `ctx acp` (Agent Client Protocol server over stdio), `ctx update` (self-update to the latest stable PyPI release and exit), `ctx auth status`, `ctx models list`, `ctx config list|get|set`, and `ctx plugin ...` — `profiles`, `init NAME`, `path NAME`, `enable ROW`, `disable ROW`, `install SPEC`, `allow-version`, `revoke-version`, `version-exemptions` (see `plugin_cmd.py` and [docs/plugins.md](../../../../../docs/plugins.md)).
 
 Flags are `--model/-m`, `--provider`, `--api-key/-k`, `--base-url/-u`, `--prompt/-p`, `--openai-compat-auth` and `--anthropic-compat-auth` (`auto`/`required`/`none`), `--insecure-skip-verify`, `--continue/-c`, `--resume/-r`, `--extension/-e` (repeatable), `--no-extensions`, `--agent/-a`, `--agent-file` (repeatable), `--no-agents`, `--list-agents`, `--list-extensions`, `--profile`, `--patch`, `--dump-config`, and `--version`.
 
-The CLI's first job is composition: it resolves `--profile` and `--patch`, calls `ctx.plugins.boot`, and only then builds a runtime. Extension files are discovered inside that boot and mounted as rows; `--list-extensions` prints the ones that mounted, with their tools, commands and handlers. See [docs/extensions.md](../../docs/extensions.md).
+The CLI's first job is composition: it resolves `--profile` and `--patch`, calls `ctx.plugins.boot`, and only then builds a runtime. Extension files are discovered inside that boot and mounted as rows; `--list-extensions` prints the ones that mounted, with their tools, commands and handlers. See [docs/extensions.md](../../../../../docs/extensions.md).
 
 With `-p` the run goes to `headless.run_headless`; otherwise to `tui.launch.run_tui`. `--continue` and `--resume` are rejected together with `-p`.
 
@@ -69,18 +69,18 @@ Headless cannot show approval prompts, so it forces auto-approval for the run by
 
 ## Built-in tools
 
-Registration goes through the plugin rows in `src/ctx/plugins/builtins/__init__.py`, not through this package's `__init__`: importing it builds nothing. `all_tools` (built lazily on first access) holds `ReadTool`, `ApplyPatchTool`, `BashTool`, `GrepTool`, `SkillTool`, `TodoTool`, plus `WebTool`, `WebSearchTool`, `AskUserTool`, `TaskTool`, `CodemodeTool`, and `ToolSearchTool` from `ctx.agent.tools` and the local `codemode`/`tool_search` modules. `DEFAULT_TOOLS` is `["read", "apply_patch", "bash", "skill", "todo", "web", "ask_user", "delegate_subagent"]`; `grep`, `web_search`, and `tool_search` are registered but not default-on, and `find` (`FindTool` in `tools/find.py`) ships a `PLUGIN` row that no shipped bundle mounts. `PARENT_ONLY_TOOLS` is `frozenset({"delegate_subagent"})` - not offered to a sub-agent.
+Importing `ctx.code.tools` builds no registry; mounting the plugin composition registers each tool through a reversible row in `packages/code/src/ctx/code/builtin_rows.py`. The module-level `DEFAULT_TOOLS` convenience list is `["read", "apply_patch", "bash", "skill", "todo", "web", "ask_user", "delegate_subagent"]`. The shipped composition also enables `grep` and `codemode`; `web_search` is registered but not default-on, and `tool_search` is conditional. There is no `find` tool. `PARENT_ONLY_TOOLS` is `frozenset({"delegate_subagent"})` - not offered to a sub-agent.
 
 Every mounted tool row calls `mount_tool(ctx, ..., is_default=..., parent_only=...)` from `ctx.plugins.builtins.tools._register`.
 
-The filesystem tools are local to this package: `ReadTool`, `ApplyPatchTool`, `BashTool`, `GrepTool`, `SkillTool`, `TodoTool`, `FindTool`, `CodemodeTool`, `ToolSearchTool`. `WebTool`, `WebSearchTool`, `AskUserTool`, and `TaskTool` come from `ctx.agent.tools`.
+The filesystem tools are local to this package: `ReadTool`, `ApplyPatchTool`, `BashTool`, `GrepTool`, `SkillTool`, `TodoTool`, `CodemodeTool`, and `ToolSearchTool`. `WebTool`, `WebSearchTool`, `AskUserTool`, and `TaskTool` are implemented in this product package as well; the harness provides the tool contract and registry, not concrete tools.
 
 Every tool points its `ui_block` at a Textual block in `ctx.term.tool_blocks`
-(a sibling package under `ctx/term/`, alongside `todo_block.py` and
+(in `packages/code/src/ctx/term/`, alongside `todo_block.py` and
 `codemode_block.py`). Those blocks own all tool-specific rendering: diff
 previews, numbered reads, the questionnaire, sub-agent receipts, and shell
 headers. The generic `ToolBlock` and the rest of the TUI framework live in
-`term`; `ctx-code` only adds product behaviour on top.
+`ctx-term`; `ctx-agent` only adds product behaviour on top.
 
 The registry API is `get_tools(default_names)`, `get_tool(name)`, `get_tools_with_extensions(default_names, extension_tools=None)`, `tools_by_name`, and `get_tool_definitions`. `get_tools_with_extensions` replaces by name match, so an extension can override a built-in. The background-task re-exports (`BackgroundTaskManager`, `BackgroundTaskRecord`, `get_manager`, `set_manager`) are here too.
 
@@ -94,7 +94,7 @@ The registry API is `get_tools(default_names)`, `get_tool(name)`, `get_tools_wit
 
 ## The interface: `ctx.term`
 
-See `ctx/term/README.md`. `ctx.term.__all__` exports `Ctx`, `run_tui`, `ChatLog`, `InfoBar`, `StatusLine`, `QueueDisplay`, `format_path`, `TreeSelector`, `CommandsMixin`, and `export_session_html`, all lazily.
+See the [ctx-term README](../../../../../packages/term/README.md). `ctx.term.__all__` exports `Ctx`, `run_tui`, `ChatLog`, `InfoBar`, `StatusLine`, `QueueDisplay`, `format_path`, `TreeSelector`, `CommandsMixin`, and `export_session_html`, all lazily.
 
 <details><summary>Module map</summary>
 
@@ -140,9 +140,4 @@ One rough edge is worth stating plainly. `get_model` matches model ids exactly, 
 
 ## Tests
 
-```bash
-uv run --no-sync python -m pytest -p no:cacheprovider tests/ui -q
-uv run --no-sync python -m pytest -p no:cacheprovider tests/test_cli.py tests/test_headless.py tests/test_agent_profiles.py -q
-```
-
-`tests/ui` holds the app, panel, picker, and widget tests; the CLI, headless runner, and agent loader are tested from `tests/` at the top level.
+This package currently has no dedicated test directory. See the [development guide](../../../../../docs/development.md) for available test locations and the project test policy.

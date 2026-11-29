@@ -212,11 +212,11 @@ clear_input
 
 # =============================================================================
 # Test 16: Tab completion - multiple alternatives (floating list)
-# Verify: typing "src/ctx/ui/s" then Tab shows a list including:
-# selection_mode.py, session_ui.py, styles.py
+# Verify: typing "packages/term/src/ctx/term/s" then Tab shows a list including:
+# selection_mode.py, styles.py, status_lines.py
 # =============================================================================
 echo "Test 16: Tab completion - multiple alternatives..."
-tmux send-keys -t "$SESSION_NAME" 'src/ctx/ui/s'
+tmux send-keys -t "$SESSION_NAME" 'packages/term/src/ctx/term/s'
 sleep 1
 tmux send-keys -t "$SESSION_NAME" Tab
 sleep 2
@@ -225,10 +225,10 @@ clear_input
 
 # =============================================================================
 # Test 17: Tab completion - nested unique file
-# Verify: typing "src/ctx/ui/widg" then Tab completes to "src/ctx/ui/widgets.py"
+# Verify: typing "packages/term/src/ctx/term/widg" then Tab completes to "packages/term/src/ctx/term/widgets.py"
 # =============================================================================
 echo "Test 17: Tab completion - nested unique file..."
-tmux send-keys -t "$SESSION_NAME" 'src/ctx/ui/widg'
+tmux send-keys -t "$SESSION_NAME" 'packages/term/src/ctx/term/widg'
 sleep 1
 tmux send-keys -t "$SESSION_NAME" Tab
 sleep 2
@@ -237,10 +237,10 @@ clear_input
 
 # =============================================================================
 # Test 18: Tab completion - select from list
-# Verify: typing "src/ctx/ui/s" Tab shows list, then Enter applies first completion
+# Verify: typing "packages/term/src/ctx/term/s" Tab shows list, then Enter applies first completion
 # =============================================================================
 echo "Test 18: Tab completion - select from list..."
-tmux send-keys -t "$SESSION_NAME" 'src/ctx/ui/s'
+tmux send-keys -t "$SESSION_NAME" 'packages/term/src/ctx/term/s'
 sleep 1
 tmux send-keys -t "$SESSION_NAME" Tab
 sleep 2
@@ -251,13 +251,13 @@ clear_input
 
 # =============================================================================
 # Test 19: Tool execution (multiple tool calls)
-# Verify: creates test1.txt, edits it, lists files, calculates 3+3
+# Verify: creates and updates test1.txt, lists files, calculates 3+3
 # Running this BEFORE /resume so there's a session with messages to resume.
 # Permission mode is auto from Shift+Tab above, so approval prompts should not block.
 # =============================================================================
 echo "Test 19: Tool execution..."
 run_command '/new'
-tmux send-keys -t "$SESSION_NAME" "Create $TEST_DIR/test1.txt containing \"hello\", then edit $TEST_DIR/test1.txt to change \"hello\" to \"world\", list files in $TEST_DIR, and calculate 3+3. Use parallel tool calls, be quick."
+tmux send-keys -t "$SESSION_NAME" "Use apply_patch to create $TEST_DIR/test1.txt containing \"hello\", then update it to say \"world\". List files in $TEST_DIR and calculate 3+3. Be quick."
 sleep 1
 tmux send-keys -t "$SESSION_NAME" Enter
 sleep "$WAIT_TIME"

@@ -6,7 +6,7 @@
 [![Python](https://img.shields.io/pypi/pyversions/ctx-sdk.svg)](https://pypi.org/project/ctx-sdk/)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
-`ctx-sdk` is the core agent harness: agent loop, sessions, tools, plugin composition, MCP client, 65 LLM providers, and a Python SDK. The coding agent CLI/TUI is a separate package ([ctx-code](https://pypi.org/project/ctx-code/)) built on top.
+`ctx-sdk` is the core agent harness: agent loop, sessions, tools, plugin composition, MCP client, 67 LLM providers, and a Python SDK. The coding agent CLI/TUI is a separate package ([ctx-agent](https://pypi.org/project/ctx-agent/)) built on top.
 
 ## Quick start
 
@@ -71,4 +71,4 @@ Full reference at [github.com/OEvortex/ctx-coding-agent](https://github.com/OEvo
 
 ## License
 
-[Apache License 2.0](LICENSE)
+[Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0.html)

@@ -6,18 +6,19 @@ from __future__ import annotations
 import asyncio
 import glob
 import os
+from importlib.metadata import PackageNotFoundError, version
 from typing import TYPE_CHECKING, Any, Literal
 
 from ctx.agent.tools_manager import ensure_tools
 from ctx.code.update_check import get_newer_pypi_version
 from ctx.core.config import update_available_binaries
-from ctx.core.version import PACKAGE_NAME, VERSION
+from ctx.core.version import VERSION
 from ctx.term.blocks import LaunchWarning
 from ctx.term.chat import ChatLog
 from ctx.term.input import InputBox
 from ctx.term.widgets import InfoBar, format_path
 
-_CHANGELOG_URL = "https://github.com/OEvortex/ctx-code/blob/main/CHANGELOG.md"
+_CHANGELOG_URL = "https://github.com/OEvortex/ctx-coding-agent/blob/main/CHANGELOG.md"
 
 
 class StartupMixin:
@@ -132,7 +133,13 @@ class StartupMixin:
             pass
 
     async def _check_for_updates(self) -> None:
-        latest = await get_newer_pypi_version(PACKAGE_NAME, VERSION)
+        if VERSION == "editable":
+            return
+        try:
+            current_version = version("ctx-agent")
+        except PackageNotFoundError:
+            current_version = VERSION
+        latest = await get_newer_pypi_version("ctx-agent", current_version)
         if latest is None:
             return
 

@@ -77,7 +77,7 @@ prompt_read() {
 echo -e "${CYAN}${BOLD}"
 cat <<'EOF'
 ┌─────────────────────────────────────────────────────────┐
-│              ctx-code installer                 │
+│              ctx-agent installer                │
 ├─────────────────────────────────────────────────────────┤
 │  Minimalist coding agent harness                       │
 └─────────────────────────────────────────────────────────┘
@@ -213,10 +213,10 @@ if [ "$INSTALL_SOURCE" = "github" ]; then
         fi
     fi
     log_info "Installing latest from GitHub (main branch)..."
-    run_pip --upgrade "git+https://github.com/OEvortex/ctx-code.git@main"
+    run_pip --upgrade "git+https://github.com/OEvortex/ctx-coding-agent.git@main"
 else
     log_info "Installing stable version from PyPI..."
-    run_pip --upgrade ctx-code
+    run_pip --upgrade ctx-agent
 fi
 
 # Step 4: Post-install linking
