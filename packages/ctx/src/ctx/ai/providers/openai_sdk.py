@@ -12,7 +12,7 @@ from ctx.ai.provider_catalog import is_oauth_provider
 from ctx.ai.providers.sanitize import sanitize_surrogates
 from ctx.ai.sdk.base import GenerationConfig
 from ctx.ai.sdk.base import Message as SDKMessage
-from ctx.ai.sdk.openai import OpenAISDK
+from ctx.ai.sdk.openai import OpenAISDK, StreamTruncatedError
 from ctx.ai.thinking import OPENAI_COMPLETIONS
 from ctx.protocol.errors import format_error
 from ctx.protocol.types import (
@@ -317,6 +317,10 @@ class OpenAISDKProvider(BaseProvider):
 
             yield StreamDone(stop_reason=stop_reason)
 
+        except StreamTruncatedError as e:
+            # The connection died mid-answer: what arrived is real text, so the
+            # turn runner is told it can continue instead of ending here.
+            yield StreamError(error=format_error(e), truncated=True)
         except Exception as e:
             yield StreamError(error=format_error(e))
 

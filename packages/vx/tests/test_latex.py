@@ -124,6 +124,11 @@ class TestCommands2:
     def test_atop(self):
         assert preprocess_latex(r"${a \atop b}$") == "a/b"
 
+    def test_incomplete_infix_commands_do_not_hang(self):
+        assert preprocess_latex(r"$\choose$") == r"\choose"
+        assert preprocess_latex(r"$x \over$") == r"x \over"
+        assert preprocess_latex(r"$} \atop b$") == r"} \atop b"
+
     def test_genfrac(self):
         assert preprocess_latex(r"$\genfrac{[}{]}{0pt}{a}{b}$") == "a/b"
 

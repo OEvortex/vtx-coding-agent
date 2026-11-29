@@ -47,26 +47,53 @@ _DEFAULT_MODEL = "gpt-5"
 
 class OpenAIResponsesSDK(BaseLLMSDK):
     def __init__(
-        self, api_key: str, base_url: str | None = None, provider_slug: str | None = None
+        self,
+        api_key: str,
+        base_url: str | None = None,
+        provider_slug: str | None = None,
+        default_headers: dict[str, str] | None = None,
     ):
         resolved = base_url or "https://api.openai.com/v1"
         super().__init__(api_key=api_key, base_url=resolved)
         self._client: aiohttp.ClientSession | None = None
         self._provider_slug = (provider_slug or "").lower() or None
+        # Provider-declared headers (e.g. a gateway's required banner), applied
+        # to every request just like the Chat Completions transport does.
+        self._default_headers = dict(default_headers or {})
 
     @property
     def client(self) -> aiohttp.ClientSession:
         if self._client is None:
             assert self.base_url is not None
+            # No default headers on the session: they cannot be removed by a
+            # per-request map (aiohttp merges, request values only override
+            # same-name session values). Every request therefore carries the
+            # full header set built by ``_request_headers``, which lets a
+            # ``before_provider_headers`` listener drop the bearer (DeepAI
+            # authenticates with ``Api-Key`` and rejects the bearer).
             self._client = aiohttp.ClientSession(
                 base_url=f"{self.base_url.rstrip('/')}/",
-                timeout=aiohttp.ClientTimeout(total=None),
-                headers={
-                    "Authorization": f"Bearer {self.api_key}",
-                    "Content-Type": "application/json",
-                },
+                timeout=aiohttp.ClientTimeout(total=None, connect=30, sock_read=60),
             )
         return self._client
+
+    def _base_headers(self) -> dict[str, str]:
+        headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
+        if self._default_headers:
+            headers.update(self._default_headers)
+        return headers
+
+    def _request_headers(
+        self, extra: dict[str, str] | None, drop: set[str] | None
+    ) -> dict[str, str]:
+        """The default headers, minus what a listener deleted, plus what it set."""
+        headers = self._base_headers()
+        for name in drop or ():
+            for key in [k for k in headers if k.lower() == name.lower()]:
+                del headers[key]
+        if extra:
+            headers.update(extra)
+        return headers
 
     def _endpoint(self, path: str) -> str:
         """Build an absolute endpoint URL.
@@ -227,8 +254,11 @@ class OpenAIResponsesSDK(BaseLLMSDK):
                 payload["reasoning"]["summary"] = "detailed"
             # Include encrypted reasoning so stateless turns can replay it
             # (store:false already default; encrypted_content populated by default
-            # on ZDR/store:false per docs, but include keeps compat with older APIs)
-            payload["include"] = ["reasoning.encrypted_content"]
+            # on ZDR/store:false per docs, but include keeps compat with older APIs).
+            # Skipped for providers that only proxy the endpoint loosely
+            # (DeepAI) — an unknown top-level parameter is a 400 there.
+            if self._provider_slug != "deepai":
+                payload["include"] = ["reasoning.encrypted_content"]
 
         if config.max_tokens and self._provider_slug != "codex":
             payload["max_output_tokens"] = config.max_tokens
@@ -484,13 +514,15 @@ class OpenAIResponsesSDK(BaseLLMSDK):
     ) -> GenerationResponse:
         payload = self._build_payload(messages, config, tools)
         payload.pop("stream", None)
+        dropped: set[str] = set()
         extra_headers, payload = await prepare_request(
-            provider=self._provider_slug or "openai", payload=payload
+            provider=self._provider_slug or "openai", payload=payload, drop=dropped
         )
-        body, headers = self._http_request_args(payload, extra_headers)
-        request_kwargs: dict[str, Any] = {"json": body}
-        if headers:
-            request_kwargs["headers"] = headers
+        body, sdk_headers = self._http_request_args(payload, extra_headers)
+        request_kwargs: dict[str, Any] = {
+            "json": body,
+            "headers": self._request_headers(sdk_headers, dropped),
+        }
 
         async def _post() -> dict[str, Any]:
             async with self.client.post(self._endpoint("responses"), **request_kwargs) as resp:
@@ -545,25 +577,28 @@ class OpenAIResponsesSDK(BaseLLMSDK):
         self, messages: list[Message], config: GenerationConfig, tools: list[dict] | None = None
     ) -> AsyncGenerator[dict[str, Any], None]:
         payload = self._build_payload(messages, config, tools)
+        dropped: set[str] = set()
         extra_headers, payload = await prepare_request(
-            provider=self._provider_slug or "openai", payload=payload
+            provider=self._provider_slug or "openai", payload=payload, drop=dropped
         )
-        if extra_headers:
-            payload["extra_headers"] = extra_headers
-        async for chunk in self._stream_response(payload):
+        headers = self._request_headers(extra_headers, dropped)
+        async for chunk in self._stream_response(payload, headers):
             yield chunk
 
     async def _stream_response(
-        self, payload: dict[str, Any]
+        self, payload: dict[str, Any], headers: dict[str, str] | None = None
     ) -> AsyncGenerator[dict[str, Any], None]:
         state = self._new_stream_state()
         finish_emitted = False
         usage_emitted = False
-        body, headers = self._http_request_args(payload)
+        body, sdk_headers = self._http_request_args(payload)
         body["stream"] = True
-        request_kwargs: dict[str, Any] = {"json": body}
-        if headers:
-            request_kwargs["headers"] = headers
+        request_headers = dict(headers or {})
+        if sdk_headers:
+            request_headers.update(sdk_headers)
+        if not request_headers:
+            request_headers = self._request_headers(None, None)
+        request_kwargs: dict[str, Any] = {"json": body, "headers": request_headers}
         try:
             # Hold the response open for the whole generator: the `async with`
             # closes it only once the SSE body is fully consumed (or the

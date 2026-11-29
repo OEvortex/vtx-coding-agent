@@ -1,6 +1,7 @@
 """apply_patch: diff helpers, param coercion and the three edit ops."""
 
 import pytest
+from pydantic import ValidationError
 from vx.tools.apply_patch import (
     ApplyPatchParams,
     ApplyPatchTool,
@@ -54,6 +55,17 @@ class TestParams:
         assert params.ops[0].old_str == "x"
         assert params.ops[0].new_str == "y"
 
+    def test_flat_pairs_are_not_advertised_in_the_json_schema(self):
+        schema = ApplyPatchParams.model_json_schema()["properties"]["ops"]
+        assert not any(
+            branch.get("type") == "array" and branch.get("items") == {"type": "string"}
+            for branch in schema["anyOf"]
+        )
+
+    def test_incomplete_flat_pairs_are_rejected(self):
+        with pytest.raises(ValidationError):
+            ApplyPatchParams.model_validate({"ops": ["path", "a.py", "old_str"]})
+
     def test_json_string_ops(self):
         params = ApplyPatchParams.model_validate(
             {"ops": '[{"path": "a.py", "new_file_content": "hi"}]'}
@@ -81,6 +93,18 @@ class TestExecute:
         assert result.success
         assert target.read_text() == "print(1)\n"
         assert result.file_changes and result.file_changes[0].added == 1
+
+    @pytest.mark.asyncio
+    async def test_flat_pairs_search_replace(self, tmp_path):
+        target = tmp_path / "f.py"
+        target.write_text("alpha\nbeta\n")
+        result = await ApplyPatchTool().execute(
+            ApplyPatchParams.model_validate(
+                {"ops": ["path", str(target), "old_str", "beta", "new_str", "gamma"]}
+            )
+        )
+        assert result.success
+        assert target.read_text() == "alpha\ngamma\n"
 
     @pytest.mark.asyncio
     async def test_search_replace(self, tmp_path):

@@ -107,14 +107,19 @@ async def _run(fn: Callable[..., Any], *args: Any) -> Any:
 
 
 async def prepare_request(
-    *, provider: str, payload: dict[str, Any]
+    *, provider: str, payload: dict[str, Any], drop: set[str] | None = None
 ) -> tuple[dict[str, str], dict[str, Any]]:
     """Run header and payload listeners for an outgoing LLM request.
 
     Returns ``(extra_headers, final_payload)``. ``extra_headers`` merges over
-    the transport's default headers at send time; keys whose listener set
-    them to ``None`` are dropped (deletion markers). Listener exceptions are
-    logged and never fail the request.
+    the transport's default headers at send time. A listener deletes a default
+    header by setting it to ``None``; those names are collected into ``drop``
+    (when the caller passes a set), because a per-request header map can add or
+    override but never remove — the transport has to build the request without
+    them. Filtering them out of ``extra_headers`` alone left the default in
+    place, which is how DeepAI requests ended up carrying both ``Api-Key`` and
+    an ``Authorization: Bearer`` it never wanted.
+    Listener exceptions are logged and never fail the request.
     """
     context = {"provider": provider, "model": str(payload.get("model", "") or "")}
 
@@ -124,6 +129,8 @@ async def prepare_request(
             await _run(fn, headers, dict(context))
         except Exception:
             log.exception("before_provider_headers listener %r failed", fn)
+    if drop is not None:
+        drop.update(k for k, v in headers.items() if v is None)
     extra_headers = {k: v for k, v in headers.items() if v is not None}
 
     working = payload

@@ -380,6 +380,9 @@ class _ChunkOutcome(Enum):
 # config-free for now.
 _MAX_EMPTY_RETRIES = 2
 _MAX_LENGTH_RECOVERIES = 3
+#: How many times a cut connection is resumed. Two is enough for a flaky link
+#: to settle and few enough that a dead one fails fast instead of looping.
+_MAX_TRUNCATION_RECOVERIES = 2
 # Cap mid-turn injection cycles so a misbehaving callback can't loop forever.
 _MAX_INJECTION_CYCLES = 8
 _RECOVERY_HINT_EMPTY = (
@@ -389,6 +392,11 @@ _RECOVERY_HINT_EMPTY = (
 _RECOVERY_HINT_LENGTH = (
     "[system: your previous response was truncated by the output token limit. "
     "Continue from where you left off; do not repeat what you already produced.]"
+)
+_RECOVERY_HINT_TRUNCATED = (
+    "[system: the connection dropped while your previous response was still "
+    "streaming, so it was cut off mid-sentence. Continue from exactly where it "
+    "stopped; do not repeat what you already said.]"
 )
 
 
@@ -448,6 +456,10 @@ class _TurnRunner:
 
         self._current_state: StreamState | None = None
         self._stop_reason: StopReason = StopReason.STOP
+        #: The transport reported a cut body (see StreamTruncatedError): the turn
+        #: is not over, the answer is just unfinished.
+        self._truncated = False
+        self._truncation_error = ""
         self._interrupted = False
         self._hook_tasks: list[asyncio.Task] = []
 
@@ -558,6 +570,7 @@ class _TurnRunner:
         """
         empty_retries = 0
         length_recoveries = 0
+        truncation_recoveries = 0
         injection_cycles = 0
 
         while True:
@@ -568,6 +581,11 @@ class _TurnRunner:
             iter_ctx = AgentHookContext(turn=self._turn, iteration=len(self._content))
             await self._fire("before_iteration", iter_ctx)
 
+            # Where this attempt's output starts, so a cut attempt hands back
+            # only what it produced itself and never re-sends an earlier
+            # iteration's text or tool calls (whose results are not in messages).
+            attempt_start = len(self._content)
+
             async for event in self._open_stream():
                 yield event
             if self._stream is None:
@@ -575,6 +593,30 @@ class _TurnRunner:
 
             async for event in self._consume_stream():
                 yield event
+
+            # A cut connection is not the end of the answer. The text already
+            # shown is real, so the cheapest honest recovery is to hand it back
+            # as the assistant's partial reply and ask for the rest. Half a tool
+            # call, on the other hand, is not something to guess at: that case
+            # keeps the hard error.
+            if self._truncated and not self._interrupted:
+                tool_in_flight = bool(self._pending_tool_calls or self._active_tool_calls)
+                if tool_in_flight or truncation_recoveries >= _MAX_TRUNCATION_RECOVERIES:
+                    yield ErrorEvent(error=self._truncation_error)
+                    return
+                truncation_recoveries += 1
+                partial = [
+                    part
+                    for part in self._content[attempt_start:]
+                    if isinstance(part, (TextContent, ThinkingContent))
+                ]
+                if partial:
+                    self._messages = [*self._messages, AssistantMessage(content=partial)]
+                self._messages = [*self._messages, UserMessage(content=_RECOVERY_HINT_TRUNCATED)]
+                self._truncated = False
+                self._truncation_error = ""
+                self._stop_reason = StopReason.STOP
+                continue
 
             await self._fire("before_execute_tools", iter_ctx)
             async for event in self._run_pending_tools():
@@ -852,8 +894,14 @@ class _TurnRunner:
             case StreamDone(stop_reason=reason):
                 self._stop_reason = reason
                 return self._finalize_current_state()
-            case StreamError(error=err):
+            case StreamError(error=err, truncated=cut):
                 self._stop_reason = StopReason.ERROR
+                if cut:
+                    # Recorded, not reported: _run_with_recovery decides whether
+                    # this becomes a continuation or a visible failure.
+                    self._truncated = True
+                    self._truncation_error = err
+                    return []
                 return [ErrorEvent(error=err)]
         return []
 

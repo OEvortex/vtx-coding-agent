@@ -12,7 +12,7 @@ from typing import Any
 import aiohttp
 
 from ctx.ai.provider_hooks import prepare_request
-from ctx.ai.sdk._sse import iter_sse_json
+from ctx.ai.sdk._sse import SSEState, iter_sse_json
 from ctx.ai.sdk.base import BaseLLMSDK, GenerationConfig, GenerationResponse, Message, ToolCall
 from ctx.ai.thinking import OPENAI_COMPLETIONS, resolve_reasoning_params
 
@@ -112,8 +112,20 @@ def _normalize_usage(usage: Any) -> dict[str, Any]:
     return out
 
 
+class StreamTruncatedError(RuntimeError):
+    """The response body ended before the provider said it was finished.
+
+    A cut stream used to look exactly like a completed one: the last delta was
+    displayed, the connection closed, and the turn ended mid-sentence with no
+    error anywhere. There is no way to tell the two apart from the chunks
+    alone, so the transport records it and this is what gets raised — the
+    caller turns it into a visible error instead of a half answer saved as a
+    successful turn.
+    """
+
+
 async def _openai_stream_chunks(
-    stream: AsyncIterator[dict[str, Any]],
+    stream: AsyncIterator[dict[str, Any]], *, state: SSEState | None = None
 ) -> AsyncGenerator[dict[str, Any], None]:
     from ctx.ai.phase_parser import (
         INLINE_THINK_SIGNATURE,
@@ -132,8 +144,19 @@ async def _openai_stream_chunks(
     phase_parser = ThinkingPhaseParser()
     think_emitted_len = 0
     finish_reason: str | None = None
+    emitted = False
     try:
         async for chunk in stream:
+            # A mid-stream error frame is a failure, not a missing chunk: the
+            # provider is telling us it stopped early (quota, policy, capacity).
+            # Dropping it here is what made those turns end with half an answer
+            # and no message at all.
+            error = chunk.get("error")
+            if error:
+                message = error.get("message") if isinstance(error, dict) else str(error)
+                code = error.get("code") if isinstance(error, dict) else None
+                detail = f"{code}: {message}" if code else str(message)
+                raise RuntimeError(f"provider stream error: {detail}")
             usage = chunk.get("usage")
             if usage:
                 yield {"type": "usage", "usage": _normalize_usage(usage)}
@@ -150,6 +173,7 @@ async def _openai_stream_chunks(
                 or delta.get("reasoning_text")
             )
             if reasoning_delta:
+                emitted = True
                 yield {
                     "type": "reasoning",
                     "content": reasoning_delta,
@@ -178,6 +202,7 @@ async def _openai_stream_chunks(
                     elif isinstance(phase_event, ResponseStart):
                         pass
                     elif isinstance(phase_event, ResponseDelta):
+                        emitted = True
                         yield {"type": "text", "content": phase_event.text}
                     elif isinstance(phase_event, ResponseEnd):
                         pass
@@ -213,6 +238,7 @@ async def _openai_stream_chunks(
                                     "id": acc["id"],
                                     "name": acc["name"],
                                 }
+                            emitted = True
                             yield {
                                 "type": "tool_call_delta",
                                 "index": idx,
@@ -249,6 +275,7 @@ async def _openai_stream_chunks(
                     }
                 think_emitted_len = 0
             elif isinstance(phase_event, ResponseDelta):
+                emitted = True
                 yield {"type": "text", "content": phase_event.text}
         for idx in sorted(tool_calls_acc):
             acc = tool_calls_acc[idx]
@@ -268,6 +295,15 @@ async def _openai_stream_chunks(
             }
         if finish_reason:
             yield {"type": "finish_reason", "finish_reason": finish_reason}
+        elif state is not None and (emitted or state.incomplete_tail) and not state.done:
+            # Nothing said the response was complete: no ``[DONE]``, no
+            # ``finish_reason``, and the body ended in the middle of a line or
+            # after content. That is a cut connection, not a finished answer.
+            raise StreamTruncatedError(
+                "the response was cut off mid-stream (no [DONE] and no "
+                "finish_reason): the connection was most likely reset, "
+                "or the provider closed it early"
+            )
     except (GeneratorExit, asyncio.CancelledError):
         return
     finally:
@@ -321,21 +357,33 @@ class OpenAISDK(BaseLLMSDK):
     def client(self) -> aiohttp.ClientSession:
         if self._async_client is None:
             assert self.base_url is not None
-            headers = {
-                "Authorization": f"Bearer {self.api_key}",
-                "Content-Type": "application/json",
-            }
-            if self._default_headers:
-                headers.update(self._default_headers)
-            # aiohttp requires a trailing slash on a base_url that has a path.
-            # The stripped form is kept for building the full request URL in
-            # _chat_completions_url(); requests pass absolute URLs anyway.
+            # Auth headers are built per request (below), not on the session:
+            # a provider hook may need to delete the default Bearer, and a
+            # per-request header map can override but never remove a session
+            # default. DeepAI wants ``Api-Key`` and no Bearer at all.
             self._async_client = aiohttp.ClientSession(
                 base_url=f"{self.base_url.rstrip('/')}/",
-                timeout=aiohttp.ClientTimeout(total=None),
-                headers=headers,
+                timeout=aiohttp.ClientTimeout(total=None, connect=30, sock_read=60),
             )
         return self._async_client
+
+    def _base_headers(self) -> dict[str, str]:
+        headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
+        if self._default_headers:
+            headers.update(self._default_headers)
+        return headers
+
+    def _request_headers(
+        self, extra: dict[str, str] | None, drop: set[str] | None
+    ) -> dict[str, str]:
+        """The default auth headers, minus what a listener deleted, plus what it set."""
+        headers = self._base_headers()
+        for name in drop or ():
+            for key in [k for k in headers if k.lower() == name.lower()]:
+                del headers[key]
+        if extra:
+            headers.update(extra)
+        return headers
 
     async def aclose(self) -> None:
         if self._async_client is not None:
@@ -414,13 +462,14 @@ class OpenAISDK(BaseLLMSDK):
         self, url: str, body: dict[str, Any], headers: dict[str, str]
     ) -> AsyncGenerator[dict[str, Any], None]:
         stack = AsyncExitStack()
+        state = SSEState()
         try:
 
             async def _open() -> aiohttp.ClientResponse:
                 return await stack.enter_async_context(self._post_stream(url, body, headers))
 
             resp = await _retry_on_transient(_open)
-            async for chunk in _openai_stream_chunks(iter_sse_json(resp)):
+            async for chunk in _openai_stream_chunks(iter_sse_json(resp, state), state=state):
                 yield chunk
         except (GeneratorExit, asyncio.CancelledError):
             return
@@ -452,10 +501,11 @@ class OpenAISDK(BaseLLMSDK):
             body["stream"] = stream
             if stream:
                 body["stream_options"] = {"include_usage": True}
+            dropped: set[str] = set()
             extra_headers, body = await prepare_request(
-                provider=self._provider_slug or "openai", payload=body
+                provider=self._provider_slug or "openai", payload=body, drop=dropped
             )
-            headers = dict(extra_headers) if extra_headers else {}
+            headers = self._request_headers(extra_headers, dropped)
             url = self._chat_completions_url()
             if stream:
                 return self._stream_chunks(url, body, headers)
@@ -497,10 +547,11 @@ class OpenAISDK(BaseLLMSDK):
             body["stream"] = stream
             if stream:
                 body["stream_options"] = {"include_usage": True}
+            dropped: set[str] = set()
             extra_headers, body = await prepare_request(
-                provider=self._provider_slug or "openai", payload=body
+                provider=self._provider_slug or "openai", payload=body, drop=dropped
             )
-            headers = dict(extra_headers) if extra_headers else {}
+            headers = self._request_headers(extra_headers, dropped)
             url = self._chat_completions_url()
             if stream:
                 return self._stream_chunks(url, body, headers)

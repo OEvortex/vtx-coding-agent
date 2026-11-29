@@ -74,6 +74,21 @@ def _cache_path(provider_slug: str) -> Path:
     return _get_cache_dir() / f"{provider_slug}.json"
 
 
+def _cached_entry_api(entry: dict[str, Any]) -> str:
+    """Per-model transport override from a cached entry.
+
+    Caches written before per-model overrides existed have no top-level
+    ``api``; the provider's raw catalog entry still carries it, so fall back to
+    that instead of silently sending such a model down the default transport.
+    """
+    value = entry.get("api")
+    if not value:
+        raw = entry.get("raw")
+        if isinstance(raw, dict):
+            value = raw.get("api") or raw.get("endpoint_type")
+    return str(value).strip().lower() if isinstance(value, str) else ""
+
+
 def _read_cache(provider_slug: str, *, check_cooldown: bool = False) -> list[FetchedModel] | None:
     from ctx.core import store
 
@@ -122,7 +137,7 @@ def _read_cache(provider_slug: str, *, check_cooldown: bool = False) -> list[Fet
                 is_free=bool(entry.get("is_free", False)),
                 hidden=bool(entry.get("hidden", False)),
                 base_url=str(entry.get("base_url", "")),
-                api=str(entry.get("api", "")),
+                api=_cached_entry_api(entry),
             )
         )
     return models
@@ -256,6 +271,7 @@ def _parse_models(
         if max_output == 0 and limits.output > 0:
             max_output = limits.output
 
+        raw_api = raw.get("api")
         models.append(
             FetchedModel(
                 id=model_id,
@@ -267,6 +283,7 @@ def _parse_models(
                 supports_thinking=supports_thinking,
                 thinking_level_map=thinking_level_map,
                 is_free=_is_free_model(raw),
+                api=str(raw_api).strip().lower() if isinstance(raw_api, str) and raw_api else "",
             )
         )
 
@@ -523,11 +540,15 @@ def _build_fetched_models(provider, *, enrich: bool = True) -> list[Model]:
         if context_length_manager is None:
             # Names only: the cache already carries the id, flags and (for most
             # providers) a context length, so no limits lookup is needed here.
+            lite_api = provider_api_type(provider)
+            if entry.api:
+                with suppress(ValueError):
+                    lite_api = ApiType(entry.api)
             models.append(
                 Model(
                     id=entry.id,
                     provider=provider.slug,
-                    api=provider_api_type(provider),
+                    api=lite_api,
                     base_url=entry.base_url or provider.base_url or "",
                     max_tokens=entry.max_output_tokens or provider.max_tokens,
                     supports_images=_entry_sees_images(provider, entry),

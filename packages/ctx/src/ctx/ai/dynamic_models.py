@@ -235,6 +235,11 @@ class DynamicModelEntry:
     is_free: bool = False
     pricing_known: bool = False  # False = name-based free detection only
     hidden: bool = False  # provider visibility: "hide" — picker-excluded
+    # Per-model transport override (an ``ApiType`` value, e.g.
+    # "openai-responses"). None = the provider's own api type. Some gateways
+    # split models across endpoints: DeepAI serves only ``api:
+    # openai-responses`` models on /responses and 400s everything else there.
+    api: str | None = None
     raw: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
@@ -258,6 +263,7 @@ class DynamicModelEntry:
             is_free=bool(m.get("is_free", False)),
             pricing_known=bool(m.get("pricing_known", False)),
             hidden=bool(m.get("hidden", False)),
+            api=m.get("api") or None,
             raw=raw_value if isinstance(raw_value, dict) else {},
         )
 
@@ -442,6 +448,22 @@ def _entry_name(raw: dict[str, Any], model_id: str) -> str:
                 return candidate
         return name
     return model_id
+
+
+def _entry_api(raw: dict[str, Any]) -> str | None:
+    """Per-model endpoint override (an ``ApiType`` value), if the provider sets one.
+
+    DeepAI's catalog carries ``api: openai-responses`` on the models that must
+    be called through /responses. Unknown values are ignored: a typo in a
+    provider catalog must not redirect a model to a transport we don't have.
+    """
+    value = raw.get("api") or raw.get("endpoint_type")
+    if not isinstance(value, str):
+        return None
+    value = value.strip().lower()
+    if value in ApiType._VALUES:
+        return value
+    return None
 
 
 def _normalize_deepai_models(raw_models: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -840,6 +862,7 @@ def _parse_models(
             is_free=is_free,
             pricing_known=pricing_known,
             hidden=raw.get("visibility") == "hide",
+            api=_entry_api(raw),
             raw=raw,
         )
         entries.append(entry)
@@ -1149,6 +1172,16 @@ def refresh_all_providers() -> dict[str, int]:
 # =================================================================================================
 
 
+def _model_api(entry: DynamicModelEntry, config: DynamicProviderConfig) -> ApiType:
+    """The transport for one model: its own override, else the provider's."""
+    if entry.api:
+        try:
+            return ApiType(entry.api)
+        except ValueError:
+            pass
+    return config.api
+
+
 def _to_static_model(
     provider: str, entry: DynamicModelEntry, *, cline_free_ids: set[str] | None = None
 ) -> Model:
@@ -1218,7 +1251,10 @@ def _to_static_model(
     return Model(
         id=entry.id,
         provider=provider,
-        api=config.api,
+        # A per-model endpoint override wins: some gateways serve different
+        # models on different transports (DeepAI: /responses vs /chat/
+        # completions).
+        api=_model_api(entry, config),
         base_url=config.base_url,
         max_tokens=max_tokens,
         supports_images=supports_images,

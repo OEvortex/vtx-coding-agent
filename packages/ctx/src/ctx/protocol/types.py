@@ -95,6 +95,10 @@ class StreamDone(BaseModel):
 class StreamError(BaseModel):
     type: Literal["error"] = "error"
     error: str
+    #: The body ended before the provider said it was finished: the text above
+    #: is real but incomplete, which the turn runner can recover from. Every
+    #: other error is terminal for the turn.
+    truncated: bool = False
 
 
 StreamPart = (

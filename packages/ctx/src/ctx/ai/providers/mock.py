@@ -12,6 +12,9 @@ Scenarios (set via scenario parameter):
 - "retry_exhausted": always fail
 - "non_retryable": fail with non-retryable error
 - "stream_error": emit StreamError during streaming
+- "truncated_once": text then a cut body (truncated StreamError), fine on retry
+- "truncated_always": every attempt ends with a cut body
+- "truncated_in_tool_call": cut while a tool call's arguments were streaming
 - "unknown_tool": call unknown tool
 - "long_text": multiple text chunks
 - "tool_hang": emits a tool call and then never sends StreamDone
@@ -118,6 +121,38 @@ class MockProvider(BaseProvider):
                     yield StreamError(error="Something went wrong")
 
                 return error_iter()
+
+            case "truncated_once":
+                # A connection that dies mid-answer, then works on the retry.
+                first = self._attempt_count == 1
+
+                async def truncated_once_iter():
+                    if first:
+                        yield TextPart(text="The answer begins here and ")
+                        yield StreamError(error="cut off mid-stream", truncated=True)
+                    else:
+                        yield TextPart(text="continues to the end.")
+                        yield StreamDone(stop_reason=StopReason.STOP)
+
+                return truncated_once_iter()
+
+            case "truncated_always":
+
+                async def truncated_always_iter():
+                    yield TextPart(text="Every time ")
+                    yield StreamError(error="cut off mid-stream", truncated=True)
+
+                return truncated_always_iter()
+
+            case "truncated_in_tool_call":
+                # Cut while arguments were still streaming: nothing to resume.
+                async def truncated_tool_iter():
+                    yield TextPart(text="Let me look. ")
+                    yield ToolCallStart(id="call-1", name="read", index=0, arguments={})
+                    yield ToolCallDelta(index=0, arguments_delta='{"path": "a')
+                    yield StreamError(error="cut off mid-stream", truncated=True)
+
+                return truncated_tool_iter()
 
             case "unknown_tool":
 

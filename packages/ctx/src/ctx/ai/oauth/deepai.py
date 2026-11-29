@@ -21,6 +21,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from ctx.core.paths import get_config_dir
 
@@ -31,10 +32,72 @@ _DEEPAI_NATIVE_PATH = _DEEPAI_NATIVE_DIR / "deepai-account.bin"
 
 # ── Protocol constants (mirror the Go deepai package) ────────────────────────
 
-LANE_VERSION = "7"
-APP_VERSION = "0.3.43"
+#: Billing lane. The upstream moved to 8 in desktop 0.3.52 and now rejects 7
+#: with 426 ``lane_version_unsupported`` (verified 2026-11-29) — the lane gate
+#: is a server-side window, not a constant, so this must track the desktop app.
+LANE_VERSION = "8"
+
+#: Client version reported in the beacon ``v=`` field; the desktop app is on
+#: 0.3.53, which is wire-identical to 0.3.52 apart from this number.
+APP_VERSION = "0.3.53"
+
 ORIGIN = "https://api.deepai.org"
 MODEL_BASE = "/deepai_code"
+
+#: Response bodies this module reads (model catalog).
+MAX_JSON_BYTES = 8 << 20
+
+#: Catalog fetch budget. The desktop raised ``/models`` from 5s to 30s in 0.3.44.
+MODELS_TIMEOUT = 30.0
+
+#: Headers the desktop client sends on inference requests. It goes through
+#: Node's ``fetch`` (undici), which emits exactly these — no browser UA and no
+#: ``sec-ch-ua``. Sending a Chrome fingerprint here would advertise "I am not
+#: the client" on the one endpoint that matters.
+DESKTOP_INFERENCE_HEADERS: dict[str, str] = {
+    "User-Agent": "node",
+    "Accept": "*/*",
+    "Accept-Language": "*",
+    "Sec-Fetch-Mode": "cors",
+}
+
+
+def get_origin() -> str:
+    """Upstream base URL, overridable with ``DEEPAI_API_ORIGIN``.
+
+    Only absolute http/HTTPS URLs are accepted; anything else falls back to the
+    production origin rather than sending requests somewhere unparseable.
+    """
+    raw = os.environ.get("DEEPAI_API_ORIGIN", "").strip().rstrip("/")
+    if not raw:
+        return ORIGIN
+    parsed = urlparse(raw)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return ORIGIN
+    return raw
+
+
+#: Process-scoped instance id, sent as ``X-DeepAI-Code-Instance``.
+#:
+#: The desktop generates one per process and reuses it for every request; a
+#: fresh value per request (what this module used to do) is a fingerprintable
+#: anomaly and defeats the header's purpose.
+_INSTANCE_ID = os.urandom(16).hex()
+
+
+def get_instance_id() -> str:
+    """Return this process's instance id."""
+    return _INSTANCE_ID
+
+
+#: Unix timestamp of the last inference request, for the beacon's ``pi`` bit.
+_LAST_RELAY_AT: float = 0.0
+
+
+def mark_relay() -> None:
+    """Record that an inference request is being sent."""
+    global _LAST_RELAY_AT
+    _LAST_RELAY_AT = time.time()
 
 
 # ── Credentials ──────────────────────────────────────────────────────────────
@@ -82,13 +145,93 @@ def machine_fingerprint(raw: str) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
+def _detected_fingerprint() -> str:
+    """Fingerprint of the OS machine id, or ``""`` when it cannot be read."""
+    raw = os.environ.get("DEEPAI_MACHINE_ID", "").strip() or _detect_machine_raw()
+    return machine_fingerprint(raw) if raw else ""
+
+
 def get_machine_id() -> str:
-    """Return the machine fingerprint, or a random one if detection fails."""
-    env_id = os.environ.get("DEEPAI_MACHINE_ID", "").strip()
-    raw = env_id or _detect_machine_raw()
-    if raw:
-        return machine_fingerprint(raw)
-    return machine_fingerprint(str(uuid.uuid4()))
+    """Return the machine fingerprint, or a stable fallback if detection fails.
+
+    A detection failure falls back to the persisted install UUID (§ machine
+    identity) rather than a throwaway one: the upstream grants free Theos once
+    per machine per day, so a rotating fingerprint silently loses that grant.
+    """
+    return _detected_fingerprint() or machine_fingerprint(get_machine_identity()[1])
+
+
+# ── Machine identity (persisted) ─────────────────────────────────────────────
+#
+# Two values, written once to ``~/.ctx/deepai_machine.json``:
+#
+#   machine_id   sha256(/etc/machine-id) — the real machine, or a random-but-
+#                fixed value when the OS id cannot be read
+#   machine_uuid per-install random UUID; ``X-DeepAI-Code-Machine`` is its
+#                sha256. The desktop derives this from the machine, but any
+#                stable per-install value gets the daily grant.
+#
+# Persisting them is the whole point. They used to be regenerated on every
+# credentials load, which meant every request carried a different fingerprint.
+
+_MACHINE_IDENTITY: tuple[str, str] | None = None
+
+
+def get_deepai_machine_path() -> Path:
+    """Path where CTX caches the DeepAI machine identity."""
+    return get_config_dir() / "deepai_machine.json"
+
+
+def _is_uuid(value: str) -> bool:
+    try:
+        uuid.UUID(value)
+    except (ValueError, AttributeError, TypeError):
+        return False
+    return True
+
+
+def _write_machine_identity(machine_id: str, machine_uuid: str) -> None:
+    path = get_deepai_machine_path()
+    with contextlib.suppress(OSError):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            json.dumps({"machine_id": machine_id, "machine_uuid": machine_uuid}, indent=2),
+            encoding="utf-8",
+        )
+        path.chmod(0o600)
+
+
+def _load_machine_identity() -> tuple[str, str]:
+    """Read (or create once, then persist) the machine id and install UUID."""
+    path = get_deepai_machine_path()
+    data: dict[str, Any] = {}
+    with contextlib.suppress(OSError, json.JSONDecodeError, TypeError):
+        if path.exists():
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                data = loaded
+
+    machine_id = str(data.get("machine_id") or "").strip()
+    machine_uuid = str(data.get("machine_uuid") or "").strip()
+
+    changed = False
+    if not machine_id:
+        machine_id = _detected_fingerprint() or machine_fingerprint(str(uuid.uuid4()))
+        changed = True
+    if not _is_uuid(machine_uuid):
+        machine_uuid = str(uuid.uuid4())
+        changed = True
+    if changed:
+        _write_machine_identity(machine_id, machine_uuid)
+    return machine_id, machine_uuid
+
+
+def get_machine_identity() -> tuple[str, str]:
+    """Return the memoized ``(machine_id, machine_uuid)`` pair."""
+    global _MACHINE_IDENTITY
+    if _MACHINE_IDENTITY is None:
+        _MACHINE_IDENTITY = _load_machine_identity()
+    return _MACHINE_IDENTITY
 
 
 # ── Auth path ────────────────────────────────────────────────────────────────
@@ -116,12 +259,13 @@ def _load_native_credentials() -> DeepAICredentials | None:
         api_key = str(data.get("apiKey") or "").strip()
         if not api_key:
             return None
+        machine_id, machine_uuid = get_machine_identity()
         return DeepAICredentials(
             api_key=api_key,
             username=data.get("username"),
             is_pro=bool(data.get("isPro", False)),
-            machine_id=get_machine_id(),
-            machine_uuid=str(uuid.uuid4()),
+            machine_id=machine_id,
+            machine_uuid=machine_uuid,
         )
     except (OSError, json.JSONDecodeError, TypeError):
         return None
@@ -134,40 +278,37 @@ def load_deepai_credentials() -> DeepAICredentials | None:
     1. ``DEEPAI_API_KEY`` environment variable
     2. CTX cached file (``~/.ctx/deepai_auth.json``)
     3. Native DeepAI Code desktop app secrets file
+
+    The machine identity is read from (or created once in)
+    ``~/.ctx/deepai_machine.json``, so every request presents the same
+    fingerprint — the upstream grants free Theos per machine per day.
     """
-    # 1. Env var
+    machine_id, machine_uuid = get_machine_identity()
     env_key = os.environ.get("DEEPAI_API_KEY", "").strip()
 
-    # 2. CTX cache
+    # 1. CTX cache
     path = get_deepai_auth_path()
     if path.exists():
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
             cached_key = str(data.get("api_key") or "").strip()
             if cached_key:
-                creds = DeepAICredentials(
-                    api_key=cached_key,
+                return DeepAICredentials(
+                    api_key=env_key or cached_key,
                     username=data.get("username"),
                     is_pro=bool(data.get("is_pro", False)),
-                    machine_id=data.get("machine_id") or get_machine_id(),
-                    machine_uuid=data.get("machine_uuid") or str(uuid.uuid4()),
+                    machine_id=str(data.get("machine_id") or machine_id),
+                    machine_uuid=str(data.get("machine_uuid") or machine_uuid),
                 )
-                if env_key:
-                    creds.api_key = env_key
-                return creds
         except (OSError, json.JSONDecodeError, TypeError):
             pass
 
-    # 3. Native desktop app
+    # 2. Env var only
     if env_key:
-        return DeepAICredentials(
-            api_key=env_key, machine_id=get_machine_id(), machine_uuid=str(uuid.uuid4())
-        )
+        return DeepAICredentials(api_key=env_key, machine_id=machine_id, machine_uuid=machine_uuid)
 
-    native = _load_native_credentials()
-    if native and env_key:
-        native.api_key = env_key
-    return native
+    # 3. Native desktop app
+    return _load_native_credentials()
 
 
 def save_deepai_credentials(creds: DeepAICredentials) -> None:
@@ -251,27 +392,26 @@ def lock_check_in(creds: DeepAICredentials) -> None:
 def build_headers(
     creds: DeepAICredentials, lane_version: str = LANE_VERSION, instance_id: str | None = None
 ) -> dict[str, str]:
-    """Build the full set of headers for a DeepAI Code upstream request.
+    """Build the headers for a DeepAI Code inference request.
 
-    Mirrors the desktop app's header set:
-    - Content-Type, Api-Key, X-DeepAI-Code-Theos, X-DeepAI-Code-Instance,
-      X-DeepAI-Code-Machine are sent on every request.
-    - X-DeepAI-Code-Check-In and X-DeepAI-Code-Beacon are sent only on
-      /theos requests (handled by the provider_headers listener).
+    Mirrors the desktop app, which sends ``Api-Key`` plus the lane headers on
+    every JSON request and lets Node's ``fetch`` supply the User-Agent family.
+
+    - ``X-DeepAI-Code-Machine`` prefers the per-install UUID's sha256 and falls
+      back to the machine-id fingerprint when no UUID is known.
+    - ``X-DeepAI-Code-Instance`` is process-scoped, not per request.
+    - ``X-DeepAI-Code-Check-In`` / ``X-DeepAI-Code-Beacon`` are **not** sent here:
+      the desktop only attaches them to ``/theos`` (see :func:`build_theos_headers`).
     """
-    if instance_id is None:
-        instance_id = os.urandom(16).hex()
-
-    machine_fp = (
-        creds.machine_uuid and machine_fingerprint(creds.machine_uuid)
-    ) or creds.machine_id
+    machine_fp = machine_fingerprint(creds.machine_uuid) or creds.machine_id
 
     headers: dict[str, str] = {
         "Content-Type": "application/json",
         "Api-Key": creds.api_key,
         "X-DeepAI-Code-Theos": lane_version,
         "X-DeepAI-Code-Machine": machine_fp,
-        "X-DeepAI-Code-Instance": instance_id,
+        "X-DeepAI-Code-Instance": instance_id or get_instance_id(),
+        **DESKTOP_INFERENCE_HEADERS,
     }
     return headers
 
@@ -279,48 +419,75 @@ def build_headers(
 def build_theos_headers(
     creds: DeepAICredentials, lane_version: str = LANE_VERSION, instance_id: str | None = None
 ) -> dict[str, str]:
-    """Build headers for a /theos request (includes check-in nonce and beacon)."""
+    """Build headers for a /theos request (adds the check-in nonce and beacon).
+
+    The beacon is ``v=<version>;up=<uptime>;pi=<0|1>``, where ``pi`` reports
+    whether this process forwarded an inference request within the current
+    check-in window.
+    """
     headers = build_headers(creds, lane_version, instance_id)
 
     if creds.check_in_nonce:
         headers["X-DeepAI-Code-Check-In"] = creds.check_in_nonce
 
     uptime = int(time.time() - creds.process_start)
-    headers["X-DeepAI-Code-Beacon"] = f"v={APP_VERSION};up={uptime};pi=0"
+    window = max(creds.check_in_seconds, CHECK_IN_MIN_INTERVAL)
+    pi = 1 if _LAST_RELAY_AT and time.time() - _LAST_RELAY_AT < window else 0
+    headers["X-DeepAI-Code-Beacon"] = f"v={APP_VERSION};up={uptime};pi={pi}"
 
     return headers
 
 
 # ── Model listing (called by the legacy model fetcher) ───────────────────────
 
+#: Last catalog-fetch failure, for diagnostics (``""`` = last fetch was fine).
+_last_models_error: str = ""
+
+
+def get_last_models_error() -> str:
+    """Why the last :func:`list_deepai_models_sync` returned nothing."""
+    return _last_models_error
+
 
 def list_deepai_models_sync() -> list[dict[str, Any]]:
     """Fetch the model list from DeepAI Code using the proper lane headers.
 
     Returns a list of dicts with ``id``, ``name``, ``context_length``,
-    ``max_tokens``, ``supports_images``, ``supports_thinking``, and ``is_free``.
-    The API returns ``contextWindow``, ``maxTokens``, ``reasoning``, ``input``
-    (list), ``premier`` (bool), and ``theosPerRequest`` (string cost).
-    A model is free when ``premier`` is ``False`` (and ``theosPerRequest == "0"``).
+    ``max_tokens``, ``supports_images``, ``supports_thinking``, ``api`` and
+    ``is_free``. The upstream returns ``contextWindow``, ``maxTokens``,
+    ``reasoning``, ``input`` (list), ``premier`` (bool), ``theosPerRequest``
+    (string cost) and ``api`` (per-model endpoint, e.g. ``openai-responses``).
+    A model is free when ``premier`` is ``False`` and ``theosPerRequest == "0"``.
     """
+    global _last_models_error
+
     creds = load_deepai_credentials()
     if creds is None:
+        _last_models_error = "no DeepAI credentials"
         return []
 
     headers = build_headers(creds)
     headers["Accept-Encoding"] = "identity"
-    url = f"{ORIGIN}{MODEL_BASE}/models"
+    url = f"{get_origin()}{MODEL_BASE}/models"
 
     try:
+        from urllib.error import HTTPError
         from urllib.request import Request, urlopen
 
         request = Request(url, headers=headers)
-        with urlopen(request, timeout=10.0) as resp:
-            if resp.status >= 400:
-                return []
-            payload = json.loads(resp.read().decode("utf-8"))
-    except Exception:
+        with urlopen(request, timeout=MODELS_TIMEOUT) as resp:
+            raw = resp.read(MAX_JSON_BYTES)
+        payload = json.loads(raw.decode("utf-8"))
+    except HTTPError as exc:
+        detail = ""
+        with contextlib.suppress(Exception):
+            detail = exc.read(512).decode("utf-8", "replace")
+        _last_models_error = f"HTTP {exc.code} from /models: {detail.strip()}"
         return []
+    except Exception as exc:
+        _last_models_error = f"{type(exc).__name__} fetching /models: {exc}"
+        return []
+    _last_models_error = ""
 
     # DeepAI returns {"models": [...], "default": "..."}
     raw_models: list[dict[str, Any]] = []
@@ -332,14 +499,16 @@ def list_deepai_models_sync() -> list[dict[str, Any]]:
         raw_models = [m for m in payload if isinstance(m, dict)]
 
     models: list[dict[str, Any]] = []
+    seen: set[str] = set()
     for m in raw_models:
         model_id = str(m.get("id") or "")
-        if not model_id:
+        if not model_id or model_id in seen:
             continue
+        seen.add(model_id)
 
         input_mods = m.get("input") or []
-        if not isinstance(input_mods, list):
-            input_mods = []
+        if not isinstance(input_mods, list) or not input_mods:
+            input_mods = ["text"]
 
         premier = bool(m.get("premier", False))
         theos = str(m.get("theosPerRequest", "1"))
@@ -353,6 +522,10 @@ def list_deepai_models_sync() -> list[dict[str, Any]]:
                 "context_length": int(m.get("contextWindow") or 0),
                 "supports_images": "image" in input_mods,
                 "supports_thinking": bool(m.get("reasoning", False)),
+                # Per-model endpoint: the upstream only serves
+                # `api: openai-responses` models on /responses; everything
+                # else 400s with model_not_found there.
+                "api": str(m.get("api") or ""),
                 "is_free": is_free,
             }
         )
@@ -385,7 +558,9 @@ def register_deepai_model_limits() -> None:
             output=output,
             supports_reasoning=supports_thinking,
             supports_vision=supports_images,
-            supports_tools=False,
+            # The upstream models are tool-capable; registering False here
+            # dropped tool calling for every DeepAI model.
+            supports_tools=True,
             supports_audio=False,
         )
         # Register under provider scope so get_limits("model_id", provider="deepai") finds it
@@ -421,6 +596,9 @@ def register_deepai_headers_listener() -> None:
         # Remove the default "Authorization: Bearer" header — DeepAI uses Api-Key
         headers["Authorization"] = None  # type: ignore[index]
         headers.update(h)  # type: ignore[arg-type]
+        # The beacon's ``pi`` bit reports whether this process relayed inference
+        # inside the check-in window, so this is where that fact is recorded.
+        mark_relay()
 
 
 # Auto-register on import so the SDK layer picks it up

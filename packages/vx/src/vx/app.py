@@ -2788,16 +2788,21 @@ class VxApp(_CommandBase):
                 if theme.motion_reduced():
                     rate //= 2
                 await asyncio.sleep(1 / rate)
-                self._drain_events()
-                self._refresh_stats()
-                self._maybe_recap()
-                # Keys held for a split sequence (lone ESC, partial UTF-8)
-                # resolve on this timer even when stdin stays quiet.
-                with suppress(Exception):
-                    for ev in self.decoder.flush():
-                        with suppress(Exception):
-                            self._handle_key(ev)
-                self._draw()
+                try:
+                    self._drain_events()
+                    self._refresh_stats()
+                    self._maybe_recap()
+                    # Keys held for a split sequence (lone ESC, partial UTF-8)
+                    # resolve on this timer even when stdin stays quiet.
+                    with suppress(Exception):
+                        for ev in self.decoder.flush():
+                            with suppress(Exception):
+                                self._handle_key(ev)
+                    self._draw()
+                except Exception:
+                    # Never let a single bad event or frame kill the ticker,
+                    # which would freeze event draining and rendering.
+                    pass
         except asyncio.CancelledError:
             pass
 

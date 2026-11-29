@@ -778,6 +778,10 @@ providers:
     known_models:
       - glm-5.3-flash
     fetch_models: true
+    # deepai's catalog marks the models that are served on /responses
+    # (`api: openai-responses`); the dynamic catalog carries that per-model
+    # override, so only those models leave via /responses. Everything else
+    # 400s there with model_not_found.
     models_endpoint: /models
     model_parser:
       cooldown_minutes: 60
