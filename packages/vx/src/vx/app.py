@@ -53,6 +53,10 @@ _SWARM_IDLE_WAKEUP_PROMPT = (
     "decide whether to assign more work or report the result to the user."
 )
 
+#: Swarm posts held for injection while a turn runs. A burst larger than this is
+#: noise; the rest stay on the board, where a read finds them.
+_MAX_SWARM_MENTIONS = 16
+
 #: Rows one wheel notch or arrow press moves the transcript. Small enough to
 #: read back through a reply line by line, large enough not to crawl.
 SCROLL_STEP = 3
@@ -178,6 +182,9 @@ class VxApp(_CommandBase):
         #: already allowed for this swarm (a decision that outlives one member).
         self._swarm_asks: list[Any] = []
         self._swarm_allowed: set[str] = set()
+        #: Posts that named the coordinator while a turn was running, as
+        #: ``(monotonic arrival, post)``: the pump injects them into that turn.
+        self._swarm_mentions: deque[tuple[float, Any]] = deque()
         #: The panel belongs to the work: it opens when the agent has a plan or
         #: terminals, and closes when it has neither.
         self._show_sidebar = False
@@ -1597,6 +1604,10 @@ class VxApp(_CommandBase):
                 self._cursor = 0
             self._menu = None
             return
+        if kind == "model" and key == "tab":
+            # The model picker has no tab action; without this tab would close
+            # the menu and fall through to the composer's thinking-level cycle.
+            return
         if kind == "permissions":
             if key == "up":
                 self._permissions_panel_scroll = max(0, self._permissions_panel_scroll - 1)
@@ -1636,6 +1647,15 @@ class VxApp(_CommandBase):
             if key == "ctrl+o":
                 blocks.set_expanded(not blocks.expanded())
                 self.viewport.touch()
+            return
+        # prime-agent's effort cycling: ←/→ adjust the highlighted model's
+        # pending thinking level. When the model has no cyclable levels the
+        # key falls through — right still confirms, left closes as usual.
+        if (
+            kind == "model"
+            and key in ("left", "right", "ctrl+b", "ctrl+f")
+            and self._model_effort_key(1 if key in ("right", "ctrl+f") else -1)
+        ):
             return
         if key in ("enter", "right"):
             self._menu_choose()
@@ -1700,6 +1720,10 @@ class VxApp(_CommandBase):
         item = view[max(0, min(int(menu["selected"]), len(view) - 1))]
         on_select = menu.get("on_select")
         kind = menu.get("kind")
+        if kind == "model":
+            # Pending ←/→ effort edits must survive the menu closing; the pick
+            # callback reads this before applying the switch.
+            self._pending_model_effort = (menu.get("efforts") or {}).get(item.value or "")
         self._menu = None
         if on_select is not None:
             on_select(item)
@@ -2004,7 +2028,38 @@ class VxApp(_CommandBase):
                 with suppress(Exception):
                     agent.interject(format_notice(notice))
                 self._notice(f"{notice.job_id}: {notice.kind.replace('_', ' ')}", topic="tasks")
+            for post in self._take_swarm_mentions():
+                # A worker named the coordinator while it was mid-turn. There is
+                # no parked ``board.wait`` to hand the post back through, so it
+                # lands in the turn before the next model call, the same way a
+                # finished background job does.
+                from vx.swarm import format_mention
+
+                with suppress(Exception):
+                    agent.interject(format_mention(post))
+                self._notice(
+                    f"@{getattr(post, 'agent', 'worker')} named you on the board",
+                    topic="swarm",
+                    detail=_short(getattr(post, "text", ""), 160),
+                )
             await asyncio.sleep(0.5)
+
+    def _on_swarm_mention(self, post: Any) -> None:
+        """Take a post the engine woke the coordinator for, from a worker task."""
+        if len(self._swarm_mentions) >= _MAX_SWARM_MENTIONS:
+            self._swarm_mentions.popleft()
+        self._swarm_mentions.append((time.monotonic(), post))
+
+    def _take_swarm_mentions(self) -> list[Any]:
+        """The mentions that arrived while *this* run was going.
+
+        One queued while the session sat idle is not this turn's news: it is
+        still on the board, where the coordinator's next read finds it.
+        """
+        started = self._run_started
+        fresh = [post for at, post in self._swarm_mentions if at >= started]
+        self._swarm_mentions.clear()
+        return fresh
 
     def _interrupt(self) -> None:
         if self._cancel_event is not None:
@@ -2881,12 +2936,17 @@ class VxApp(_CommandBase):
             return
         if self._swarm_idle_engine is not None:
             self._swarm_idle_engine.set_all_idle_callback(None)
+            self._swarm_idle_engine.coordinator_mention_hook = None
         self._swarm_idle_engine = engine
         if engine is not None:
             engine.set_all_idle_callback(self._on_swarm_idle)
+            # Installed whether or not the board page is open: a worker naming
+            # the coordinator is news for the turn that is running, not for the
+            # page the human happens to be looking at.
+            engine.coordinator_mention_hook = self._on_swarm_mention
 
     def _on_swarm_idle(self) -> None:
-        if not self._exiting:
+        if not self._exiting and not self._is_running:
             self._enqueue_or_run(_SWARM_IDLE_WAKEUP_PROMPT)
 
     async def _main_loop(self) -> None:
@@ -2982,6 +3042,32 @@ class VxApp(_CommandBase):
                         view.hint(cols),
                     ], None
             view = self._menu_view()
+            if kind == "model":
+                # The model picker keeps the generic frame and adds the effort
+                # cluster on the highlighted row, so the height budget is the
+                # same as every other picker's.
+                budget = max(1, min(footer.MENU_MAX_ROWS, height - 10 - input_rows))
+                effort_levels = effort_level = None
+                if view:
+                    selected_item = view[max(0, min(int(menu["selected"]), len(view) - 1))]
+                    levels, level = self._model_effort_state(menu, selected_item)
+                    if levels:
+                        effort_levels, effort_level = levels, level
+                rows.append(footer.rule(cols))
+                rows.extend(
+                    footer.model_panel(
+                        cols=cols,
+                        items=view,
+                        selected=menu["selected"],
+                        query=str(menu.get("query") or ""),
+                        max_rows=budget,
+                        effort_levels=effort_levels,
+                        effort_level=effort_level,
+                    )
+                )
+                rows.append(footer.rule(cols))
+                rows.append(footer.menu_hint(cols=cols, variants=footer.MODEL_HINT_VARIANTS))
+                return rows, caret
             # fx's budget: 5 fixed footer rows plus the composer, then leave
             # five transcript rows on screen, capped at six picker rows.
             menu_window = max(1, min(footer.MENU_MAX_ROWS, height - 10 - input_rows))

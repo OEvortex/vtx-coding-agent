@@ -47,6 +47,10 @@ class CommandSupport:
 
         def _size(self) -> tuple[int, int]: ...
 
+        def _menu_view(self) -> list[footer.MenuItem]:
+            """The picker's rows as shown: filtered when it is filterable."""
+            ...
+
     def _notice(
         self, body: str, *, topic: str = "", tone: str = "information", detail: str = ""
     ) -> None: ...
@@ -106,12 +110,13 @@ class CommandSupport:
         variants: tuple[str, ...] = footer.MENU_HINT_VARIANTS,
         selected: int = 0,
         filterable: bool = False,
+        kind: str = "choice",
     ) -> None:
         if not items:
             self._warn("nothing to show here")
             return
         self._menu = {
-            "kind": "choice",
+            "kind": kind,
             "items": items,
             "selected": max(0, min(selected, len(items) - 1)),
             "noun": noun,

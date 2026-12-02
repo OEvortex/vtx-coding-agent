@@ -409,7 +409,12 @@ def menu_rows(
         label_width = ansi.width(item.label)
         gap = max(description_start, indent + max(label_col, label_width) + MENU_LABEL_GAP)
 
-        metadata_fits = metadata_col > 0 and item.metadata != "" and metadata_col <= content_width
+        metadata_fits = (
+            metadata_col > 0
+            and item.metadata != ""
+            and metadata_col <= content_width
+            and metadata_start >= gap + MENU_LABEL_GAP
+        )
         show_metadata = metadata_fits and (
             metadata_start >= gap + MENU_MIN_DESCRIPTION + MENU_LABEL_GAP
             if item.detail
@@ -433,6 +438,153 @@ PROMPT_HINT_VARIANTS: tuple[str, ...] = (
     "enter submit  esc cancel",
     "enter  esc",
 )
+
+#: The hint under the `/model` picker: the arrows edit the highlighted model's
+#: effort before Enter applies it, the way prime-agent's selector works.
+MODEL_HINT_VARIANTS: tuple[str, ...] = (
+    "\u2191\u2193 model     \u2190\u2192 effort     enter use     esc close",
+    "\u2191\u2193 model  \u2190\u2192 effort  enter use  esc close",
+    "\u2191\u2193  \u2190\u2192 effort  enter  esc",
+    "\u2191\u2193  enter  esc",
+    "enter  esc",
+)
+
+#: The `/model` search field and its rows: a `>` prompt, `\u203a` on the selection.
+MODEL_SEARCH_PLACEHOLDER = "Search models"
+MODEL_MARK = "\u203a"
+#: One cell per on-level, filled up to the model's current effort.
+EFFORT_FULL = "\u25a0"
+EFFORT_EMPTY = "\u25a1"
+#: Levels that are not a rung of the ladder, so they get no square.
+EFFORT_NEUTRAL = "none"
+
+
+def effort_cluster(levels: Sequence[str], current: str | None) -> str:
+    """prime-agent's effort cluster: ``\u2190 \u2192 \u25a0\u25a0\u25a1\u25a1 medium``.
+
+    One square per level the model can express, filled up to the one that would
+    be applied. An empty string when there is nothing to choose -- a single
+    level, or only ``none`` -- so a model without a thinking surface draws no
+    cluster at all.
+    """
+    on_levels = [level for level in levels if level != EFFORT_NEUTRAL]
+    if len(levels) < 2 or not on_levels:
+        return ""
+    level = current if current in on_levels else None
+    filled = on_levels.index(level) + 1 if level is not None else 0
+    t = _theme.current()
+    squares = f"{t.selected_completion_style}{EFFORT_FULL * filled}{ansi.RESET}"
+    squares += f"{t.dim_style}{EFFORT_EMPTY * (len(on_levels) - filled)}{ansi.RESET}"
+    label = current or levels[0]
+    # The arrows flank the squares the way prime-agent's row draws them: the
+    # row says which keys move it, in two cells instead of a legend.
+    arrow = f"{t.dim_style}\u2190{ansi.RESET}"
+    return f"{arrow} {squares} {t.dim_style}\u2192 {label}{ansi.RESET}"
+
+
+def _picker_columns(
+    available: int, max_label: int, max_meta: int, reserved: int
+) -> tuple[int, int]:
+    """Label and metadata column widths for ``available`` cells.
+
+    The name goes first: it may take every cell it needs, the facts keep at most
+    a third, and when both cannot fit whole the name keeps ``MIN_LABEL`` cells
+    before the facts get the rest. ``reserved`` is the effort cluster's slot.
+    """
+    columns = available - reserved - 2 * MENU_LABEL_GAP
+    metadata_col = min(max_meta, max(0, columns // 3))
+    label_col = min(max_label, max(MIN_LABEL, columns - metadata_col))
+    metadata_col = min(max_meta, max(0, columns - label_col))
+    return max(1, label_col), metadata_col
+
+
+#: Cells the model name keeps before the effort cluster may take the rest.
+MIN_LABEL = 14
+
+
+def model_panel(
+    *,
+    cols: int,
+    items: list[MenuItem],
+    selected: int,
+    query: str = "",
+    max_rows: int = MENU_MAX_ROWS,
+    effort_levels: Sequence[str] | None = None,
+    effort_level: str | None = None,
+) -> list[str]:
+    """The `/model` picker: fx's `Models N` header and rows, plus the effort.
+
+    Same frame as every other picker -- header, blank row, label then metadata
+    at the right edge -- so `/model` does not look like a different product. The
+    one addition is the highlighted model's effort cluster, drawn in the column
+    a description would use: the value ``←``/``→`` edits, on the row it edits.
+
+    The columns are measured over the whole list, never the visible window, and
+    the cluster's cells are reserved before the name is sized. Otherwise one long
+    model id scrolling into view would squeeze the cluster out and the effort
+    would blink in and out under the arrow keys.
+    """
+    t = _theme.current()
+    if not items or cols <= 0:
+        noun = f"Models · {query}" if query else "Models"
+        note = f'No matching models for "{query}"' if query else "No matching models"
+        return [
+            menu_header(noun=noun, count=0, start=0, end=0, cols=cols),
+            "",
+            f"  {t.dim_style}{ansi.clip_ellipsis(note, max(1, cols - 2))}{ansi.RESET}",
+        ]
+    selected = max(0, min(selected, len(items) - 1))
+    start, end = menu_window(len(items), selected, max_rows)
+    shown = items[start:end]
+    content_width = max(1, cols - 1)
+    indent = 2
+    available = content_width - indent
+    max_label = max((ansi.width(item.label) for item in items), default=0)
+    max_meta = max((ansi.width(item.metadata) for item in items), default=0)
+    cluster = effort_cluster(effort_levels, effort_level) if effort_levels else ""
+    cluster_slot = ansi.width(cluster) + MENU_LABEL_GAP if cluster else 0
+    # Reserve the cluster only when the frame is not paying for it elsewhere: a
+    # tight pane keeps whole names and drops the cluster instead of clipping both.
+    whole = indent + max_label + max_meta + 2 * MENU_LABEL_GAP
+    reserved = cluster_slot if (cluster and whole + cluster_slot > content_width) else 0
+    label_col, metadata_col = _picker_columns(available, max_label, max_meta, reserved)
+    description_start = min(content_width, indent + label_col + MENU_LABEL_GAP)
+    metadata_start = content_width - metadata_col
+    cluster_end = description_start + MENU_LABEL_GAP + ansi.width(cluster) + MENU_LABEL_GAP
+    shows_cluster = bool(cluster) and cluster_end <= metadata_start
+    if reserved and not shows_cluster:
+        # The reservation bought nothing: lay the frame out without it.
+        label_col, metadata_col = _picker_columns(available, max_label, max_meta, 0)
+        description_start = min(content_width, indent + label_col + MENU_LABEL_GAP)
+        metadata_start = content_width - metadata_col
+        cluster_end = description_start + MENU_LABEL_GAP + ansi.width(cluster) + MENU_LABEL_GAP
+        shows_cluster = bool(cluster) and cluster_end <= metadata_start
+
+    rows = [
+        menu_header(
+            noun=f"Models · {query}" if query else "Models",
+            count=len(items),
+            start=start,
+            end=end,
+            cols=cols,
+            type_hint=not query,
+        ),
+        "",
+    ]
+    for index, item in enumerate(shown):
+        is_selected = start + index == selected
+        style = t.selected_completion_style if is_selected else t.dim_style
+        mark = f"{style}\u203a{ansi.RESET} " if is_selected else "  "
+        row = mark + f"{style}{ansi.clip_ellipsis(item.label, label_col)}{ansi.RESET}"
+        if is_selected and shows_cluster:
+            # The cluster sits where a description would, so the metadata column
+            # keeps its edge and the row still reads label-first.
+            row = ansi.pad(row, description_start) + cluster
+        if metadata_col and item.metadata:
+            row = ansi.pad(row, metadata_start)
+            row += f"{t.dim_style}{ansi.clip_ellipsis(item.metadata, metadata_col)}{ansi.RESET}"
+        rows.append(ansi.clip(row, cols) if row else "")
+    return rows
 
 
 def prompt_row(label: str, cols: int) -> str:

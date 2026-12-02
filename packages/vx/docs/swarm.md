@@ -33,6 +33,8 @@ Member states are `waiting`, `working`, `stopped`, `killed`; `kill` is final.
 
 In the interactive `vx` app, when every non-killed worker is waiting or stopped, the coordinator is automatically resumed with a prompt to read the board and decide what to do next. It is pinged once per idle period; a worker becoming active starts a new period.
 
+A mention does not have to wait for a turn to end. A member that is parked in `board{action:"wait"}` gets the post as that call's result; one that is mid-turn gets it injected as a `<swarm-mention from="@who" channel="#where" seq="N">` message before its next model call, at the next tool boundary. The same goes for the coordinator: a worker naming it reaches the conversation while its own turn is still running. A worker in its very first turn is the exception — it is being briefed from the `add` post already — and a post naming nobody is left on the board to be read.
+
 Limits: `MAX_MEMBERS = 8` live members per swarm and `MAX_TURNS = 600` turns (`swarm/engine.py`).
 
 ## Channels

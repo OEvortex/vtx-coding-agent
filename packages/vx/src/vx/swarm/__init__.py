@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from vx.swarm.board import Board, MemberRow, Post, render_posts
+from vx.swarm.board import Board, MemberRow, Post, format_mention, render_posts
 from vx.swarm.engine import (
     MAX_ACTIVITY,
     MAX_MEMBERS,
@@ -35,6 +35,7 @@ __all__ = [
     "current_engine",
     "engine_for",
     "forget_engine",
+    "format_mention",
     "group_of",
     "peek_engine",
     "render_posts",

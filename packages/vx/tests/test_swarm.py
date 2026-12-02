@@ -74,6 +74,10 @@ class ScriptedAgent:
     def __init__(self, steps):
         self.steps = list(steps)
         self.prompts: list[str] = []
+        self.injected: list[str] = []
+
+    def interject(self, text: str) -> None:
+        self.injected.append(text)
 
     async def run(self, prompt, cancel_event=None):
         self.prompts.append(prompt)
@@ -137,12 +141,51 @@ class TestEngine:
         await engine.post("coordinator", "@parser the tests are red, go")
         assert await wait_until(lambda: "woke_with" in seen)
         assert "the tests are red" in seen["woke_with"]
+        # Parked, so the wait itself carried the post: no second copy injected.
+        assert engine.members["parser"].agent.injected == []
 
         await wait_until(lambda: engine.members["parser"].state == STOPPED)
         texts = [p.text for p in engine.board.since(0)]
         assert any("[done]" in t for t in texts)
         # The brief was posted as an @mention, so the board shows the assignment.
         assert texts[0].startswith("@parser")
+        await engine.close()
+
+    @pytest.mark.asyncio
+    async def test_a_busy_worker_gets_the_post_injected_mid_turn(self, tmp_path):
+        engine = make_engine(tmp_path)
+        release = asyncio.Event()
+
+        async def work(agent, prompt):
+            await release.wait()
+
+        install(engine, {"parser": [work]})
+        await engine.add("parser", "Own src/parser.rs")
+        worker = engine.members["parser"]
+        assert await wait_until(lambda: worker.agent is not None)
+
+        # The first turn is the briefing, and the ``add`` post is that same text:
+        # injecting it there would only repeat what the prompt already says.
+        assert worker.agent.injected == []
+        worker.turns = 1  # the briefing turn is behind it
+        await engine.post("parser", "unrelated status")
+        assert worker.agent.injected == []
+
+        cursor = worker.row.last_read_seq
+        await engine.post("coordinator", "@parser the tests are red, go")
+        [note] = worker.agent.injected
+        assert 'from="@coordinator"' in note and 'channel="#main"' in note
+        assert "@parser the tests are red, go" in note
+        # The read cursor is untouched: the post may still be queued when the
+        # turn ends, so skipping it in the wake prompt could lose it.
+        assert worker.row.last_read_seq == cursor
+
+        release.set()
+        assert await wait_until(lambda: worker.state == STOPPED)
+        await asyncio.sleep(0.05)
+        # A wake that fired during the turn belongs to that turn: the park does
+        # not replay the same post as a fresh one.
+        assert len(worker.agent.prompts) == 1
         await engine.close()
 
     @pytest.mark.asyncio
@@ -222,6 +265,95 @@ class TestEngine:
         await wait_until(lambda: True)
         note = await engine.wait("idle", since=0, timeout=0.05)
         assert "nothing woke you" in note
+        await engine.close()
+
+    @pytest.mark.asyncio
+    async def test_coordinator_wait_exits_when_all_workers_idle(self, tmp_path):
+        engine = make_engine(tmp_path)
+        release = asyncio.Event()
+
+        async def park_after_release(agent, prompt):
+            await release.wait()
+            await engine.wait("worker-1", since=engine.head)
+
+        install(engine, {"worker-1": [park_after_release]})
+        await engine.add("worker-1", "b")
+        assert await wait_until(lambda: engine.members["worker-1"].state == WORKING)
+
+        # The worker is still running, so the coordinator has to park; the only
+        # thing that can release it is the last worker going idle. A timeout far
+        # past the assertion window proves the wake, not the deadline, did it.
+        coord_wait = asyncio.create_task(engine.wait("coordinator", since=engine.head, timeout=30))
+        assert await wait_until(lambda: engine.coordinator.parked)
+
+        release.set()
+        note = await asyncio.wait_for(coord_wait, 2)
+        assert "nobody is coming" in note.lower() or "parked or stopped" in note.lower()
+        assert not engine.coordinator.parked
+        await engine.close()
+
+    @pytest.mark.asyncio
+    async def test_coordinator_wakes_on_a_mention_while_parked(self, tmp_path):
+        engine = make_engine(tmp_path)
+        handed = []
+        engine.coordinator_mention_hook = handed.append
+        release = asyncio.Event()
+
+        async def mention_later(agent, prompt):
+            await release.wait()
+            await engine.post("worker-1", "@coordinator the tests are green")
+
+        install(engine, {"worker-1": [mention_later]})
+        await engine.add("worker-1", "b")
+        assert await wait_until(lambda: engine.members["worker-1"].state == WORKING)
+
+        coord_wait = asyncio.create_task(engine.wait("coordinator", since=engine.head, timeout=30))
+        assert await wait_until(lambda: engine.coordinator.parked)
+
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        release.set()
+        note = await asyncio.wait_for(coord_wait, 2)
+        # ``_dispatch`` sets the wake event, so the parked wait returns on the
+        # post itself rather than on anything that has to be polled.
+        assert loop.time() - started < 1.0
+        assert "the tests are green" in note
+        assert not engine.coordinator.parked
+        # The wait carried the post; the host must not deliver it a second time.
+        assert handed == []
+        await engine.close()
+
+    @pytest.mark.asyncio
+    async def test_a_busy_coordinator_gets_the_post_through_the_hook(self, tmp_path):
+        engine = make_engine(tmp_path)
+        handed = []
+        engine.coordinator_mention_hook = handed.append
+
+        async def park_worker(agent, prompt):
+            await engine.wait("worker-1", since=engine.head)
+
+        install(engine, {"worker-1": [park_worker]})
+        await engine.add("worker-1", "b")
+        assert await wait_until(lambda: engine.members["worker-1"].state == WAITING)
+
+        # The coordinator is mid-turn here, not parked in board.wait, so there
+        # is nothing for the wake to return into: the post has to be handed on.
+        await engine.post("worker-1", "@coordinator check the diff")
+        assert [post.text for post in handed] == ["@coordinator check the diff"]
+
+        # A post that names nobody wakes nobody, so the hook stays quiet.
+        await engine.post("worker-1", "unrelated status")
+        assert len(handed) == 1
+
+        # Even waiting for anything (``mentions_only: false``) does not turn
+        # every status line into an interruption of a running turn.
+        engine.coordinator.row.wait_mode = "any"
+        await engine.post("worker-1", "still unrelated")
+        assert len(handed) == 1
+
+        # An ``@all`` broadcast does name it.
+        await engine.post("worker-1", "@all wrap up now")
+        assert [post.text for post in handed][-1] == "@all wrap up now"
         await engine.close()
 
     @pytest.mark.asyncio

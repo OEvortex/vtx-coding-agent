@@ -36,6 +36,7 @@ from vx.swarm.board import (
     Board,
     MemberRow,
     Post,
+    format_mention,
     render_posts,
 )
 
@@ -221,6 +222,12 @@ class SwarmEngine:
         #: interactive UI that wants to review what workers run. ``None`` keeps
         #: the unattended default: approve, because the brief is the permission.
         self.approval_hook: Any = None
+        #: ``(post) -> None``, installed by a host that owns a *busy* coordinator.
+        #: A parked coordinator reads a mention as its ``board.wait`` result; one
+        #: mid-turn has no wait to return from, so the host is handed the post to
+        #: inject before its next model call. ``None`` leaves the post on the
+        #: board, where the coordinator's next read finds it.
+        self.coordinator_mention_hook: Callable[[Post], None] | None = None
 
     # -- identity ------------------------------------------------------
 
@@ -296,8 +303,51 @@ class SwarmEngine:
         for member in [self.coordinator, *self.members.values()]:
             if member.row.killed:
                 continue
-            if self._wakes(member, post):
-                member.wake.set()
+            if not self._wakes(member, post):
+                continue
+            member.wake.set()
+            # Naming it, not merely being seen by it: a member that last waited
+            # with ``mentions_only: false`` should not have every status post
+            # interrupt the turn it is writing.
+            if member.parked or not self._wakes(member, post, mentions_only=True):
+                continue
+            if member.name == mn.COORDINATOR:
+                # No parked ``board.wait`` to hand it back through: a coordinator
+                # writing a reply or running another tool only learns of the post
+                # if the host injects it into the turn that is already running.
+                self._hand_to_coordinator(post)
+            else:
+                self._hand_to_worker(member, post)
+
+    def _hand_to_coordinator(self, post: Post) -> None:
+        """Give a busy coordinator's live turn the post its mention woke it for."""
+        hook = self.coordinator_mention_hook
+        if hook is None:
+            return
+        try:
+            hook(post)
+        except Exception:
+            log.exception("coordinator mention hook failed")
+
+    def _hand_to_worker(self, member: Member, post: Post) -> None:
+        """Inject a post into a worker's turn while that turn is still running.
+
+        A worker in its first turn is being briefed from the same text the
+        ``add`` post carries, so it is left alone. The read cursor is left alone
+        too: the post may still be in the agent's injection queue when its turn
+        ends, and a wake prompt that skips it would lose it altogether -- a
+        repeat here is the cheaper mistake.
+        """
+        if member.turns == 0:
+            return
+        agent = member.agent
+        interject = getattr(agent, "interject", None)
+        if not callable(interject):
+            return
+        try:
+            interject(format_mention(post))
+        except Exception:
+            log.exception("swarm mention injection failed for @%s", member.name)
 
     def woken_by(self, post: Post) -> list[str]:
         """Who a just-posted message wakes, for the tool's one-line summary."""
@@ -562,6 +612,12 @@ class SwarmEngine:
         if not all_idle:
             self._all_idle_notified = False
             return
+        # Wake a coordinator parked in board.wait: nobody is coming, so the wait
+        # must return now instead of trapping the main agent. It is not in
+        # ``self.members`` -- that holds the spawned workers only.
+        coord = self.coordinator
+        if coord.parked:
+            coord.wake.set()
         if self._all_idle_notified or self._all_idle_callback is None:
             return
         self._all_idle_notified = True

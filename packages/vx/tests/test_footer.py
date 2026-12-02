@@ -1,6 +1,7 @@
 """Footer helpers: composer wrapping, model labels, elapsed time, menus."""
 
 import re
+from typing import ClassVar
 
 from vx.tui import footer
 
@@ -87,6 +88,150 @@ class TestMenuWindow:
     def test_end_clamped(self):
         _start, end = footer.menu_window(20, 19, 6)
         assert end == 20
+
+
+class TestModelPanel:
+    """The `/model` picker: fx's generic frame plus the effort cluster."""
+
+    @staticmethod
+    def _items():
+        return [
+            footer.MenuItem(
+                "↻ gpt-5 ✓",
+                "openai · vision · thinking · 400k ctx",
+                "openai · ◉ · 400k",
+                "openai::gpt-5",
+            ),
+            footer.MenuItem(
+                "claude-opus-4-5",
+                "anthropic · vision · thinking · 200k ctx",
+                "anthropic · ◉ · 200k",
+                "anthropic::claude-opus-4-5",
+            ),
+        ]
+
+    def test_header_and_rows_match_the_generic_picker(self):
+        rows = footer.model_panel(cols=80, items=self._items(), selected=0, max_rows=6)
+        text = [plain(row) for row in rows]
+        # The same header the other pickers draw: noun, count, "type to filter".
+        assert text[0].startswith("Models 2")
+        assert "type to filter" in text[0]
+        assert text[1] == ""
+        assert any("gpt-5" in row for row in text[2:])
+        assert any("openai · ◉ · 400k" in row for row in text[2:])
+        # One row per model: the facts are not repeated on a second line.
+        assert len(rows) == 2 + len(self._items())
+
+    def test_query_replaces_the_type_hint(self):
+        rows = footer.model_panel(
+            cols=80, items=self._items(), selected=0, query="gpt", max_rows=6
+        )
+        assert plain(rows[0]).startswith("Models · gpt 2")
+        assert "type to filter" not in plain(rows[0])
+
+    def test_window_keeps_the_row_budget(self):
+        items = [footer.MenuItem(f"m{i}", "", "", f"p::m{i}") for i in range(20)]
+        rows = footer.model_panel(cols=80, items=items, selected=10, max_rows=6)
+        assert len(rows) == 2 + 6
+        # The window range rides the header, right-aligned, as menu_rows does.
+        assert plain(rows[0]).endswith("6\u201311")
+
+    def test_empty_state(self):
+        rows = footer.model_panel(cols=80, items=[], selected=0, query="zzz", max_rows=6)
+        text = [plain(row) for row in rows]
+        assert "zzz" in text[0]
+        assert any("No matching models" in row for row in text)
+
+    def test_selection_marker(self):
+        rows = footer.model_panel(cols=80, items=self._items(), selected=1, max_rows=6)
+        marked = [plain(row) for row in rows if "claude-opus" in row]
+        assert marked and marked[0].startswith("\u203a")
+        # Every other row keeps the marker column empty, so labels line up.
+        other = next(plain(row) for row in rows if "gpt-5" in row)
+        assert other.startswith("  ")
+
+
+class TestEffortCluster:
+    LEVELS: ClassVar[list[str]] = ["none", "minimal", "low", "medium", "high"]
+
+    def test_squares_fill_up_to_current(self):
+        row = plain(footer.effort_cluster(self.LEVELS, "medium"))
+        # The arrows flank the squares, as prime-agent draws them in the row.
+        assert row.startswith("\u2190 ") and "\u2192 medium" in row
+        assert row.count("\u25a0") == 3  # minimal, low, medium
+        assert row.count("\u25a1") == 1
+        assert "medium" in row
+
+    def test_none_fills_nothing(self):
+        row = plain(footer.effort_cluster(self.LEVELS, "none"))
+        assert "\u25a0" not in row
+        assert "none" in row
+
+    def test_no_cluster_without_a_real_choice(self):
+        assert footer.effort_cluster(["default"], "default") == ""
+        assert footer.effort_cluster(["none"], "none") == ""
+
+    def test_panel_puts_the_cluster_on_the_selected_row_only(self):
+        items = [footer.MenuItem("m", "", "prov · 200k", "prov::m")]
+        rows = footer.model_panel(
+            cols=80,
+            items=items,
+            selected=0,
+            max_rows=6,
+            effort_levels=self.LEVELS,
+            effort_level="low",
+        )
+        text = plain("\n".join(rows))
+        assert "\u2192 low" in text
+        assert "prov · 200k" in text
+        assert "\u203a m" in text
+
+    @staticmethod
+    def _cluster_rows(items, cols=78, selected=0):
+        return footer.model_panel(
+            cols=cols,
+            items=items,
+            selected=selected,
+            max_rows=6,
+            effort_levels=TestEffortCluster.LEVELS,
+            effort_level="medium",
+        )
+
+    def test_cluster_does_not_depend_on_its_neighbours(self):
+        # A long id or a long provider scrolling into view must not squeeze the
+        # cluster out: the columns are measured over the whole list.
+        selected = footer.MenuItem("claude-sonnet-4-5", "", "anthropic · ◉ · 200k", "a::y")
+        long_id = footer.MenuItem(
+            "claude-opus-4-5-thinking-preview-2026", "", "anthropic · ◉ · 200k", "a::long"
+        )
+        long_provider = footer.MenuItem("x", "", "provider-with-a-long-name · ◉ · 1000k", "p::x")
+        for extra in ([], [long_id], [long_provider]):
+            rows = self._cluster_rows([selected, *extra])
+            assert any("\u25a0" in plain(row) for row in rows), extra
+
+    def test_columns_do_not_shift_while_scrolling(self):
+        items = [
+            footer.MenuItem(f"model-{i:02d}", "", f"prov · ◉ · {100 + i}k", f"p::m{i}")
+            for i in range(20)
+        ]
+        items[7] = footer.MenuItem(
+            "claude-opus-4-5-thinking-preview-2026", "", "prov · ◉ · 200k", "a::long"
+        )
+        edges = set()
+        for selected in (0, 7, 12):
+            rows = self._cluster_rows(items, selected=selected)
+            # One facts edge for the whole picker, at any scroll position.
+            edges.add(next(plain(r).index("prov") for r in rows[2:] if "prov" in plain(r)))
+            assert any("\u25a0" in plain(r) for r in rows)
+        assert len(edges) == 1
+
+    def test_a_narrow_pane_keeps_the_name_and_drops_the_cluster(self):
+        items = [footer.MenuItem("claude-sonnet-4-5", "", "anthropic · ◉ · 200k", "a::y")]
+        rows = self._cluster_rows(items, cols=40)
+        text = plain("\n".join(rows))
+        assert "claude-sonnet-4-5" in text  # the name is what a narrow pane owes you
+        assert "\u25a0" not in text
+        assert all(len(plain(row)) <= 40 for row in rows)
 
 
 class TestHintRow:

@@ -43,6 +43,13 @@ Note the newline key is `alt+enter`: terminals send a distinct sequence for it, 
 | Keys | Action |
 |---|---|
 | `tab` / `shift+tab` | Cycle reasoning effort / permission mode |
+| `left` / `right` | In the `/model` picker: step the highlighted model's thinking effort down / up (per model, applied by `enter`; also `ctrl+b` / `ctrl+f`) |
 | `esc` | Interrupt the turn, or clear the composer |
 | `ctrl+d` | Exit when the composer is empty |
 | `ctrl+c` twice | Exit |
+
+The picker's arrows cycle only the levels that model can express — the catalog's
+`thinking_level_map` intersected with the transport's effort enum — so a model
+without a thinking surface falls through to the usual picker keys (`right`
+confirms, `left` closes). Each model keeps its own pending level while the
+picker is open, the way prime-agent's selector seeds `←`/`→` per catalog entry.

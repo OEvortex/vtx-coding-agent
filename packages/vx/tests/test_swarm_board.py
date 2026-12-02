@@ -451,6 +451,42 @@ class TestApp:
         painted = "".join(term.out)
         assert "vx swarm" in ansi.strip_ansi(painted)
 
+    def test_a_mention_is_held_only_for_the_run_it_arrived_in(self):
+        import time as time_mod
+
+        app, _term = make_app()
+        post = SimpleNamespace(agent="parser", text="@coordinator done", channel="main", seq=4)
+        app._run_started = time_mod.monotonic() - 1.0
+        app._on_swarm_mention(post)
+        assert app._take_swarm_mentions() == [post]
+        # One queued while the session sat idle is board news, not turn news: it
+        # stays on the board for the coordinator's next read instead.
+        app._on_swarm_mention(post)
+        app._run_started = time_mod.monotonic() + 30.0
+        assert app._take_swarm_mentions() == []
+
+    def test_a_mention_queue_is_bounded(self):
+        import time as time_mod
+
+        from vx.app import _MAX_SWARM_MENTIONS
+
+        app, _term = make_app()
+        app._run_started = time_mod.monotonic() - 1.0
+        post = SimpleNamespace(agent="parser", text="@coordinator ping", channel="main", seq=1)
+        for _ in range(_MAX_SWARM_MENTIONS + 4):
+            app._on_swarm_mention(post)
+        assert len(app._swarm_mentions) == _MAX_SWARM_MENTIONS
+
+    def test_a_mention_reaches_the_model_tagged_by_who_posted_it(self):
+        from vx.swarm import format_mention
+        from vx.swarm.board import Post
+
+        post = Post(seq=7, agent="parser", text="  @coordinator the tests are green\n", time="")
+        assert format_mention(post) == (
+            '<swarm-mention from="@parser" channel="#main" seq="7">\n'
+            "@coordinator the tests are green\n</swarm-mention>"
+        )
+
 
 @pytest.mark.asyncio
 async def test_the_snapshot_reads_a_real_engine(tmp_path):
@@ -617,6 +653,8 @@ class TestLiveActivity:
 
 def test_app_watches_idle_engine_and_pings_coordinator(monkeypatch):
     class IdleEngine:
+        coordinator_mention_hook = None
+
         def set_all_idle_callback(self, callback):
             self.callback = callback
             if callback is not None:
@@ -627,6 +665,7 @@ def test_app_watches_idle_engine_and_pings_coordinator(monkeypatch):
     app = object.__new__(VxApp)
     app.runtime = object()
     app._swarm_idle_engine = None
+    app._is_running = False
     app._exiting = False
     app._enqueue_or_run = prompts.append
     monkeypatch.setattr("vx.swarm.peek_engine", lambda: engine)
@@ -634,6 +673,8 @@ def test_app_watches_idle_engine_and_pings_coordinator(monkeypatch):
     app._watch_swarm_idle()
     assert len(prompts) == 1
     assert "All swarm workers" in prompts[0]
+    # The mention hook rides along, so a busy coordinator hears about a post.
+    assert engine.coordinator_mention_hook == app._on_swarm_mention
 
     app._watch_swarm_idle()
     assert len(prompts) == 1

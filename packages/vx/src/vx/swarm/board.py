@@ -39,6 +39,10 @@ WORKING = "working"
 STOPPED = "stopped"
 KILLED = "killed"
 
+#: Characters of a post handed to a member's model mid-turn. The board keeps the
+#: whole text, so a long post is readable there rather than injected twice over.
+MENTION_CHARS = 1_200
+
 
 @dataclass(frozen=True)
 class Post:
@@ -375,12 +379,26 @@ def render_posts(posts: list[Post], *, header: str = "") -> str:
     return "\n".join(lines)
 
 
+def format_mention(post: Post) -> str:
+    """The message a member gets when a post names it while it is busy.
+
+    A tag rather than a sentence, the way a job notice arrives: the model can
+    tell board traffic from the user's own words without reading the prose.
+    """
+    text = str(post.text or "").strip()[:MENTION_CHARS]
+    return (
+        f'<swarm-mention from="@{post.agent or "worker"}" channel="#{post.channel}" '
+        f'seq="{post.seq}">\n{text}\n</swarm-mention>'
+    )
+
+
 __all__ = [
     "BOARD_FILE",
     "CHANNELS_FILE",
     "KILLED",
     "MAIN",
     "MEMBERS_FILE",
+    "MENTION_CHARS",
     "STOPPED",
     "WAITING",
     "WORKING",
@@ -388,5 +406,6 @@ __all__ = [
     "Channel",
     "MemberRow",
     "Post",
+    "format_mention",
     "render_posts",
 ]
