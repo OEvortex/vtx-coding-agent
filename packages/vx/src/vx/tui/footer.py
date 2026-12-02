@@ -511,6 +511,7 @@ def model_panel(
     max_rows: int = MENU_MAX_ROWS,
     effort_levels: Sequence[str] | None = None,
     effort_level: str | None = None,
+    effort_note: str = "",
 ) -> list[str]:
     """The `/model` picker: fx's `Models N` header and rows, plus the effort.
 
@@ -542,7 +543,11 @@ def model_panel(
     max_label = max((ansi.width(item.label) for item in items), default=0)
     max_meta = max((ansi.width(item.metadata) for item in items), default=0)
     cluster = effort_cluster(effort_levels, effort_level) if effort_levels else ""
-    cluster_slot = ansi.width(cluster) + MENU_LABEL_GAP if cluster else 0
+    # A thinking model with no verified ladder says so in the same column: an
+    # empty cell there reads as "the arrows are broken", which is what it is not.
+    note = f"{t.dim_style}effort {effort_note}{ansi.RESET}" if effort_note and not cluster else ""
+    slot_text = cluster or note
+    cluster_slot = ansi.width(slot_text) + MENU_LABEL_GAP if slot_text else 0
     # Reserve the cluster only when the frame is not paying for it elsewhere: a
     # tight pane keeps whole names and drops the cluster instead of clipping both.
     whole = indent + max_label + max_meta + 2 * MENU_LABEL_GAP
@@ -550,15 +555,15 @@ def model_panel(
     label_col, metadata_col = _picker_columns(available, max_label, max_meta, reserved)
     description_start = min(content_width, indent + label_col + MENU_LABEL_GAP)
     metadata_start = content_width - metadata_col
-    cluster_end = description_start + MENU_LABEL_GAP + ansi.width(cluster) + MENU_LABEL_GAP
-    shows_cluster = bool(cluster) and cluster_end <= metadata_start
-    if reserved and not shows_cluster:
+    slot_end = description_start + MENU_LABEL_GAP + ansi.width(slot_text) + MENU_LABEL_GAP
+    shows_slot = bool(slot_text) and slot_end <= metadata_start
+    if reserved and not shows_slot:
         # The reservation bought nothing: lay the frame out without it.
         label_col, metadata_col = _picker_columns(available, max_label, max_meta, 0)
         description_start = min(content_width, indent + label_col + MENU_LABEL_GAP)
         metadata_start = content_width - metadata_col
-        cluster_end = description_start + MENU_LABEL_GAP + ansi.width(cluster) + MENU_LABEL_GAP
-        shows_cluster = bool(cluster) and cluster_end <= metadata_start
+        slot_end = description_start + MENU_LABEL_GAP + ansi.width(slot_text) + MENU_LABEL_GAP
+        shows_slot = bool(slot_text) and slot_end <= metadata_start
 
     rows = [
         menu_header(
@@ -576,10 +581,11 @@ def model_panel(
         style = t.selected_completion_style if is_selected else t.dim_style
         mark = f"{style}\u203a{ansi.RESET} " if is_selected else "  "
         row = mark + f"{style}{ansi.clip_ellipsis(item.label, label_col)}{ansi.RESET}"
-        if is_selected and shows_cluster:
-            # The cluster sits where a description would, so the metadata column
-            # keeps its edge and the row still reads label-first.
-            row = ansi.pad(row, description_start) + cluster
+        if is_selected and shows_slot:
+            # The cluster (or the reason there is none) sits where a description
+            # would, so the metadata column keeps its edge and the row still
+            # reads label-first.
+            row = ansi.pad(row, description_start) + (cluster or note)
         if metadata_col and item.metadata:
             row = ansi.pad(row, metadata_start)
             row += f"{t.dim_style}{ansi.clip_ellipsis(item.metadata, metadata_col)}{ansi.RESET}"

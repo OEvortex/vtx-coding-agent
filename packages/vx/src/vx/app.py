@@ -3048,11 +3048,14 @@ class VxApp(_CommandBase):
                 # same as every other picker's.
                 budget = max(1, min(footer.MENU_MAX_ROWS, height - 10 - input_rows))
                 effort_levels = effort_level = None
+                effort_note = ""
                 if view:
                     selected_item = view[max(0, min(int(menu["selected"]), len(view) - 1))]
                     levels, level = self._model_effort_state(menu, selected_item)
                     if levels:
                         effort_levels, effort_level = levels, level
+                    else:
+                        effort_note = self._model_effort_note(menu, selected_item)
                 rows.append(footer.rule(cols))
                 rows.extend(
                     footer.model_panel(
@@ -3063,6 +3066,7 @@ class VxApp(_CommandBase):
                         max_rows=budget,
                         effort_levels=effort_levels,
                         effort_level=effort_level,
+                        effort_note=effort_note,
                     )
                 )
                 rows.append(footer.rule(cols))

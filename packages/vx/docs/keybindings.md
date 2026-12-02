@@ -51,5 +51,9 @@ Note the newline key is `alt+enter`: terminals send a distinct sequence for it, 
 The picker's arrows cycle only the levels that model can express — the catalog's
 `thinking_level_map` intersected with the transport's effort enum — so a model
 without a thinking surface falls through to the usual picker keys (`right`
-confirms, `left` closes). Each model keeps its own pending level while the
-picker is open, the way prime-agent's selector seeds `←`/`→` per catalog entry.
+confirms, `left` closes). A model that thinks but publishes no effort ladder
+shows `effort fixed` in the cluster's column instead of an editable one — deepai's
+own models (`deepai-cyber`, `mimo-2.6-*`, `minimax-m3`) are the shipped example,
+since neither the provider nor models.dev lists a level for them. Each model keeps
+its own pending level while the picker is open, the way prime-agent's selector
+seeds `←`/`→` per catalog entry.

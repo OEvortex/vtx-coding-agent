@@ -378,6 +378,20 @@ class ModelCommands(CommandSupport):
             current = clamp_thinking_level(base, levels) if base else levels[0]
         return levels, current
 
+    def _model_effort_note(self, menu: dict, item: footer.MenuItem) -> str:
+        """Why a row has no effort cluster, when the answer is "not advertised".
+
+        ``deepai`` is the shipped example: its listing says a model thinks, but
+        neither it nor models.dev publishes the per-model effort map, so there is
+        no rung to cycle and nothing to send. An empty cell there reads as a
+        broken arrow, so the picker says which it is.
+        """
+        value = item.value or ""
+        model = (menu.get("models") or {}).get(value)
+        if model is None or not model.supports_thinking:
+            return ""
+        return "" if len(self._picker_levels(menu, value, model)) >= 2 else "fixed"
+
     def _model_effort_key(self, step: int) -> bool:
         """←/→ (or ctrl+b/ctrl+f) on the model picker: pending effort ±1.
 

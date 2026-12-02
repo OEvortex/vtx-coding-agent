@@ -329,3 +329,33 @@ async def test_a_refresh_that_fills_nothing_for_the_filter_says_so(monkeypatch):
         assert any("moonshot" in body and "/provider" in body for body in seen["fail"])
     finally:
         set_model_provider_filter("")
+
+
+def test_a_thinking_model_without_a_ladder_is_marked_fixed(monkeypatch):
+
+    app = make_app()
+    # The provider says the model thinks; nobody publishes an effort map for it.
+    _menu(app, _model(thinking_level_map=None))
+    _fake_limits(monkeypatch, None)
+    item = app._menu["items"][0]
+    assert app._model_effort_state(app._menu, item) == ([], None)
+    assert app._model_effort_note(app._menu, item) == "fixed"
+
+
+def test_a_model_with_a_ladder_needs_no_note(monkeypatch):
+    import threading
+
+    from vx.commands import models as model_commands
+
+    app = make_app()
+    _menu(app, _model())  # the fixture carries a real map
+    monkeypatch.setattr(model_commands, "_LIMITS_READY", threading.Event())
+    item = app._menu["items"][0]
+    assert app._model_effort_note(app._menu, item) == ""
+
+
+def test_a_model_without_a_thinking_surface_needs_no_note(monkeypatch):
+    app = make_app()
+    _menu(app, _model(supports_thinking=False, thinking_level_map=None))
+    item = app._menu["items"][0]
+    assert app._model_effort_note(app._menu, item) == ""

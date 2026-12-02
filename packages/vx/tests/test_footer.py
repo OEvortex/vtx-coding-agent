@@ -225,6 +225,38 @@ class TestEffortCluster:
             assert any("\u25a0" in plain(r) for r in rows)
         assert len(edges) == 1
 
+    def test_a_thinking_model_without_a_ladder_says_so(self):
+        # deepai's own models: the provider says they think, nothing publishes a
+        # ladder. An empty cell reads as a broken arrow, so the row says which.
+        items = [footer.MenuItem("deepai-cyber", "", "deepai · 320k", "deepai::deepai-cyber")]
+        rows = footer.model_panel(
+            cols=78, items=items, selected=0, max_rows=6, effort_note="fixed"
+        )
+        text = plain("\n".join(rows))
+        assert "effort fixed" in text
+        assert "\u25a0" not in text
+
+    def test_the_note_gives_way_like_the_cluster(self):
+        items = [footer.MenuItem("deepai-cyber", "", "provider · 320k", "deepai::deepai-cyber")]
+        rows = footer.model_panel(
+            cols=44, items=items, selected=0, max_rows=6, effort_note="fixed"
+        )
+        assert "effort" not in plain("\n".join(rows))
+
+    def test_the_note_never_replaces_a_real_ladder(self):
+        items = [footer.MenuItem("kimi-k3", "", "deepai · 320k", "deepai::kimi-k3")]
+        rows = footer.model_panel(
+            cols=78,
+            items=items,
+            selected=0,
+            max_rows=6,
+            effort_levels=self.LEVELS,
+            effort_level="low",
+            effort_note="fixed",
+        )
+        text = plain("\n".join(rows))
+        assert "\u25a0" in text and "effort fixed" not in text
+
     def test_a_narrow_pane_keeps_the_name_and_drops_the_cluster(self):
         items = [footer.MenuItem("claude-sonnet-4-5", "", "anthropic · ◉ · 200k", "a::y")]
         rows = self._cluster_rows(items, cols=40)

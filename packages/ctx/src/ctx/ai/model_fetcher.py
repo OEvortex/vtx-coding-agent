@@ -380,7 +380,25 @@ def _fetch_models_sync(provider) -> list[FetchedModel]:
 
     headers = {"Accept": "application/json"}
     if api_key and api_key != "ctx-local":
-        headers["Authorization"] = f"Bearer {api_key}"
+        if provider.slug == "deepai":
+            headers["Api-Key"] = api_key
+            try:
+                from ctx.ai.oauth.deepai import build_headers, load_deepai_credentials
+
+                creds = load_deepai_credentials()
+                if creds:
+                    lane = build_headers(creds, lane_version="8")
+                    for k in (
+                        "X-DeepAI-Code-Theos",
+                        "X-DeepAI-Code-Machine",
+                        "X-DeepAI-Code-Instance",
+                    ):
+                        if k in lane:
+                            headers[k] = lane[k]
+            except Exception:
+                pass
+        else:
+            headers["Authorization"] = f"Bearer {api_key}"
 
     # This fetcher is synchronous and is called from sync-only code paths, so an
     # async HTTP client cannot be used here without a running event loop. Use the
@@ -416,6 +434,13 @@ def _fetch_models_sync(provider) -> list[FetchedModel]:
     raw_models = _raw_model_list(payload)
     if not raw_models:
         return []
+    if provider.slug == "deepai":
+        try:
+            from ctx.ai.oauth.deepai import _normalize_deepai_models
+
+            raw_models = _normalize_deepai_models(raw_models)
+        except Exception:
+            pass
 
     models = _parse_models(raw_models, provider.model_parser, provider_slug=provider.slug)
     cooldown = provider.model_parser.cooldown_minutes
