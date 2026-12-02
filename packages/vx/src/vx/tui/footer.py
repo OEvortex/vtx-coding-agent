@@ -43,7 +43,8 @@ def context_meter(used: int, total: int | None, cells: int = CONTEXT_CELLS) -> s
     # A bar that reads empty at 1% and at 0% answers nothing: one cell shows as
     # soon as any context is spent.
     filled = min(cells, max(1, round(ratio * cells)))
-    return f"{BLOCK_FULL * filled}{BLOCK_EMPTY * (cells - filled)} {_percent(ratio)}"
+    bar = ansi.repeat(BLOCK_FULL, filled) + ansi.repeat(BLOCK_EMPTY, cells - filled)
+    return f"{bar} {_percent(ratio)}"
 
 
 def _percent(ratio: float) -> str:
@@ -71,7 +72,7 @@ SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 
 def rule(cols: int) -> str:
     t = _theme.current()
-    return f"{t.divider_style}{'─' * max(1, cols)}{ansi.RESET}"
+    return f"{t.divider_style}{ansi.repeat('─', max(1, cols))}{ansi.RESET}"
 
 
 #: OSC 8 target for the jump pill. VxApp handles this itself; it is not a URL.

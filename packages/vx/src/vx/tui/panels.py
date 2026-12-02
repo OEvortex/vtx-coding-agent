@@ -35,7 +35,7 @@ def _ruled(corner: str, left: str, right: str, width: int) -> str:
     room = max(0, width - 8)
     right = ansi.clip_ellipsis(right, max(0, room // 2))
     left = ansi.clip_ellipsis(left, max(0, room - ansi.width(right)))
-    rule = "─" * max(0, room - ansi.width(left) - ansi.width(right))
+    rule = ansi.repeat("─", max(0, room - ansi.width(left) - ansi.width(right)))
     end = "─╮" if corner.startswith("╭") else "─╯"
     return (
         f"{t.dim_style}{corner}{ansi.RESET}{t.hint_style}{left}{ansi.RESET}"

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+from typing import Any
 
 from vx.brand import PROGRAM_NAME, VERSION
 
@@ -252,6 +253,27 @@ def _run_headless(args: argparse.Namespace) -> int:
     )
 
 
+def _probe_ambiguous_width(term: Any) -> None:
+    """Pin how wide this terminal draws ambiguous glyphs, before any layout.
+
+    Every rule, separator and box glyph vx prints is ambiguous-width, so a
+    terminal set to double them would wrap each line. It is asked once, here,
+    so the splash is already laid out with the right answer.
+    """
+    from vx.tui import ansi
+
+    if ansi.ambiguous_is_pinned():
+        return
+    try:
+        width, leftover = term.probe_ambiguous_width()
+    except Exception:
+        return
+    if width is not None:
+        ansi.set_ambiguous_wide(width == 2)
+    if leftover:
+        term.early_input += leftover
+
+
 def _run_tui(args: argparse.Namespace) -> int:
     cwd = os.getcwd()
     trace("args parsed")
@@ -267,6 +289,7 @@ def _run_tui(args: argparse.Namespace) -> int:
         print(f"{PROGRAM_NAME}: {exc}", file=sys.stderr)
         return 1
     trace("terminal in raw mode")
+    _probe_ambiguous_width(term)
     try:
         painter = splash.paint(term, cwd=cwd)
         trace("splash painted")

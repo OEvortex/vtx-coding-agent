@@ -6,6 +6,7 @@ helpers. Only the pieces the UI needs live here; everything is stdlib.
 
 from __future__ import annotations
 
+import os
 import re
 import unicodedata
 from functools import lru_cache
@@ -51,27 +52,131 @@ def strip_ansi(text: str) -> str:
     return _ANSI_RE.sub("", _OSC_RE.sub("", text))
 
 
+#: Cells a tab advances to, the terminal's default tab stop.
+TAB_CELLS = 8
+
+#: Code points that take no cell at all: joiners, zero-width spaces and the
+#: byte-order mark. Counted as one, each one shifts the rest of the row left.
+_ZERO_WIDTH = frozenset({0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF})
+#: Variation selectors: 15 asks for text presentation, 16 for emoji (2 cells).
+_VS15 = 0xFE0E
+_VS16 = 0xFE0F
+
+#: Endings that mean a terminal may draw East-Asian-Ambiguous glyphs in two
+#: cells. Every rule, separator and box-drawing character vx prints is one of
+#: those, so getting this wrong doubles each of them and tears the frame.
+_CJK_LANGUAGES = ("ja", "zh", "ko")
+_AMBIGUOUS_ENV = "VX_AMBIGUOUS_WIDTH"
+
+
+#: The measured answer, when a terminal has been asked directly (see
+#: ``Terminal.probe_ambiguous_width``). None means "not measured".
+_ambiguous_override: bool | None = None
+
+
+def set_ambiguous_wide(wide: bool | None) -> None:
+    """Pin the ambiguous-width policy; ``None`` goes back to detecting it."""
+    global _ambiguous_override
+    _ambiguous_override = wide
+    char_width.cache_clear()
+
+
+def ambiguous_is_pinned() -> bool:
+    """Whether the policy is already decided, so no terminal probe is needed."""
+    return _ambiguous_override is not None or bool(os.environ.get(_AMBIGUOUS_ENV, "").strip())
+
+
+def ambiguous_wide() -> bool:
+    """Whether this terminal draws ambiguous-width glyphs in two cells.
+
+    A measurement beats ``VX_AMBIGUOUS_WIDTH=wide``/``narrow``, which beats the
+    locale: a CJK ``LANG`` is the signal every other terminal tool uses, and its
+    absence means narrow, which is what most terminals and nearly every
+    phone/desktop emulator does.
+    """
+    if _ambiguous_override is not None:
+        return _ambiguous_override
+    override = os.environ.get(_AMBIGUOUS_ENV, "").strip().lower()
+    if override in ("wide", "double", "2"):
+        return True
+    if override in ("narrow", "single", "1"):
+        return False
+    for name in ("LC_ALL", "LC_CTYPE", "LANG"):
+        value = os.environ.get(name, "")
+        if not value:
+            continue
+        return value.split(".")[0].split("_")[0].lower() in _CJK_LANGUAGES
+    return False
+
+
+@lru_cache(maxsize=4096)
 def char_width(ch: str) -> int:
+    """Cells one character takes: 0 (combining), 1, or 2 (wide)."""
     code = ord(ch)
-    if code < 0x0300:
-        # Every double-width code point starts at U+1100 (Hangul Jamo), and no
-        # combining mark comes before U+0300, so Latin text needs no lookups.
+    if code < 0xA1:
+        # ASCII and its controls are always one cell, so plain rows skip the
+        # table lookups below. ``·`` and ``×`` live just above that line and are
+        # ambiguous-width, which is why the fast path cannot reach 0x0300.
         return 1
-    if code < 0x1100:
-        return 0 if unicodedata.combining(ch) else 1
-    return 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
+    if code in _ZERO_WIDTH or _VS15 <= code <= _VS16:
+        return 0
+    if unicodedata.combining(ch):
+        # Combining marks cluster onto the previous cell wherever they live.
+        return 0
+    east_asian = unicodedata.east_asian_width(ch)
+    if east_asian in ("W", "F"):
+        return 2
+    if east_asian == "A" and ambiguous_wide():
+        # ``·``, ``─``, ``│``, ``●``, ``→``: narrow by default, two cells in a
+        # terminal set to ambiguous=double.
+        return 2
+    return 1
 
 
 def width(text: str) -> int:
     """Visible cells of ``text`` ignoring SGR/OSC sequences."""
     plain = text if "\x1b" not in text else strip_ansi(text)
-    if plain.isascii():
+    if plain.isascii() and "\t" not in plain:
         # The overwhelmingly common row: no escapes, one cell per character.
         return len(plain)
     total = 0
+    previous = 1
+    joined = False
     for ch in plain:
-        total += char_width(ch)
+        if ch == "\t":
+            # A tab is not one cell: the terminal jumps to the next stop.
+            total += TAB_CELLS - (total % TAB_CELLS)
+            previous, joined = 1, False
+            continue
+        if ch == "\ufe0f":
+            # Emoji presentation: the character before it becomes two cells.
+            if previous == 1:
+                total += 1
+            previous, joined = 2, False
+            continue
+        if ch == "\u200d":
+            # A joiner glues the next glyph onto this one: they share its cells.
+            previous, joined = 1, True
+            continue
+        cells = 0 if joined else char_width(ch)
+        joined = False
+        total += cells
+        if cells:
+            previous = cells
     return total
+
+
+def repeat(ch: str, cells: int) -> str:
+    """``ch`` repeated to fill ``cells`` cells, not ``cells`` characters.
+
+    A rule drawn as ``"─" * cols`` is twice the pane in a terminal that draws
+    ambiguous glyphs wide; this is the one place that multiplication happens.
+    """
+    if cells <= 0 or not ch:
+        return ""
+    each = max(1, char_width(ch))
+    count = cells // each
+    return ch * count + " " * (cells - count * each)
 
 
 visible_width = width

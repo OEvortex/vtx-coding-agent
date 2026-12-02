@@ -131,3 +131,87 @@ class TestOsc8:
 
     def test_empty_url_falls_back_to_text(self):
         assert ansi.osc8("\x1b", "text") == "text"
+
+
+class TestAmbiguousWidth:
+    """Terminals that draw East-Asian-Ambiguous glyphs in two cells.
+
+    Every rule, separator and box glyph vx prints is ambiguous-width, so a wrong
+    answer doubles each of them and tears the frame apart.
+    """
+
+    @staticmethod
+    def _policy(monkeypatch, value: str | None, locale: str = ""):
+        if value is None:
+            monkeypatch.delenv("VX_AMBIGUOUS_WIDTH", raising=False)
+        else:
+            monkeypatch.setenv("VX_AMBIGUOUS_WIDTH", value)
+        for name in ("LC_ALL", "LC_CTYPE", "LANG"):
+            monkeypatch.delenv(name, raising=False)
+        if locale:
+            monkeypatch.setenv("LANG", locale)
+        ansi.char_width.cache_clear()
+        return ansi
+
+    def test_narrow_by_default(self, monkeypatch):
+        self._policy(monkeypatch, None)
+        for ch in ("·", "—", "─", "│", "→", "←", "↑", "●", "█", "β"):
+            assert ansi.char_width(ch) == 1, ch
+
+    def test_wide_when_the_terminal_says_so(self, monkeypatch):
+        self._policy(monkeypatch, "wide")
+        for ch in ("·", "—", "─", "│", "→", "←", "↑", "●", "█", "β"):
+            assert ansi.char_width(ch) == 2, ch
+        # Narrow glyphs stay narrow however the terminal is configured.
+        assert ansi.char_width("a") == 1
+        assert ansi.char_width("✓") == 1
+        assert ansi.char_width("░") == 1
+
+    def test_a_cjk_locale_is_the_signal(self, monkeypatch):
+        self._policy(monkeypatch, None, locale="ja_JP.UTF-8")
+        assert ansi.char_width("─") == 2
+        self._policy(monkeypatch, None, locale="en_US.UTF-8")
+        assert ansi.char_width("─") == 1
+
+    def test_the_env_override_beats_the_locale(self, monkeypatch):
+        self._policy(monkeypatch, "narrow", locale="zh_CN.UTF-8")
+        assert ansi.char_width("─") == 1
+
+    def test_wide_glyphs_are_wide_in_both(self, monkeypatch):
+        for policy in (None, "wide"):
+            self._policy(monkeypatch, policy)
+            assert ansi.char_width("井") == 2
+            assert ansi.char_width("🌐") == 2
+
+    def test_joiners_and_variation_selectors_take_no_cell(self, monkeypatch):
+        self._policy(monkeypatch, None)
+        assert ansi.char_width("\u200d") == 0
+        assert ansi.char_width("\ufe0f") == 0
+        assert ansi.char_width("\u0301") == 0  # combining acute
+
+    def test_repeat_fills_cells_not_characters(self, monkeypatch):
+        self._policy(monkeypatch, None)
+        assert ansi.width(ansi.repeat("─", 20)) == 20
+        self._policy(monkeypatch, "wide")
+        rule = ansi.repeat("─", 20)
+        assert len(rule) == 10
+        assert ansi.width(rule) == 20
+
+
+class TestWidthOfRealContent:
+    def test_a_tab_is_a_tab_stop(self, monkeypatch):
+        monkeypatch.delenv("VX_AMBIGUOUS_WIDTH", raising=False)
+        ansi.char_width.cache_clear()
+        assert ansi.width("a\tb") == 9  # 1, then jump to 8, then 1
+        assert ansi.width("\tb") == 9
+
+    def test_emoji_presentation_widens_its_base(self, monkeypatch):
+        monkeypatch.delenv("VX_AMBIGUOUS_WIDTH", raising=False)
+        ansi.char_width.cache_clear()
+        assert ansi.width("\u2600") == 1  # ☀ alone is narrow text
+        assert ansi.width("\u2600\ufe0f") == 2  # ☀️ with VS16 renders as emoji
+
+    def test_a_zwj_sequence_is_one_glyph(self, monkeypatch):
+        monkeypatch.delenv("VX_AMBIGUOUS_WIDTH", raising=False)
+        ansi.char_width.cache_clear()
+        assert ansi.width("👨\u200d👩\u200d👧") == 2

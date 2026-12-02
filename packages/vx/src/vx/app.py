@@ -317,11 +317,19 @@ class VxApp(_CommandBase):
     async def _startup(self) -> None:
         if not self._term_ready:
             self.term.enter()
+        # Measure the terminal before the first frame: every rule and separator
+        # vx draws is an ambiguous-width glyph, and a terminal that doubles them
+        # turns the pane into two wrapped lines. Keys pressed during the probe
+        # are replayed once the reader is attached.
+        early = self._probe_terminal()
         self.painter.reset()
         self._last_size = self.term.size()
         loop = asyncio.get_running_loop()
         loop.add_reader(self.term._fd, self._on_stdin)
         signal.signal(signal.SIGWINCH, lambda *_: self._on_resize())
+        for key in early:
+            with suppress(Exception):
+                self._handle_key(key)
         from vx.cli import trace
 
         trace("keyboard live")
@@ -330,6 +338,29 @@ class VxApp(_CommandBase):
         # load (skills, MCP, model limits) costs over a second.
         self._draw(force=True)
         self._boot_task = loop.create_task(self._boot())
+
+    def _probe_terminal(self) -> list[str]:
+        """Ask the terminal how wide it draws ambiguous glyphs; once per process.
+
+        Returns the keys that arrived while it was asking, so a fast typist does
+        not lose them. A terminal that does not answer leaves the locale
+        heuristic in place, which is what the environment already said. The CLI
+        probes before the splash, so this normally only replays its leftovers.
+        """
+        events: list[str] = []
+        early = getattr(self.term, "early_input", b"")
+        if early:
+            self.term.early_input = b""
+            events = self.decoder.feed(early)
+        if ansi.ambiguous_is_pinned():
+            return events
+        with suppress(Exception):
+            width, leftover = self.term.probe_ambiguous_width()
+            if width is not None:
+                ansi.set_ambiguous_wide(width == 2)
+            if leftover:
+                events.extend(self.decoder.feed(leftover))
+        return events
 
     def _prune_old_sessions(self) -> None:
         """Housekeeping in the background: done sessions cost nothing to keep.

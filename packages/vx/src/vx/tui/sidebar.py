@@ -127,7 +127,8 @@ class Sidebar:
             return ""
         filled = round(width * done / total)
         return (
-            f" {t.hint_style}{'━' * filled}{t.dim_style}{'─' * (width - filled - 1)}{ansi.RESET}"
+            f" {t.hint_style}{ansi.repeat('━', filled)}"
+            f"{t.dim_style}{ansi.repeat('─', width - filled - 1)}{ansi.RESET}"
         )
 
     # -- the plan ---------------------------------------------------------

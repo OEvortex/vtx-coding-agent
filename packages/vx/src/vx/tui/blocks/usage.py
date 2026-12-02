@@ -10,6 +10,10 @@ from typing import Any
 from vx.tui import ansi
 from vx.tui.blocks.base import DAY_INITIALS, DAY_LABELLED, HEAT_GLYPHS, Block
 
+#: Cells one heatmap square takes: two, so the grid stays square whether the
+#: terminal draws ``█`` narrow or double-width.
+HEAT_CELLS = 2
+
 
 def _heat_levels(values: list[int]) -> list[int]:
     """Three ascending cut points at the 50th, 75th and 90th percentile.
@@ -90,11 +94,11 @@ def _usage_cells(title: str, usage: Any, inner: int, reset: str) -> list[str]:
         fill = " " * max(0, inner - ansi.width(text))
         out.append(f"{border}│{reset}{style}{text}{reset}{fill}{border}│{reset}")
     top_title = ansi.clip(f"─ {title} ", inner)
-    fill = "─" * max(0, inner - ansi.width(top_title))
+    fill = ansi.repeat("─", max(0, inner - ansi.width(top_title)))
     return [
         f"{border}╭{reset}{strong}{top_title}{reset}{border}{fill}╮{reset}",
         *out,
-        f"{border}╰{'─' * inner}╯{reset}",
+        f"{border}╰{ansi.repeat('─', inner)}╯{reset}",
     ]
 
 
@@ -203,11 +207,11 @@ def _usage_heatmap(report: Any, days: int, width: int) -> list[str]:
             total = getattr(usage, "total_tokens", 0) if usage is not None else 0
             level = _heat_level(total, cuts)
             shade = _heat_shade(level) if level else zero_shade
-            cells.append(f"{shade}{HEAT_GLYPHS[level]}{reset} ")
+            cells.append(f"{shade}{ansi.repeat(HEAT_GLYPHS[level], HEAT_CELLS)}{reset}")
         out.append(f"{quiet}{label}{reset}{''.join(cells)}".rstrip())
 
     legend = "".join(
-        f"{_heat_shade(i) if i else zero_shade}{HEAT_GLYPHS[i]}{reset} "
+        f"{_heat_shade(i) if i else zero_shade}{ansi.repeat(HEAT_GLYPHS[i], HEAT_CELLS)}{reset}"
         for i in range(len(HEAT_GLYPHS))
     )
     out.append(f"    {quiet}less {reset}{legend}{quiet}more{reset}")

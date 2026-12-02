@@ -9,9 +9,11 @@ import atexit
 import contextlib
 import errno
 import os
+import re
 import select
 import signal
 import sys
+import time
 from typing import Any
 
 try:
@@ -37,6 +39,13 @@ _NO_WRAP_ON = "\x1b[?7h"
 _ALTERNATE_SCREEN_ON = "\x1b[?1049h\x1b[?25l\x1b[?2004h" + _MOUSE_ON + _NO_WRAP_OFF
 _ALTERNATE_SCREEN_OFF = _MOUSE_OFF + "\x1b[?2004l" + "\x1b[?25h" + _NO_WRAP_ON + "\x1b[?1049l"
 
+#: Device Status Report: the terminal answers with its cursor position.
+_CPR_QUERY = "\x1b[6n"
+#: ``ESC [ row ; col R`` (DECXCPR may repeat the ``?`` prefix).
+_CPR_RE = re.compile(rb"\x1b\[\??(\d+);(\d+)R")
+#: The glyph the probe measures. Ambiguous-width is exactly what makes it 1 or 2.
+_PROBE_GLYPH = "\u2502"
+
 _ACTIVE_TERMINALS: set[Terminal] = set()
 _SIGNALS_HOOKED = False
 _OLD_SIGNAL_HANDLERS: dict[int, Any] = {}
@@ -56,6 +65,21 @@ def _handle_signal(sig: int, frame: Any) -> None:
         # Re-raise or default terminate with proper signal exit code
         signal.signal(sig, signal.SIG_DFL)
         os.kill(os.getpid(), sig)
+
+
+def _is_tty(fd: int) -> bool:
+    try:
+        return os.isatty(fd)
+    except OSError:
+        return False
+
+
+def _stdout_is_tty(out: Any) -> bool:
+    """Whether the probe queries can reach a screen, not a redirected file."""
+    try:
+        return bool(os.isatty(out.fileno()))
+    except (AttributeError, OSError, ValueError):
+        return True  # unknown stream (a buffer in tests): let the timeout decide
 
 
 def _hook_signals() -> None:
@@ -83,6 +107,8 @@ class Terminal:
         self._saved_attrs: Any = None
         self._running = False
         self._eof = False
+        #: Keys that arrived during a startup probe, for the app's decoder.
+        self.early_input: bytes = b""
 
     @property
     def eof(self) -> bool:
@@ -165,6 +191,65 @@ class Terminal:
         if not data:
             self._eof = True
         return data
+
+    # -- capability probe --------------------------------------------------
+
+    def probe_ambiguous_width(self, *, timeout: float = 0.15) -> tuple[int | None, bytes]:
+        """How many cells this terminal gives an East-Asian-Ambiguous glyph.
+
+        Every rule, separator and box glyph vx draws is ambiguous-width, so a
+        terminal set to draw them double tears the whole frame. No environment
+        variable says whether this one does, so ask it: write one glyph and read
+        the cursor column before and after it with a Device Status Report.
+
+        Returns ``(width, leftover)``: ``width`` is 1, 2, or None when the
+        terminal does not answer (many do not), and ``leftover`` holds any bytes
+        that arrived meanwhile, which belong to the key decoder.
+        """
+        if not self._running or not _is_tty(self._fd) or not _stdout_is_tty(self.stdout):
+            return None, b""
+        deadline = time.monotonic() + timeout
+        self.write("\r" + _CPR_QUERY)
+        start, leftover = self._read_cpr(deadline)
+        if start is None:
+            return None, leftover
+        self.write(_PROBE_GLYPH + _CPR_QUERY)
+        end, more = self._read_cpr(deadline)
+        leftover += more
+        # Take the glyph back off the screen; the first frame paints over it.
+        self.write("\r  \r")
+        if end is None or end <= start:
+            return None, leftover
+        width = end - start
+        return (width if width in (1, 2) else None), leftover
+
+    def _read_cpr(self, deadline: float) -> tuple[int | None, bytes]:
+        """Read until a cursor-position report lands, or the deadline passes."""
+        buf = b""
+        while True:
+            match = _CPR_RE.search(buf)
+            if match is not None:
+                column = int(match.group(2))
+                return column, buf[: match.start()] + buf[match.end() :]
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return None, buf
+            try:
+                ready, _, _ = select.select([self._fd], [], [], remaining)
+            except (OSError, ValueError):
+                return None, buf
+            if not ready:
+                return None, buf
+            try:
+                chunk = os.read(self._fd, 64)
+            except (BlockingIOError, InterruptedError):
+                continue
+            except OSError:
+                return None, buf
+            if not chunk:
+                self._eof = True
+                return None, buf
+            buf += chunk
 
     # -- size ---------------------------------------------------------------
 

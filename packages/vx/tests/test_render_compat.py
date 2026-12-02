@@ -1,6 +1,7 @@
 """Rendering compat: NO_COLOR/TERM=dumb fallback, reduced motion, resize."""
 
 import asyncio
+import time
 from typing import cast
 
 from vx.app import VxApp, _fit_size
@@ -140,3 +141,192 @@ class TestResize:
         app._on_resize()
         assert resets == first + 1  # a real resize repaints from scratch
         assert app._last_size == (20, 90)
+
+
+class TestAmbiguousWidthTerminals:
+    """A frame drawn for a terminal that renders ambiguous glyphs double-width.
+
+    Every rule, separator and box glyph is East-Asian-Ambiguous, so the frame has
+    to be measured with the same table the terminal uses. Before this, an 80-cell
+    rule became a 160-cell line and the whole pane wrapped on two rows.
+    """
+
+    @staticmethod
+    def _app():
+        class Stub:
+            _fd = -1
+
+            def size(self):
+                return 34, 80
+
+            def write(self, data):
+                pass
+
+            def enter(self):
+                pass
+
+            def exit(self):
+                pass
+
+        app = VxApp(cwd="/tmp", terminal=cast(Terminal, Stub()))
+        app._ready = asyncio.Event()
+        app._ready.set()
+        return app
+
+    def _frame(self, monkeypatch, policy: str, cols: int = 80):
+        monkeypatch.setenv("VX_AMBIGUOUS_WIDTH", policy)
+        for name in ("LC_ALL", "LC_CTYPE", "LANG"):
+            monkeypatch.delenv(name, raising=False)
+        ansi.char_width.cache_clear()
+        try:
+            app = self._app()
+            rows, _ = app._footer(cols=cols, height=34)
+            return rows
+        finally:
+            ansi.char_width.cache_clear()
+
+    def test_the_rule_fills_the_pane_in_both_policies(self, monkeypatch):
+        for policy in ("narrow", "wide"):
+            rows = self._frame(monkeypatch, policy)
+            rule = next(r for r in rows if "─" in ansi.strip_ansi(r))
+            assert ansi.width(rule) == 80, (policy, ansi.width(rule))
+            # Under "wide" the same rule is half as many glyphs.
+            assert len(ansi.strip_ansi(rule)) == (80 if policy == "narrow" else 40)
+
+    def test_no_row_can_wrap_the_terminal(self, monkeypatch):
+        for policy in ("narrow", "wide"):
+            for row in self._frame(monkeypatch, policy):
+                assert ansi.width(row) <= 80, (policy, ansi.strip_ansi(row))
+
+    def test_narrow_output_is_unchanged(self, monkeypatch):
+        # The default policy must keep the bytes every existing terminal gets.
+        monkeypatch.setenv("NO_COLOR", "1")
+        rows = self._frame(monkeypatch, "narrow")
+        assert any(ansi.strip_ansi(r) == "─" * 80 for r in rows)
+
+
+class TestWidthProbe:
+    """The startup measurement: ask the terminal, do not guess its width.
+
+    Runs against a real pty, because that is the only place ``isatty`` is true
+    and the answers come back on a descriptor, the way they do in a session.
+    """
+
+    @staticmethod
+    def _probe(answers, timeout=0.3):
+        import io
+        import os
+        import threading
+        import tty
+
+        from vx.tui.terminal import Terminal
+
+        master, slave = os.openpty()
+        # Raw mode is what the app runs in: canonical mode would hold the reply
+        # until a newline, and echo would send our own glyph back at us.
+        tty.setraw(slave)
+        term = Terminal(stdin=os.fdopen(slave, "rb", buffering=0), stdout=io.StringIO())
+        term._running = True
+        pending = list(answers)
+        errors: list[Exception] = []
+
+        def serve():
+            # A terminal answers as soon as it is asked; here the "terminal" is
+            # this thread, so it answers the two reports in order.
+            try:
+                for reply in pending:
+                    time.sleep(0.01)
+                    os.write(master, reply)
+            except (OSError, ValueError) as exc:  # pragma: no cover - teardown race
+                errors.append(exc)
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        try:
+            return term.probe_ambiguous_width(timeout=timeout), term.stdout.getvalue()
+        finally:
+            thread.join(timeout=1)
+            os.close(master)
+            with __import__("contextlib").suppress(Exception):
+                term.stdin.close()
+
+    def test_a_double_width_terminal_measures_two(self):
+        (width, leftover), written = self._probe([b"\x1b[1;1R", b"\x1b[1;3R"])
+        assert width == 2
+        assert leftover == b""
+        # One glyph printed and taken back off the screen, and the cursor
+        # position asked for twice: before the glyph and after it.
+        assert written.count("\u2502") == 1
+        assert written.count("\x1b[6n") == 2
+        assert written.startswith("\r\x1b[6n")
+
+    def test_a_narrow_terminal_measures_one(self):
+        (width, _leftover, _written) = (
+            self._probe([b"\x1b[1;1R", b"\x1b[1;2R"])[0][0],
+            None,
+            None,
+        )
+        assert width == 1
+
+    def test_keys_pressed_during_the_probe_are_returned(self):
+        (width, leftover), _written = self._probe([b"x\x1b[1;1R", b"\x1b[1;3Rz"])
+        assert width == 2
+        assert leftover == b"xz"  # not swallowed: they belong to the key decoder
+
+    def test_a_silent_terminal_answers_none(self):
+        (width, leftover), _written = self._probe([], timeout=0.1)
+        assert width is None and leftover == b""
+
+
+class TestMeasuredPolicyWiring:
+    def test_a_measurement_pins_the_policy_and_can_be_released(self, monkeypatch):
+        monkeypatch.delenv("VX_AMBIGUOUS_WIDTH", raising=False)
+        try:
+            ansi.set_ambiguous_wide(None)
+            assert not ansi.ambiguous_is_pinned()
+            assert ansi.width("─") == 1
+            ansi.set_ambiguous_wide(True)
+            assert ansi.ambiguous_is_pinned()
+            assert ansi.width("─") == 2
+            ansi.set_ambiguous_wide(False)
+            assert ansi.width("─") == 1
+        finally:
+            ansi.set_ambiguous_wide(None)
+            ansi.char_width.cache_clear()
+
+    def test_the_env_override_needs_no_probe(self, monkeypatch):
+        monkeypatch.setenv("VX_AMBIGUOUS_WIDTH", "wide")
+        try:
+            ansi.set_ambiguous_wide(None)
+            assert ansi.ambiguous_is_pinned()
+        finally:
+            ansi.char_width.cache_clear()
+
+    def test_early_keys_survive_the_probe(self, monkeypatch):
+        class Stub:
+            _fd = -1
+            early_input = b"hi"
+            size = staticmethod(lambda: (24, 80))
+
+            def write(self, data):
+                pass
+
+            def enter(self):
+                pass
+
+            def exit(self):
+                pass
+
+            def probe_ambiguous_width(self, timeout=0.25):  # pragma: no cover - must not run
+                msg = "probe must not run when the policy is pinned"
+                raise AssertionError(msg)
+
+        monkeypatch.setenv("VX_AMBIGUOUS_WIDTH", "narrow")
+        try:
+            app = VxApp(cwd="/tmp", terminal=cast(Terminal, Stub()))
+            app._ready = asyncio.Event()
+            app._ready.set()
+            assert app._probe_terminal() == ["h", "i"]
+            assert app.term.early_input == b""
+        finally:
+            ansi.char_width.cache_clear()

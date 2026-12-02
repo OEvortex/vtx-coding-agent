@@ -17,14 +17,24 @@ it has neither.
 from __future__ import annotations
 
 import json
+import os
+import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 #: Rows of transcript to keep. 0 disables pruning entirely.
 DEFAULT_HISTORY_ROWS = 0
 
 #: What ``/settings`` offers, smallest first. 0 reads as "unlimited".
 HISTORY_CHOICES: tuple[int, ...] = (0, 20_000, 10_000, 5_000, 2_000, 500)
+
+#: How long a terminal's measured glyph width is trusted. Asking is cheap for a
+#: terminal that answers, but an emulator setting can change under us, so the
+#: answer is refreshed now and then rather than kept forever.
+AMBIGUOUS_TTL_SECONDS = 30 * 24 * 60 * 60
+
+#: How many terminals to remember; a machine sees a handful, not hundreds.
+AMBIGUOUS_CACHE_LIMIT = 24
 
 
 def prefs_path() -> Path:
@@ -101,3 +111,74 @@ def history_label(rows: int | None = None) -> str:
     """``unlimited`` or ``5,000 rows``, as the settings picker prints it."""
     value = history_rows() if rows is None else rows
     return "unlimited" if value <= 0 else f"{value:,} rows"
+
+
+def terminal_identity(environ: Mapping[str, str] | None = None) -> str:
+    """A name for "this terminal as configured", for remembering a measurement.
+
+    ``TERM`` alone is too coarse -- ``xterm-256color`` is everywhere -- so the
+    program name and version are added where they exist. The locale belongs in
+    the key as well: several terminals choose ambiguous=double from the C
+    locale, so the same window answers differently after a language change.
+    """
+    env = os.environ if environ is None else environ
+    term = env.get("TERM", "").strip() or "unknown"
+    program = env.get("TERM_PROGRAM", "").strip()
+    version = env.get("TERM_PROGRAM_VERSION", "").strip()
+    locale = env.get("LC_ALL") or env.get("LC_CTYPE") or env.get("LANG") or ""
+    language = locale.split(".")[0].split("_")[0].lower() or "c"
+    parts = [term]
+    if program:
+        parts.append(f"{program}/{version}" if version else program)
+    parts.append(language)
+    return " ".join(parts)
+
+
+def ambiguous_width(ident: str) -> int | None:
+    """The remembered answer for ``ident``: 1, 2, 0 (never answers), or None.
+
+    0 is remembered too, on purpose: it records that the terminal does not reply
+    to a cursor-position report, which is the case that would otherwise pay the
+    probe's timeout on every single start.
+    """
+    entry = _read().get("ambiguous_width", {})
+    if not isinstance(entry, dict):
+        return None
+    record = entry.get(ident)
+    if not isinstance(record, dict):
+        return None
+    cells = record.get("cells")
+    checked = record.get("checked")
+    if cells not in (0, 1, 2) or not isinstance(cells, int):
+        return None
+    if isinstance(checked, bool) or not isinstance(checked, (int, float)):
+        return None
+    if time.time() - checked > AMBIGUOUS_TTL_SECONDS:
+        return None
+    return cells
+
+
+def set_ambiguous_width(ident: str, cells: int) -> None:
+    """Remember what this terminal answered (0 when it answered nothing)."""
+    data = _read()
+    entry = data.get("ambiguous_width")
+    if not isinstance(entry, dict):
+        entry = {}
+    entry[ident] = {"cells": int(cells), "checked": int(time.time())}
+    if len(entry) > AMBIGUOUS_CACHE_LIMIT:
+        # Keep the newest answers; drop the oldest timestamps first.
+        newest = sorted(
+            entry.items(),
+            key=lambda kv: kv[1].get("checked", 0) if isinstance(kv[1], dict) else 0,
+            reverse=True,
+        )[:AMBIGUOUS_CACHE_LIMIT]
+        entry = dict(newest)
+    data["ambiguous_width"] = entry
+    _write(data)
+
+
+def forget_ambiguous_widths() -> None:
+    """Drop every remembered measurement, so the next start asks again."""
+    data = _read()
+    if data.pop("ambiguous_width", None) is not None:
+        _write(data)

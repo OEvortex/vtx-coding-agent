@@ -290,7 +290,7 @@ RULE_WIDTH = 60
 
 def _rule(cols: int) -> str:
     width = min(max(1, cols), RULE_WIDTH)
-    return f"{ansi.dim()}{'─' * width}{ansi.RESET}"
+    return f"{ansi.dim()}{ansi.repeat('─', width)}{ansi.RESET}"
 
 
 def _table_alignments(sep_line: str, columns: int) -> list[str]:
@@ -348,7 +348,7 @@ def _render_table(rows: list[list[str]], sep_line: str | None, cols: int) -> lis
             parts.append(cell)
         out.append(sep.join(parts))
         if index == 0:
-            rule = f"{ansi.dim()}─┼─{ansi.RESET}".join("─" * w for w in widths)
+            rule = f"{ansi.dim()}─┼─{ansi.RESET}".join(ansi.repeat("─", w) for w in widths)
             out.append(rule)
     return out
 
@@ -623,7 +623,7 @@ def code_panel(body: list[str], language: str, cols: int) -> list[str]:
     for line in code or [""]:
         for chunk in ansi.hard_wrap_cached(line.expandtabs(4), max(1, cols - 2)) if line else [""]:
             rows.append(_highlight(chunk, _theme.current()))
-    rows.append(f"{ansi.dim()}{'─' * panel}{ansi.RESET}")
+    rows.append(f"{ansi.dim()}{ansi.repeat('─', panel)}{ansi.RESET}")
     return rows
 
 
@@ -632,9 +632,9 @@ def _panel_header(language: str, panel: int) -> str:
     if language and not label:
         label = "?"
     if not label:
-        return f"{ansi.dim()}{'─' * panel}{ansi.RESET}"
+        return f"{ansi.dim()}{ansi.repeat('─', panel)}{ansi.RESET}"
     fill = max(0, panel - 3 - ansi.width(label))
-    return f"{ansi.dim()}─ {label} {'─' * fill}{ansi.RESET}"
+    return f"{ansi.dim()}─ {label} {ansi.repeat('─', fill)}{ansi.RESET}"
 
 
 def _render_code(body: list[str], cols: int) -> list[str]:

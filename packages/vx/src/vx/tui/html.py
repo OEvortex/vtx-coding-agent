@@ -748,7 +748,7 @@ class HTMLView:
         """A horizontal rule, ``─`` repeated, in the border color if set."""
         color = _paint(style.border_color, bg=bool(style.bg)) if style.border_color else ""
         bg = _paint(style.bg, bg=True)
-        return f"{color}{bg}{'─' * max(0, width)}{ansi.RESET}"
+        return f"{color}{bg}{ansi.repeat('─', max(0, width))}{ansi.RESET}"
 
     def _blocks(self, nodes: list[_Node], rows: list[str], style: _Style, indent: int) -> None:
         width = max(8, self.cols - indent)
@@ -899,13 +899,13 @@ class HTMLView:
         classes = node.attrs.get("class", "").split()
         lang = classes[-1].removeprefix("language-")[:16] if classes else ""
         label = f"─ {lang} " if lang else "─ code "
-        fill = "─" * max(0, min(width, 60) - ansi.width(label))
+        fill = ansi.repeat("─", max(0, min(width, 60) - ansi.width(label)))
         rows.append(f"{ansi.dim()}{label}{fill}{ansi.RESET}")
         code_style = style.with_(fg="#d6deeb")
         for line in node.content().splitlines() or [""]:
             for chunk in ansi.hard_wrap(line.expandtabs(4), max(8, width - indent)):
                 rows.append(code_style.wrap(chunk))
-        rows.append(f"{ansi.dim()}{'─' * min(width, 60)}{ansi.RESET}")
+        rows.append(f"{ansi.dim()}{ansi.repeat('─', min(width, 60))}{ansi.RESET}")
 
     def _table(self, node: _Node, rows: list[str], style: _Style, width: int) -> None:
         """Draw tables like ``markdown.render``: no outer rails, a bold header."""
@@ -957,7 +957,7 @@ class HTMLView:
                 parts.append(cell)
             rows.append(sep.join(parts))
             if index == header:
-                rule = f"{ansi.dim()}─┼─{ansi.RESET}".join("─" * w for w in widths)
+                rule = f"{ansi.dim()}─┼─{ansi.RESET}".join(ansi.repeat("─", w) for w in widths)
                 rows.append(rule)
 
     def _tidy(self, rows: list[str]) -> list[str]:

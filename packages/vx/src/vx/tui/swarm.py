@@ -659,7 +659,7 @@ class SwarmBoard:
 
     def _rule(self, width: int) -> str:
         t = theme.current()
-        return f"{t.divider_style}{'─' * max(0, width)}{ansi.RESET}"
+        return f"{t.divider_style}{ansi.repeat('─', max(0, width))}{ansi.RESET}"
 
     def _strip(self, width: int) -> str:
         """Channel chips on the left; how busy the room is on the right."""
@@ -1085,7 +1085,7 @@ class SwarmBoard:
             ansi.clip(head, width),
             f" {style}{glyph}{ansi.RESET} {self._person(member.name)}{ansi.BOLD}"
             f"{member.name}{ansi.RESET}{role}",
-            f"{t.dim_style}{'─' * max(0, width - 1)}{ansi.RESET}",
+            f"{t.dim_style}{ansi.repeat('─', max(0, width - 1))}{ansi.RESET}",
         ]
         meta = f" {t.hint_style}{member.model or '—'}{ansi.RESET}"
         meta += (
@@ -1296,9 +1296,9 @@ class SwarmBoard:
             if not 0 <= top + index < len(out):
                 continue
             if index == 0:
-                box = f"{t.divider_style}╭{'─' * (box_w - 2)}╮{ansi.RESET}"
+                box = f"{t.divider_style}╭{ansi.repeat('─', box_w - 2)}╮{ansi.RESET}"
             elif index == box_h - 1:
-                box = f"{t.divider_style}╰{'─' * (box_w - 2)}╯{ansi.RESET}"
+                box = f"{t.divider_style}╰{ansi.repeat('─', box_w - 2)}╯{ansi.RESET}"
             else:
                 box = (
                     f"{t.divider_style}│{ansi.RESET} "

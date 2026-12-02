@@ -79,7 +79,7 @@ class RecapCard(Block):
         """``╰─ facts ──────╯``: the totals ride in the rule, not a body row."""
         t = theme.current()
         left = f"─ {facts} " if facts else "─"
-        fill = "─" * max(0, width - 2 - ansi.width(left))
+        fill = ansi.repeat("─", max(0, width - 2 - ansi.width(left)))
         return f"{t.dim_style}╰{ansi.RESET}{left}{t.dim_style}{fill}╯{ansi.RESET}"
 
     @staticmethod
