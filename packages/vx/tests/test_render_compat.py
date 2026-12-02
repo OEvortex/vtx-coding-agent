@@ -4,6 +4,7 @@ import asyncio
 import time
 from typing import cast
 
+import pytest
 from vx.app import VxApp, _fit_size
 from vx.tui import ansi, theme
 from vx.tui.terminal import Terminal
@@ -330,3 +331,81 @@ class TestMeasuredPolicyWiring:
             assert app.term.early_input == b""
         finally:
             ansi.char_width.cache_clear()
+
+
+class TestWidthPolicyResolution:
+    """One decision function, so the CLI and the app cannot drift apart."""
+
+    class Stub:
+        def __init__(self, answer):
+            self.answer = answer
+            self.calls = 0
+
+        def probe_ambiguous_width(self, timeout=0.15):
+            self.calls += 1
+            if self.answer is None:
+                return None, b""
+            return self.answer, b"q"
+
+    @pytest.fixture(autouse=True)
+    def clean(self, tmp_path, monkeypatch):
+        from vx import prefs
+
+        monkeypatch.setattr(prefs, "prefs_path", lambda: tmp_path / "vx-prefs.json")
+        monkeypatch.delenv("VX_AMBIGUOUS_WIDTH", raising=False)
+        for name in ("LC_ALL", "LC_CTYPE", "LANG"):
+            monkeypatch.delenv(name, raising=False)
+        ansi.set_ambiguous_wide(None)
+        ansi.char_width.cache_clear()
+        yield
+        ansi.set_ambiguous_wide(None)
+        ansi.char_width.cache_clear()
+
+    def test_a_fresh_terminal_is_measured_and_remembered(self):
+        from vx import prefs
+        from vx.tui import width_policy
+
+        stub = self.Stub(2)
+        assert width_policy.resolve(stub) == b"q"  # the key, not the trash
+        assert stub.calls == 1
+        assert ansi.width("─") == 2
+        assert prefs.ambiguous_width(prefs.terminal_identity()) == 2
+
+    def test_the_second_start_does_not_ask_again(self):
+        from vx import prefs
+        from vx.tui import width_policy
+
+        width_policy.resolve(self.Stub(2))
+        ansi.set_ambiguous_wide(None)
+        ansi.char_width.cache_clear()
+
+        stub = self.Stub(1)  # would disagree, and must never be consulted
+        assert width_policy.resolve(stub) == b""
+        assert stub.calls == 0
+        assert ansi.width("─") == 2
+        assert prefs.ambiguous_width(prefs.terminal_identity()) == 2
+
+    def test_a_silent_terminal_is_remembered_so_it_is_not_waited_for_again(self):
+        from vx import prefs
+        from vx.tui import width_policy
+
+        assert width_policy.resolve(self.Stub(None)) == b""
+        assert prefs.ambiguous_width(prefs.terminal_identity()) == 0
+        ansi.set_ambiguous_wide(None)
+        ansi.char_width.cache_clear()
+
+        stub = self.Stub(1)
+        width_policy.resolve(stub)
+        assert stub.calls == 0
+        assert ansi.width("─") == 1  # the locale heuristic still stands
+
+    def test_an_explicit_override_skips_the_cache_and_the_probe(self, monkeypatch):
+        from vx import prefs
+        from vx.tui import width_policy
+
+        monkeypatch.setenv("VX_AMBIGUOUS_WIDTH", "wide")
+        stub = self.Stub(1)
+        assert width_policy.resolve(stub) == b""
+        assert stub.calls == 0
+        assert ansi.width("─") == 2
+        assert prefs.ambiguous_width(prefs.terminal_identity()) is None

@@ -340,24 +340,20 @@ class VxApp(_CommandBase):
         self._boot_task = loop.create_task(self._boot())
 
     def _probe_terminal(self) -> list[str]:
-        """Ask the terminal how wide it draws ambiguous glyphs; once per process.
+        """Settle how wide ambiguous glyphs are; return keys seen meanwhile.
 
-        Returns the keys that arrived while it was asking, so a fast typist does
-        not lose them. A terminal that does not answer leaves the locale
-        heuristic in place, which is what the environment already said. The CLI
-        probes before the splash, so this normally only replays its leftovers.
+        The CLI normally does this before the splash, so all that is left here
+        is replaying the keystrokes that arrived while the terminal was asked.
         """
         events: list[str] = []
         early = getattr(self.term, "early_input", b"")
         if early:
             self.term.early_input = b""
             events = self.decoder.feed(early)
-        if ansi.ambiguous_is_pinned():
-            return events
         with suppress(Exception):
-            width, leftover = self.term.probe_ambiguous_width()
-            if width is not None:
-                ansi.set_ambiguous_wide(width == 2)
+            from vx.tui import width_policy
+
+            leftover = width_policy.resolve(self.term)
             if leftover:
                 events.extend(self.decoder.feed(leftover))
         return events

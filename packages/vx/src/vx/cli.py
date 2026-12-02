@@ -256,22 +256,14 @@ def _run_headless(args: argparse.Namespace) -> int:
 def _probe_ambiguous_width(term: Any) -> None:
     """Pin how wide this terminal draws ambiguous glyphs, before any layout.
 
-    Every rule, separator and box glyph vx prints is ambiguous-width, so a
-    terminal set to double them would wrap each line. It is asked once, here,
-    so the splash is already laid out with the right answer.
+    Done here rather than in the app so the splash is laid out correctly too.
     """
-    from vx.tui import ansi
+    from vx.tui import width_policy
 
-    if ansi.ambiguous_is_pinned():
-        return
     try:
-        width, leftover = term.probe_ambiguous_width()
+        term.early_input += width_policy.resolve(term)
     except Exception:
         return
-    if width is not None:
-        ansi.set_ambiguous_wide(width == 2)
-    if leftover:
-        term.early_input += leftover
 
 
 def _run_tui(args: argparse.Namespace) -> int:

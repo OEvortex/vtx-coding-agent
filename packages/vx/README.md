@@ -38,7 +38,7 @@ Exit codes:
 | `VX_THEME` / `FX_THEME` | Pin the TUI palette by name at startup |
 | `VX_BOOT_TRACE` | Path to a file; each boot phase appends a timestamp for startup-latency measurement |
 | `VX_DEBUG_FRAME` | Path to a file; every rendered frame is appended as JSON for debugging the TUI |
-| `VX_AMBIGUOUS_WIDTH` | `wide`/`narrow`: how the terminal draws East-Asian-Ambiguous glyphs (`·`, `─`, `│`, `→`, `●`), which every rule and border vx prints is made of. Normally measured at startup by asking the terminal for its cursor position around one glyph, falling back to a CJK `LC_ALL`/`LC_CTYPE`/`LANG` signal; set it to skip the measurement |
+| `VX_AMBIGUOUS_WIDTH` | `wide`/`narrow`: how the terminal draws East-Asian-Ambiguous glyphs (`·`, `─`, `│`, `→`, `●`), which every rule and border vx prints is made of. Normally measured at startup by asking the terminal for its cursor position around one glyph, then remembered per terminal in `vx-prefs.json` (refreshed monthly), falling back to a CJK `LC_ALL`/`LC_CTYPE`/`LANG` signal. Set it to skip all of that |
 | `VX_UPDATE_USE_PIP` | Set to force `/update` down the `pip install --upgrade vx` path |
 
 `VTX_PET_SHEET` / `VTX_PETS_DIR` configure the animated-pet graphics prototype (`pet.py`, `pet_demo.py`); they are a development demo, not shipped UI surface.

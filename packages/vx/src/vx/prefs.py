@@ -8,6 +8,10 @@ the way tmux's ``history-limit`` bounds a pane's scrollback.
 Zero means keep everything, which is the default: a transcript is the record of
 a session and dropping it should be a choice, not an accident.
 
+The terminal's measured glyph width is here because it is a fact about *this*
+machine's terminal, measured once by asking it and then reused: see
+``vx.tui.width_policy``.
+
 The sidebar is here for the same reason. Its *shape* -- which sections are
 folded -- is a habit. Its *presence* is not a setting at all: the panel belongs
 to the work, so it opens when the agent has a plan or terminals and closes when
@@ -19,8 +23,9 @@ from __future__ import annotations
 import json
 import os
 import time
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 #: Rows of transcript to keep. 0 disables pruning entirely.
 DEFAULT_HISTORY_ROWS = 0
@@ -164,15 +169,12 @@ def set_ambiguous_width(ident: str, cells: int) -> None:
     entry = data.get("ambiguous_width")
     if not isinstance(entry, dict):
         entry = {}
+    # Re-insert so the file's key order is recency order: pruning then needs no
+    # tie-break, and two terminals measured in the same second cannot argue.
+    entry.pop(ident, None)
     entry[ident] = {"cells": int(cells), "checked": int(time.time())}
-    if len(entry) > AMBIGUOUS_CACHE_LIMIT:
-        # Keep the newest answers; drop the oldest timestamps first.
-        newest = sorted(
-            entry.items(),
-            key=lambda kv: kv[1].get("checked", 0) if isinstance(kv[1], dict) else 0,
-            reverse=True,
-        )[:AMBIGUOUS_CACHE_LIMIT]
-        entry = dict(newest)
+    while len(entry) > AMBIGUOUS_CACHE_LIMIT:
+        entry.pop(next(iter(entry)))
     data["ambiguous_width"] = entry
     _write(data)
 
