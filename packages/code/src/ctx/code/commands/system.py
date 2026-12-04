@@ -8,18 +8,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import importlib
-import sys
 import webbrowser
 from pathlib import Path
 from typing import Any
 
-from ctx.agent.tools import get_tools_with_extensions
+from ctx.agent.tools import get_tools_with_extras
 from ctx.code.commands.base import CommandSupport
 from ctx.core.config import config, reload_config
-
-#: Prefix the extension loader stamps on every module it imports.
-EXTENSION_MODULE_PREFIX = "ctx_ext_"
 
 #: Category title when a skill declares none.
 UNCATEGORIZED = "general"
@@ -353,8 +348,9 @@ class SystemCommands(CommandSupport):
         self._spawn(self._do_reload())
 
     async def _do_reload(self) -> None:
+        from ctx.plugins.bootstrap import active_host
+        from ctx.plugins.bus import ExtensionBus
         from ctx.plugins.event_contract import SESSION_SHUTDOWN
-        from ctx.plugins.extensions import reload_extensions
 
         rt = self.runtime
         if rt is None:
@@ -362,8 +358,9 @@ class SystemCommands(CommandSupport):
 
         before = self._reload_snapshot()
 
-        # 1. Let the outgoing extensions release what they cached.
-        old_bus = getattr(self._loaded, "bus", None)  # type: ignore[attr-defined]
+        # 1. Let the outgoing composition release what it cached.
+        host = active_host()
+        old_bus = ExtensionBus(host.hub) if host is not None else None
         if old_bus is not None:
             with contextlib.suppress(Exception):
                 old_bus.emit_sync(
@@ -373,34 +370,16 @@ class SystemCommands(CommandSupport):
                     reason="reload",
                 )
 
-        # 2. Drop imported extension modules so edited code is re-read.
-        importlib.invalidate_caches()
-        for name in [n for n in sys.modules if n.startswith(EXTENSION_MODULE_PREFIX)]:
-            sys.modules.pop(name, None)
-
-        # 3. Config first: extension and agent discovery read it.
+        # 2. Config first: agent discovery reads it.
         try:
             reload_config()
         except Exception as exc:
             self._fail(f"config reload failed: {exc}")
 
-        # 4. Custom provider files, before extensions can register their own.
+        # 3. Custom provider files.
         self._reload_custom_providers()
 
-        # 5. Extensions.
-        try:
-            loaded = reload_extensions(
-                cwd=self.cwd, extra_paths=[*config.extensions], auto_discover=True
-            )
-        except Exception as exc:
-            self._fail(f"extension reload failed: {exc}")
-            loaded = None
-        if loaded is not None:
-            for error in loaded.errors:
-                self._fail(f"extension: {error}")
-            self._loaded = loaded  # type: ignore[attr-defined]
-
-        # 6. Agents, keeping the active profile if it still resolves.
+        # 4. Agents, keeping the active profile if it still resolves.
         from ctx.agent.agents import load_all_agents
 
         agent_loaded, agent_errors = load_all_agents(
@@ -415,26 +394,21 @@ class SystemCommands(CommandSupport):
             self._warn(f"active agent {previous!r} no longer resolves; continuing without it")
         active = rt.agent_registry.active
 
-        # 7. Rebuild the tool set from the new inventory.
+        # 5. Rebuild the tool set from the new inventory.
         ext_tools: list[Any] = []
-        if loaded is not None:
-            ext_tools.extend(loaded.list_extension_tools())
         if active is not None:
             ext_tools.extend(active.local_tools.values())
-            if loaded is not None:
-                ext_tools.extend(loaded.local_tools_for(active.definition.name))
         tools = (
-            get_tools_with_extensions(None, ext_tools)  # type: ignore[arg-type]
+            get_tools_with_extras(None, ext_tools)  # type: ignore[arg-type]
             if ext_tools
-            else get_tools_with_extensions()
+            else get_tools_with_extras()
         )
 
-        # 8. Rebind resources, then tell codemode to re-snapshot its sandbox.
+        # 6. Rebind resources, then tell codemode to re-snapshot its sandbox.
         try:
             rt.rebind_resources(
                 tools=tools,
-                extensions=loaded.bus if loaded is not None else None,
-                loaded_extensions=loaded,
+                extensions=old_bus,
                 agent_registry=rt.agent_registry,
                 active_agent=active,
             )
@@ -446,7 +420,7 @@ class SystemCommands(CommandSupport):
                 with contextlib.suppress(Exception):
                     refresh()
 
-        # 9. Context, system prompt and MCP.
+        # 7. Context, system prompt and MCP.
         try:
             rt.reload_context()
         except Exception as exc:
@@ -462,13 +436,12 @@ class SystemCommands(CommandSupport):
     def _reload_snapshot(self) -> dict[str, Any]:
         rt = self.runtime
         context = getattr(rt, "context", None) if rt else None
-        loaded = getattr(self, "_loaded", None)
         active = rt.agent_registry.active if rt else None
         return {
             "tools": sorted(str(getattr(t, "name", "")) for t in getattr(rt, "tools", []) or []),
             "skills": len(getattr(context, "skills", None) or []),
             "agents": len(rt.agent_registry.agents) if rt else 0,
-            "commands": len(getattr(loaded, "all_commands", {}) or {}),
+            "commands": len(rt.active_commands()) if rt is not None else 0,
             "providers": self._provider_count(),
             "theme": config.ui.theme,
             "permissions": config.permissions.mode,
@@ -521,7 +494,7 @@ class SystemCommands(CommandSupport):
             ("permissions", str(after.get("permissions", ""))),
         ]
         self._report(
-            "Reloaded config, extensions, agents, tools, skills, hooks, providers, UI",
+            "Reloaded config, agents, tools, skills, hooks, providers, UI",
             [("current", rows)],
             detail="; ".join(changes) if changes else "no visible changes",
         )

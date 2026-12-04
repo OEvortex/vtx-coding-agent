@@ -329,6 +329,19 @@ class CompactionService:
 
         return generate_summary(*args, **kwargs)
 
+    async def check_overflow(self, **kwargs: Any) -> Any:
+        """Run the overflow-compaction stage, yielding its events.
+
+        This is the hook the agent loop calls between turns. The stock
+        implementation lives in :mod:`ctx.agent.compaction_check`; a plugin that
+        provides its own ``compaction`` service overrides this method to change
+        the strategy (different summariser, different tail policy, or none).
+        """
+        from ctx.agent.compaction_check import check_overflow
+
+        async for event in check_overflow(**kwargs):
+            yield event
+
 
 # --------------------------------------------------------------------------
 # ctx.sessionProjections

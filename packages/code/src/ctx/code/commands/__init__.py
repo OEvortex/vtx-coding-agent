@@ -60,9 +60,9 @@ SLASH_COMMANDS: list[tuple[str, str, str]] = [
     ("/board", "the swarm board: every worker, its channel, and the feed", "Agents"),
     ("/skills", "list the loaded skills", "Workspace"),
     ("/tools", "list the available tools", "Workspace"),
-    ("/mcp", "manage MCP servers", "Extensions"),
-    ("/reload", "reload config, extensions and tools", "Extensions"),
-    ("/update", "update vx to the latest release", "Extensions"),
+    ("/mcp", "manage MCP servers", "System"),
+    ("/reload", "reload config and tools", "System"),
+    ("/update", "update vx to the latest release", "System"),
     ("/quit", "exit vx", "General"),
 ]
 
@@ -205,8 +205,8 @@ class CommandsMixin(
         }
         handler = handlers.get(cmd)
         if handler is None:
-            extension = self._extension_command(cmd, args)
-            if extension:
+            agent_command = self._agent_command(cmd, args)
+            if agent_command:
                 return True
             if self._skill_command(cmd, args):
                 return True
@@ -255,17 +255,19 @@ class CommandsMixin(
         context = getattr(rt, "context", None) if rt is not None else None
         return list(getattr(context, "skills", None) or [])
 
-    def _extension_command(self, name: str, args: str) -> bool:
-        """Let extensions claim commands the built-ins did not handle."""
-        loaded = getattr(self, "_loaded", None)
-        commands = getattr(loaded, "all_commands", None) or {}
-        command = commands.get(name)
+    def _agent_command(self, name: str, args: str) -> bool:
+        """Let the active agent's local commands claim what the built-ins did not."""
+        rt = getattr(self, "runtime", None)
+        active_commands = getattr(rt, "active_commands", None)
+        if active_commands is None:
+            return False
+        command = (active_commands() or {}).get(name)
         if command is None:
             return False
         try:
             outcome = command.handler(args)
         except Exception as exc:
-            self._fail(f"extension command /{command.name} failed: {exc}")
+            self._fail(f"agent command /{command.name} failed: {exc}")
             return True
         output = getattr(outcome, "output", "")
         if output:

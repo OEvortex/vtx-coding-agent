@@ -6,9 +6,9 @@ A user-facing "agent" is a named, switchable bundle of:
 * optional model / provider / thinking / max-turns overrides
 * an optional tool allow/deny list
 * agent-scoped local tools, slash commands, and permission gates
-* agent-scoped extensions (Python files loaded only when this agent is active)
 
-The discovery, loader, and registry mirror :mod:`ctx.extensions`. The
+The discovery, loader, and registry are the agent-system counterpart of the
+plugin rows: each ``.ctx/agent/<name>.py`` is one addressable profile. The
 :class:`ctx.ConversationRuntime` holds an :class:`AgentRegistry` and a
 single active :class:`LoadedAgent`; the active agent's tool/command set
 replaces the runtime defaults when the runtime is set up.

@@ -41,9 +41,6 @@ class PluginHost:
         self._resolver = resolver or resolve_plugin
         #: Plugins handed over as objects rather than import paths.
         self._inline: dict[str, Plugin] = {}
-        #: The discovery service ``boot`` installs before mounting, so extension
-        #: rows can be discovered into this host rather than a second one.
-        self._extension_service: Any = None
         self.mounted: list[tuple[Row, Plugin, Context, Any]] = []
 
     def add(self, plugin_obj: Any, *, row_id: str | None = None) -> Row:

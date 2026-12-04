@@ -9,7 +9,7 @@ read the slot to find the parent's provider, model, cwd, etc.
 This module is part of ctx because the runtime is the only thing
 that has access to the parent's provider/model/cwd, and the slot is
 generic enough to serve any dispatching tool. The actual dispatching
-tool (e.g. the bundled example at ``examples/extensions/task_tool.py``)
+tool (e.g. a bundled example at ``examples/plugins/task_tool.py``)
 imports :func:`get_context` from here and uses it to build a sub-agent.
 
 The TUI can optionally install a ``progress_callback`` so a custom

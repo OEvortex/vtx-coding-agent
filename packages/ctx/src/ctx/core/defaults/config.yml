@@ -60,18 +60,6 @@ session_retention:
   max_age_days: 90
   keep_recent: 20
 
-# Extensions: Python files or packages that hook into ctx at startup.
-# Each entry is a path to a ``.py`` file or a package directory containing
-# ``__init__.py``. Auto-discovered paths (``.ctx/extensions/`` and
-# ``~/.ctx/agent/extensions/``) are always loaded unless ``--no-extensions``
-# is passed on the CLI; entries below are additive.
-#
-# Example:
-#   extensions:
-#     - ~/.ctx/extensions/permission_gate.py
-#     - ./tools/ctx-extensions/audit-logger/
-extensions: []
-
 # Switchable handoff agents (``.ctx/agent/<name>.py``). Auto-discovered
 # paths (``<cwd>/.ctx/agent/`` walked to the git root, and
 # ``~/.ctx/agent/``) are always loaded; entries below are additive.

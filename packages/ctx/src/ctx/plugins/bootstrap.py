@@ -11,7 +11,6 @@ from __future__ import annotations
 import os
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
 
 from ctx.plugins.context import Context
 from ctx.plugins.host import PluginHost
@@ -25,43 +24,33 @@ def boot(
     patches: Sequence[str | Path] | None = None,
     *,
     cwd: str | None = None,
-    extension_paths: Sequence[str] = (),
-    auto_discover_extensions: bool = True,
 ) -> PluginHost:
     """Mount a profile and make its host the active one.
 
-    ``patches`` are applied after the profile's own layer, in order.
-    ``extension_paths`` and ``auto_discover_extensions`` feed the extension
-    discovery row, which runs before mount so its rows mount in the same pass.
+    ``patches`` are applied after the profile's own layer, in order. The
+    composition is exactly the profile's rows: there is no parallel extension
+    system — anything that wants to add a row adds it to a profile.
     """
     global _ACTIVE
     name = profile or os.environ.get("CTX_PROFILE") or DEFAULT_PROFILE
     rows = load_profile(name, patches)
     host = PluginHost(rows, label=name)
-    service = _extension_service(host)
-    working = cwd if cwd is not None else os.getcwd()
-    discovered = service.load(
-        cwd=working, auto_discover=auto_discover_extensions, extra_paths=extension_paths
-    )
-    # Publish it now, so the ``extensions`` row adopts this object rather than
-    # mounting a second, empty one beside it.
-    host.base.provide("extensions", service)
-    for spec in discovered:
-        host.add(spec)
     host.mount()
     _ACTIVE = host
+    _install_provider_bridge(host)
     return host
 
 
-def _extension_service(host: PluginHost) -> Any:
-    """The host's discovery service, creating one when no row provides it yet."""
-    from ctx.plugins.extensions import ExtensionService
+def _install_provider_bridge(host: PluginHost) -> None:
+    """Expose the provider hook points to the composition's event hub.
 
-    service = getattr(host, "_extension_service", None)
-    if service is None:
-        service = ExtensionService()
-        host._extension_service = service
-    return service
+    Lazy imports: the plugin kernel must not depend on ``ctx.ai`` at module
+    load, and the bridge is idempotent (the first composition wins).
+    """
+    from ctx.ai.provider_hooks import install_provider_bridge
+    from ctx.plugins.bus import ExtensionBus
+
+    install_provider_bridge(ExtensionBus(host.hub))
 
 
 def active_host() -> PluginHost | None:

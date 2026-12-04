@@ -437,6 +437,8 @@ class _TurnRunner:
         injection_callback: Callable[[], Any] | None = None,
         checkpoint_callback: Callable[[dict[str, Any]], Any] | None = None,
         hooks: "AgentHook | None" = None,
+        tool_executor: Any | None = None,
+        permission_gate: Any | None = None,
     ):
         self._provider = provider
         self._messages = messages
@@ -449,6 +451,12 @@ class _TurnRunner:
         self._injection_callback = injection_callback
         self._checkpoint_callback = checkpoint_callback
         self._hooks = hooks
+        # Pluggable stages from the composition: ``ctx.toolExecutor`` replaces
+        # one tool call's execution, ``ctx.permissions`` replaces the approval
+        # decision. Both are None for a standalone turn (SDK, tests), which
+        # keeps the stock behaviour.
+        self._tool_executor = tool_executor
+        self._permission_gate = permission_gate
 
         self._stream: LLMStream | None = None
 
@@ -1192,7 +1200,7 @@ class _TurnRunner:
             return False
         if not getattr(pending.tool, "parallel_safe", False):
             return False
-        return not self._needs_approval(pending)
+        return self._approval_decision(pending) == "allow"
 
     async def _run_parallel_batch(
         self, batch: list[PendingToolCall]
@@ -1236,6 +1244,31 @@ class _TurnRunner:
                 self._tool_results[results_start:] = appended
 
     async def _run_one_tool(self, pending: PendingToolCall) -> AsyncIterator[StreamEvent]:
+        """Run one tool call, delegating to ``ctx.toolExecutor`` when set.
+
+        The composition's executor replaces this stage wholesale; the default
+        executor delegates back to :meth:`_run_one_tool_default`, so a plugin
+        that wraps the stock behaviour only has to intercept and re-yield.
+        """
+        executor = self._tool_executor
+        if executor is not None:
+            execute = getattr(executor, "execute", None)
+            if execute is not None:
+                async for event in execute(pending, runner=self):
+                    yield event
+                return
+            # A bare callable executor is also accepted.
+            if callable(executor):
+                result = executor(pending, runner=self)
+                if hasattr(result, "__aiter__"):
+                    async for event in result:
+                        yield event
+                return
+        async for event in self._run_one_tool_default(pending):
+            yield event
+
+    async def _run_one_tool_default(self, pending: PendingToolCall) -> AsyncIterator[StreamEvent]:
+        """The stock one-tool-call pipeline: gate, approval, hook, execute."""
         file_changes = None
         if self._is_cancelled():
             result = _create_skipped_tool_result(pending.tool_call)
@@ -1247,7 +1280,13 @@ class _TurnRunner:
             return
         else:
             approved = True
-            if self._needs_approval(pending):
+            decision = self._approval_decision(pending)
+            if decision == "deny":
+                approved = False
+                denied_by_rule = True
+            else:
+                denied_by_rule = False
+            if decision == "prompt":
                 loop = asyncio.get_running_loop()
                 future: asyncio.Future[ApprovalResponse] = loop.create_future()
                 if self._extensions is not None:
@@ -1289,12 +1328,12 @@ class _TurnRunner:
                 )
 
             if not approved:
-                result = _create_skipped_tool_result(
-                    pending.tool_call,
-                    reason=(
-                        "Tool call denied by user. Ask them what they'd like you to do instead."
-                    ),
+                reason = (
+                    "Tool call denied by permission rule."
+                    if denied_by_rule
+                    else "Tool call denied by user. Ask them what they'd like you to do instead."
                 )
+                result = _create_skipped_tool_result(pending.tool_call, reason=reason)
             else:
                 # Run the tool_call extension hook. Handlers can return
                 # ``{"block": True, "reason": "..."}`` to short-circuit, or
@@ -1505,13 +1544,31 @@ class _TurnRunner:
             file_changes=None,
         )
 
-    @staticmethod
-    def _needs_approval(pending: PendingToolCall) -> bool:
-        # Unknown tools get ALLOW; they'll error in _execute_tool anyway
+    def _approval_decision(self, pending: PendingToolCall) -> str:
+        """``"allow" | "prompt" | "deny"`` for one pending call.
+
+        The composition's ``ctx.permissions`` service wins when present; its
+        ``decide`` may tighten the stock decision but never loosen it. A
+        standalone turn (no composition) uses
+        :func:`~ctx.core.permissions.check_permission` directly. A gate that
+        raises fails closed (``"prompt"``) rather than silently approving.
+        """
         if not pending.tool:
-            return False
+            return "allow"
+        gate = self._permission_gate
+        if gate is not None:
+            decide = getattr(gate, "decide", None)
+            if decide is not None:
+                try:
+                    return str(decide(pending.tool, pending.tool_call.arguments))
+                except Exception:
+                    log.exception("permission gate failed; asking the user")
+                    return "prompt"
         decision = check_permission(pending.tool, pending.tool_call.arguments)
-        return decision == PermissionDecision.PROMPT
+        return "prompt" if decision == PermissionDecision.PROMPT else "allow"
+
+    def _needs_approval(self, pending: PendingToolCall) -> bool:
+        return self._approval_decision(pending) == "prompt"
 
     # -- Shared state helpers ---------------------------------------------------
 
@@ -1550,6 +1607,8 @@ async def run_single_turn(
     injection_callback: Callable[[], Any] | None = None,
     checkpoint_callback: Callable[[dict[str, Any]], Any] | None = None,
     hooks: AgentHook | None = None,
+    tool_executor: Any | None = None,
+    permission_gate: Any | None = None,
 ) -> AsyncIterator[StreamEvent]:
     runner = _TurnRunner(
         provider=provider,
@@ -1563,6 +1622,8 @@ async def run_single_turn(
         injection_callback=injection_callback,
         checkpoint_callback=checkpoint_callback,
         hooks=hooks,
+        tool_executor=tool_executor,
+        permission_gate=permission_gate,
     )
     async for event in runner.run():
         yield event

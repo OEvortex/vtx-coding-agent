@@ -11,26 +11,17 @@ The loop ends on stop/error/interruption, compaction pause mode, or max turns.
 import asyncio
 import logging
 import os
-import time
 from collections import deque
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any
 
-from ctx.agent.agent_runner import AgentRunSpec, run_agent_turn
+from ctx.agent.agent_runner import AgentRunSpec
 from ctx.agent.background import BACKGROUND_NOTIFICATION_TAG
-from ctx.agent.session import CompactionEntry, MessageEntry, Session
+from ctx.agent.session import Session
 from ctx.agent.skills_refresh import SkillsCatalogState
 from ctx.agent.tools import BaseTool
 from ctx.ai import BaseProvider
-from ctx.core.compaction import (
-    SummaryProgress,
-    estimate_messages_tokens,
-    generate_summary,
-    is_overflow,
-    prepare_summary_messages,
-    rough_token_count,
-)
 from ctx.core.events import (
     AgentEndEvent,
     AgentStartEvent,
@@ -46,18 +37,9 @@ from ctx.core.events import (
 )
 from ctx.core.harness_config import get_harness_config
 from ctx.plugins.bus import EventBus
-from ctx.plugins.event_contract import (
-    AGENT_END,
-    AGENT_SETTLED,
-    AGENT_START,
-    COMPACTION_END,
-    COMPACTION_START,
-    TURN_END,
-    TURN_START,
-)
+from ctx.plugins.event_contract import AGENT_END, AGENT_SETTLED, AGENT_START, TURN_END, TURN_START
 from ctx.protocol.errors import format_error
 from ctx.protocol.types import (
-    AssistantMessage,
     ImageContent,
     Message,
     StopReason,
@@ -71,10 +53,6 @@ from ctx.protocol.types import (
 __all__ = ["Agent", "AgentConfig"]
 
 log = logging.getLogger("agent.loop")
-
-# How often the compaction generator wakes to forward buffered progress.
-# Also the cooldown for progress events whose section count did not change.
-COMPACTION_PROGRESS_INTERVAL = 0.25
 
 
 @dataclass
@@ -99,6 +77,7 @@ class Agent:
         context_loader: Any = None,
         prompt_builder: Any = None,
         depth: int = 0,
+        plugin_ctx: Any | None = None,
     ):
         """Create an agent engine.
 
@@ -128,6 +107,11 @@ class Agent:
             system_prompt = prompt_builder(self._cwd, self._context, tools=tools)
         self._system_prompt = system_prompt or ""
         self._extensions = extensions
+        # The composition's plugin context, when this engine was built by a
+        # ``ctx.agentLoop`` row. It is how the loop resolves its pluggable
+        # stages (turn engine, tool executor, compaction, permissions); a
+        # standalone engine (SDK, tests) has none and uses the defaults.
+        self._plugin_ctx = plugin_ctx
         self._run_usage = Usage()
         self._background_manager = background_manager
         # In-process hooks (AgentHook). Wired into the engine in P6; unused
@@ -137,10 +121,8 @@ class Agent:
         # callers via :meth:`queue_follow_up`; drained by the engine mid-turn so
         # sub-agent/queued results reach the model without ending the turn.
         self._pending_queue: deque[UserMessage] = deque()
-        # Compaction summary progress, pushed from the generate_summary delta
-        # callback (which runs on the stream's task) and drained by the
-        # compaction generator between polls.
-        self._compaction_progress: deque[CompactionProgressEvent] = deque()
+        # Compaction summary progress is owned by the compaction stage
+        # (``ctx.agent.compaction_check``), which buffers deltas on its own.
         # Skills catalog slot. The system prompt carries a snapshot, and a
         # change is delivered as one swapped context message. See
         # :meth:`_ensure_skills_refresh_context`.
@@ -313,7 +295,7 @@ class Agent:
 
                 messages = self.session.messages
                 tool_results: list[ToolResultMessage] = []
-                async for event in run_agent_turn(
+                async for event in self._turn_engine().run(
                     AgentRunSpec(
                         provider=self.provider,
                         messages=messages,
@@ -548,181 +530,62 @@ class Agent:
             return f"error: {record.error}"
         return "(no result)"
 
+    # -- Pluggable stages -------------------------------------------------------
+
+    def _plugin_service(self, key: str) -> Any | None:
+        """The composition's service for ``key``, or None for a standalone engine."""
+        ctx = self._plugin_ctx
+        if ctx is None:
+            return None
+        try:
+            return ctx.get(key)
+        except Exception:
+            return None
+
+    def _turn_engine(self) -> Any:
+        """The ``ctx.turnEngine`` service, or the default turn driver.
+
+        The default driver resolves the sub-seams (``ctx.toolExecutor``,
+        ``ctx.permissions``) from the same composition, so a profile that swaps
+        only a sub-seam still gets the stock turn loop.
+        """
+        engine = self._plugin_service("turnEngine")
+        if engine is not None:
+            return engine
+        from ctx.plugins.builtins.services.turn_engine import TurnEngineService
+
+        return TurnEngineService(self._plugin_ctx)
+
     async def _check_compaction(
         self, stop_reason: StopReason, system_prompt: str, cancel_event: asyncio.Event | None
     ) -> AsyncIterator[CompactionStartEvent | CompactionProgressEvent | CompactionEndEvent]:
         if stop_reason == StopReason.ERROR:
             return
 
-        # Get the latest assistant message that has usage.
-        # The most recent assistant entry can be interrupted/error and have no usage.
-        # Stop searching if we hit a compaction entry to avoid
-        # backtracking to pre-compaction usage.
-        last_usage: Usage | None = None
-        for entry in reversed(self.session.active_entries):
-            if isinstance(entry, CompactionEntry):
-                break
-            if isinstance(entry, MessageEntry) and isinstance(entry.message, AssistantMessage):
-                usage = entry.message.usage
-                if usage is None:
-                    continue
-                last_usage = usage
-                break
-
-        if last_usage is None:
+        # The composition's compaction service wins when it provides the
+        # overflow check; otherwise the stock implementation runs.
+        svc = self._plugin_service("compaction")
+        check = getattr(svc, "check_overflow", None) if svc is not None else None
+        if check is not None:
+            async for event in check(
+                session=self.session,
+                provider=self.provider,
+                system_prompt=system_prompt,
+                context_window=self.config.context_window,
+                cancel_event=cancel_event,
+                extensions=self._extensions,
+            ):
+                yield event
             return
 
-        harness_cfg = get_harness_config()
-        context_window = self.config.context_window or harness_cfg.default_context_window
-        threshold_percent = harness_cfg.compaction_threshold_percent
+        from ctx.agent.compaction_check import check_overflow
 
-        if not is_overflow(last_usage, context_window, threshold_percent):
-            return
-
-        if cancel_event and cancel_event.is_set():
-            return
-
-        if last_usage is not None:
-            tokens_before = (
-                last_usage.input_tokens
-                + last_usage.output_tokens
-                + last_usage.cache_read_tokens
-                + last_usage.cache_write_tokens
-            )
-        else:
-            tokens_before = int(self.session.token_totals().context_tokens)
-        if not tokens_before:
-            total_chars = 0
-            for msg in self.session.all_messages:
-                content = getattr(msg, "content", None)
-                if isinstance(content, str):
-                    total_chars += len(content)
-                elif isinstance(content, list):
-                    for part in content:
-                        text = getattr(part, "text", None)
-                        if isinstance(text, str):
-                            total_chars += len(text)
-            tokens_before = total_chars // 4
-
-        # Yield start event immediately so UI can show status
-        yield CompactionStartEvent(
-            tokens_before=tokens_before, context_window=context_window, trigger="overflow"
-        )
-
-        if self._extensions is not None:
-            await self._extensions.emit(
-                COMPACTION_START, cancel_event=cancel_event, tokens_before=tokens_before
-            )
-
-        # Progress events are coalesced: a per-token event would flood the UI
-        # queue for a summary that takes tens of seconds, and the only signal
-        # worth watching is which of the mandated sections has started.
-        last_emit = 0.0
-        last_sections = 0
-
-        def _on_progress(progress: SummaryProgress) -> None:
-            nonlocal last_emit, last_sections
-            changed = len(progress.sections_started) != last_sections
-            now = time.monotonic()
-            if not changed and now - last_emit < COMPACTION_PROGRESS_INTERVAL:
-                return
-            last_emit = now
-            last_sections = len(progress.sections_started)
-            self._compaction_progress.append(
-                CompactionProgressEvent(
-                    chars=progress.chars, sections_started=list(progress.sections_started)
-                )
-            )
-
-        try:
-            all_messages = list(self.session.all_messages)
-            preserved_from, preserved, preserved_tokens = self.session.select_preservation_tail(
-                min_tokens=harness_cfg.compaction_keep_recent_tokens,
-                max_tokens=harness_cfg.compaction_keep_max_tokens,
-                min_text_messages=harness_cfg.compaction_min_text_messages,
-            )
-            summary_input = prepare_summary_messages(
-                all_messages,
-                prune_tool_results=harness_cfg.compaction_prune_tool_results,
-                tool_results_to_keep=harness_cfg.compaction_tool_results_to_keep,
-            )
-            summary_task = asyncio.create_task(
-                generate_summary(
-                    summary_input,
-                    self.provider,
-                    system_prompt,
-                    on_delta=_on_progress,
-                    max_tokens=harness_cfg.compaction_summary_max_tokens,
-                )
-            )
-            # Poll the summary task so queued progress reaches the UI between
-            # tokens; generate_summary has no cancel hook of its own.
-            while True:
-                done, _pending = await asyncio.wait(
-                    {summary_task}, timeout=COMPACTION_PROGRESS_INTERVAL
-                )
-                while self._compaction_progress:
-                    yield self._compaction_progress.popleft()
-                if done:
-                    break
-            summary = summary_task.result()
-
-            first_kept_id = self.session.leaf_id or ""
-
-            user_msg = (
-                "[Context compacted — conversation history summarized above."
-                " Continue working on the task.]"
-            )
-            # The next request carries the fixed system prompt, the summary,
-            # the preserved recent tail and the framing message.
-            tokens_after = estimate_messages_tokens(preserved) + rough_token_count(summary)
-            tokens_after += rough_token_count(user_msg) + rough_token_count(system_prompt)
-
-            self.session.append_compaction(
-                summary=summary,
-                first_kept_entry_id=first_kept_id,
-                tokens_before=tokens_before,
-                tokens_after=tokens_after,
-                preserved_from_id=preserved_from,
-                preserved_tokens=preserved_tokens,
-            )
-
-            # In continue mode, inject synthetic continue message that
-            # reinforces the active task rather than offering an exit.
-            if harness_cfg.compaction_on_overflow == "continue":
-                continue_msg = UserMessage(
-                    content=(
-                        "[context compacted — summary above preserves conversation state]\n"
-                        "Pick up exactly where you left off. Do not re-read or"
-                        " re-explore files you already have context for from the"
-                        " summary above. Continue executing the next step of the"
-                        " task described in the summary."
-                    )
-                )
-                self.session.append_message(continue_msg)
-
-            yield CompactionEndEvent(
-                tokens_before=tokens_before, tokens_after=tokens_after, summary=summary
-            )
-
-            if self._extensions is not None:
-                await self._extensions.emit(
-                    COMPACTION_END,
-                    cancel_event=cancel_event,
-                    tokens_before=tokens_before,
-                    tokens_after=tokens_after,
-                    aborted=False,
-                )
-
-        except Exception as e:
-            yield CompactionEndEvent(
-                tokens_before=tokens_before, aborted=True, reason=format_error(e)
-            )
-            if self._extensions is not None:
-                await self._extensions.emit(
-                    COMPACTION_END,
-                    cancel_event=cancel_event,
-                    tokens_before=tokens_before,
-                    aborted=True,
-                    reason=format_error(e),
-                )
+        async for event in check_overflow(
+            session=self.session,
+            provider=self.provider,
+            system_prompt=system_prompt,
+            context_window=self.config.context_window,
+            cancel_event=cancel_event,
+            extensions=self._extensions,
+        ):
+            yield event

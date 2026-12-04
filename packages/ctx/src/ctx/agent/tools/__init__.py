@@ -36,7 +36,7 @@ __all__ = [
     "get_parent_only_tools",
     "get_tool",
     "get_tool_definitions",
-    "get_tools_with_extensions",
+    "get_tools_with_extras",
     "lookup_default_tool",
     "register_tool",
     "register_tool_flair",
@@ -168,24 +168,25 @@ def get_parent_only_tools() -> set[str]:
     return set(_PARENT_ONLY_TOOL_NAMES)
 
 
-def get_tools_with_extensions(
-    base_tools: list[str] | None = None, extension_tools: list[BaseTool] | None = None
+def get_tools_with_extras(
+    base_tools: list[str] | None = None, extra_tools: list[BaseTool] | None = None
 ) -> list[BaseTool]:
-    """Assemble the active tool list from base tool names + extension tools."""
+    """Assemble the active tool list from base tool names + extra tools.
+
+    An extra may ship a tool whose name matches a built-in to replace it;
+    deduping on identity would silently keep the built-in. Replace in place so
+    ordering holds.
+    """
     tools: list[BaseTool] = []
     target_names = base_tools if base_tools is not None else get_default_tools()
     for name in target_names:
         tool = get_tool(name)
         if tool is not None and tool not in tools:
             tools.append(tool)
-    if extension_tools:
-        # An extension may ship a tool whose name matches a built-in to replace
-        # it (ExtensionAPI.register_tool documents this as "or override a
-        # built-in"). Deduping on identity instead would silently keep the
-        # built-in and drop the extension. Replace in place so ordering holds.
-        ext_names = {t.name for t in extension_tools}
+    if extra_tools:
+        ext_names = {t.name for t in extra_tools}
         tools = [t for t in tools if t.name not in ext_names]
-        for ext_tool in extension_tools:
+        for ext_tool in extra_tools:
             if not any(t.name == ext_tool.name for t in tools):
                 tools.append(ext_tool)
     return tools

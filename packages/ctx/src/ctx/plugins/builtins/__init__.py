@@ -35,8 +35,9 @@ BASE: list[Row] = [
     # client and the codemode worker ship in ``ctx-agent``, not the harness.
     Row(id="agents", name="ctx.plugins.builtins.services.agents:PLUGIN"),
     Row(id="agent-loop", name="ctx.plugins.builtins.services.agent_loop:PLUGIN"),
+    Row(id="turn-engine", name="ctx.plugins.builtins.services.turn_engine:PLUGIN"),
+    Row(id="tool-executor", name="ctx.plugins.builtins.services.tool_executor:PLUGIN"),
     Row(id="session-projections", name="ctx.plugins.builtins.services.projections:PLUGIN"),
-    Row(id="extensions", name="ctx.plugins.builtins.services.extensions:PLUGIN"),
     Row(id="hooks", name="ctx.plugins.builtins.hooks:PLUGIN"),
     # ---- tools ----------------------------------------------------------
     # No tool rows: the harness ships no concrete tools. Every tool —

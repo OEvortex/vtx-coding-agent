@@ -51,6 +51,11 @@ class AgentRunSpec:
     # In-process lifecycle hooks (AgentHook). Fired by the engine around
     # run/iteration boundaries and stream deltas.
     hooks: list[AgentHook] | None = None
+    # Pluggable stages resolved from the composition by the turn engine:
+    # ``ctx.toolExecutor`` (one tool call) and ``ctx.permissions`` (the
+    # approval decision). None keeps the stock behaviour.
+    tool_executor: Any | None = None
+    permission_gate: Any | None = None
 
 
 async def run_agent_turn(spec: AgentRunSpec) -> AsyncIterator[Event]:
@@ -76,6 +81,8 @@ async def run_agent_turn(spec: AgentRunSpec) -> AsyncIterator[Event]:
         injection_callback=spec.injection_callback,
         checkpoint_callback=spec.checkpoint_callback,
         hooks=_build_composite(spec.hooks),
+        tool_executor=spec.tool_executor,
+        permission_gate=spec.permission_gate,
     ):
         yield event
 

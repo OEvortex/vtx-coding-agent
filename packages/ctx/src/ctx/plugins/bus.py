@@ -21,7 +21,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from ctx.plugins.api import NO_OP_UI_CONTEXT
 from ctx.plugins.event_contract import (
     ALL_EVENTS,
     ARGS,
@@ -34,6 +33,86 @@ from ctx.plugins.event_contract import (
 from ctx.plugins.events import DispatchMode, EventHub
 
 log = logging.getLogger("ctx.plugins.bus")
+
+
+class UIContext:
+    """The interactive surface an event handler sees as ``ctx.ui``.
+
+    A host installs its implementation once; this base provides safe no-op
+    fallbacks so the same handler code runs in every mode. The dialog
+    primitives are coroutines, so ``await ctx.ui.confirm(...)`` works in
+    headless/print mode too — it just resolves to the safe default immediately
+    rather than raising.
+
+    Both optional cancellation knobs are honoured by every primitive:
+
+    - ``timeout``: seconds; on expiry the dialog is dismissed with its default.
+    - ``signal``: an ``asyncio.Event``-like object whose ``wait()`` resolves the
+      dialog with its default, so an abort cancels a hanging prompt.
+    """
+
+    async def select(
+        self, title: str, options: list[str], *, timeout: float | None = None, signal: Any = None
+    ) -> str | None:
+        """Ask the person to pick one of ``options``; returns the choice or ``None``."""
+        return None
+
+    async def confirm(
+        self,
+        title: str,
+        message: str | None = None,
+        *,
+        timeout: float | None = None,
+        signal: Any = None,
+    ) -> bool:
+        """Ask a yes/no question; returns ``True`` only if the user confirms."""
+        return False
+
+    async def input(
+        self,
+        title: str,
+        placeholder: str = "",
+        *,
+        default: str | None = None,
+        timeout: float | None = None,
+        signal: Any = None,
+    ) -> str | None:
+        """Ask for free-form text; returns the entered string or ``None``."""
+        return None
+
+    async def custom(
+        self, component: Any, *, timeout: float | None = None, signal: Any = None
+    ) -> Any:
+        """Show a custom UI component modally; returns whatever it dismisses with."""
+        return None
+
+    def notify(self, message: str, level: str = "info") -> None:
+        pass
+
+    def setStatus(self, key: str, value: str | None) -> None:  # noqa: N802
+        pass
+
+    def setWidget(self, key: str, widget: Any, options: dict[str, Any] | None = None) -> None:  # noqa: N802
+        pass
+
+    def setFooter(self, footer: Any) -> None:  # noqa: N802
+        pass
+
+    def setWorkingMessage(self, message: str | None = None) -> None:  # noqa: N802
+        pass
+
+    def setWorkingVisible(self, visible: bool) -> None:  # noqa: N802
+        pass
+
+    def setWorkingIndicator(self, indicator: Any | None = None) -> None:  # noqa: N802
+        pass
+
+
+class _NoOpUIContext(UIContext):
+    pass
+
+
+NO_OP_UI_CONTEXT = _NoOpUIContext()
 
 
 @dataclass
@@ -278,4 +357,4 @@ def _accepts_third(handler: Callable[..., Any]) -> bool:
 EventBus = ExtensionBus
 
 
-__all__ = ["EventBus", "ExtensionBus"]
+__all__ = ["NO_OP_UI_CONTEXT", "EventBus", "ExtensionBus", "HandlerContext", "UIContext"]

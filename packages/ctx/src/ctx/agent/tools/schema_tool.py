@@ -3,7 +3,7 @@
 :class:`SchemaTool` is the schema-driven counterpart of the SDK's ``@tool``
 decorator: where ``@tool`` derives the parameter model from a function
 signature, :class:`SchemaTool` takes the JSON schema and the execute callable
-directly. It is the same contract ``ExtensionAPI.register_tool`` uses, so one
+directly. It is the same contract a plugin row's ``register_tool`` uses, so one
 callable works in the SDK, in ``Agent(tools=[...])``, and in plugin rows.
 """
 
@@ -105,6 +105,19 @@ class SchemaTool(BaseTool):
         return None
 
 
+class OwnedTool(SchemaTool):
+    """A :class:`SchemaTool` with an owner tag.
+
+    Used for tools a single agent profile contributes (``AgentAPI.local_tool``):
+    the owner records which profile shipped it, so listings and teardowns can
+    attribute it. Behaviour is identical to :class:`SchemaTool`.
+    """
+
+    def __init__(self, *, owner: str = "", **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.owner = owner
+
+
 def define_tool(
     name: str,
     description: str,
@@ -137,4 +150,4 @@ def define_tool(
     )
 
 
-__all__ = ["ExecuteFn", "SchemaTool", "define_tool"]
+__all__ = ["ExecuteFn", "OwnedTool", "SchemaTool", "define_tool"]

@@ -153,7 +153,6 @@ class VxApp(_CommandBase):
 
         # Agent
         self.runtime: ConversationRuntime | None = None
-        self._loaded: Any = None
         self._is_running = False
         self._run_label = "working"
         self._run_started = 0.0
@@ -429,20 +428,16 @@ class VxApp(_CommandBase):
         from ctx.agent.agents import AgentRegistry, load_all_agents
         from ctx.agent.runtime import ConversationRuntime
         from ctx.core.config import config
-        from ctx.plugins.extensions import load_for_runtime
+        from ctx.plugins.bootstrap import active_host
+        from ctx.plugins.bus import ExtensionBus
 
         k = self._init_kwargs
         tools = ctx.code.tools.register_all()
-        try:
-            self._loaded = load_for_runtime(cwd=self.cwd)
-            for err in self._loaded.errors:
-                self._notice(f"extension error: {err}", tone="warning")
-            bus = self._loaded.bus
-            ext_list = list(self._loaded.extensions)
-        except Exception:
-            self._loaded = None
-            bus = None
-            ext_list = []
+
+        # The event bus the agent loop emits lifecycle events on: the running
+        # composition's hub, in the bus shape the runtime expects.
+        host = active_host()
+        bus = ExtensionBus(host.hub) if host is not None else None
 
         registry = AgentRegistry()
         with suppress(Exception):
@@ -464,14 +459,10 @@ class VxApp(_CommandBase):
             extensions=bus,
             agent_registry=registry,
             active_agent=registry.active,
-            agent_extensions=ext_list,
             # ``/model`` reads one provider when a filter is set, so warming all
             # ~6.4k models would be seconds of CPU for rows we throw away.
             warm_model_catalog=False,
         )
-        if self._loaded is not None:
-            with suppress(Exception):
-                self.runtime.set_loaded_extensions(self._loaded)
 
         from ctx.code.cli import trace
 

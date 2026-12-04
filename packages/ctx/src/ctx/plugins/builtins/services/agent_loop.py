@@ -20,7 +20,8 @@ from ctx.plugins.plugin import plugin
 class AgentLoopService:
     """``ctx.agentLoop`` — construct and run one agent engine."""
 
-    def __init__(self) -> None:
+    def __init__(self, ctx: Any = None) -> None:
+        self._ctx = ctx
         self._engines: list[Any] = []
 
     def create(self, provider: Any, tools: list[Any], session: Any, **kwargs: Any) -> Any:
@@ -28,6 +29,10 @@ class AgentLoopService:
         from ctx.agent.loop import Agent, AgentConfig
 
         config = kwargs.pop("config", None) or AgentConfig()
+        # The engine resolves its pluggable stages (turn engine, tool executor,
+        # compaction, permissions) from this composition unless the caller
+        # already pinned a context.
+        kwargs.setdefault("plugin_ctx", self._ctx)
         engine = Agent(provider, tools, session, config=config, **kwargs)
         self._engines.append(engine)
         return engine
@@ -44,7 +49,7 @@ class AgentLoopService:
 def apply(ctx, config):
     """Depends on ``llm`` and ``sessions`` so a provider or session swap lands
     before the loop is built: the loop reads both from the composition."""
-    ctx.provide("agentLoop", AgentLoopService())
+    ctx.provide("agentLoop", AgentLoopService(ctx))
 
 
 PLUGIN = apply

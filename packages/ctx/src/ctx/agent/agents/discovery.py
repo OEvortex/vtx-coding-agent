@@ -1,7 +1,7 @@
 """Discovery for switchable handoff agents (``.ctx/agent/<name>.py``).
 
-Mirrors the extension discovery pattern in :mod:`ctx.extensions`. Two scopes,
-project-local first, then global; project wins on name collision.
+Mirrors the agent discovery pattern: two scopes, project-local first, then
+global; project wins on name collision.
 """
 
 from __future__ import annotations

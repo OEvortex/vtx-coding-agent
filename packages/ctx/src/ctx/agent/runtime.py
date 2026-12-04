@@ -44,7 +44,6 @@ from ctx.core.handoff import generate_handoff_prompt
 from ctx.core.harness_config import get_harness_config
 from ctx.plugins.bus import EventBus
 from ctx.plugins.event_contract import MODEL_SELECT, THINKING_LEVEL_SELECT
-from ctx.plugins.extensions import LoadedExtensions
 from ctx.protocol.types import AssistantMessage, TextContent, UserMessage
 
 log = logging.getLogger("agent.runtime")
@@ -196,7 +195,6 @@ class ConversationRuntime:
         extensions: EventBus | None = None,
         agent_registry: AgentRegistry | None = None,
         active_agent: LoadedAgent | None = None,
-        agent_extensions: list | None = None,
         progress_callback: Callable[[str, dict], None] | None = None,
         plugins: Any = None,
         warm_model_catalog: bool = True,
@@ -261,12 +259,6 @@ class ConversationRuntime:
         self._codemode_wired = False
 
         self._sync_mcp_tools()
-
-        # Per-session extension list (the ones contributed to the active
-        # agent, if any). The launch path is responsible for passing the
-        # right list — usually ``agent_extensions`` is the list of loaded
-        # Extension objects that should participate in event firing.
-        self._agent_extensions = list(agent_extensions or [])
 
         self.provider: BaseProvider | None = None
         #: Providers replaced by ``switch_model`` whose ``aclose()`` hasn't run
@@ -415,21 +407,8 @@ class ConversationRuntime:
         base_pool: dict[str, BaseTool] = get_all_tools()
         base_names: list[str] = get_default_tools()
 
-        # Build the extension-tools list: session-global + per-agent local.
-        ext_tools: list[BaseTool] = []
-        for ext in self._agent_extensions:
-            ext_tools.extend(ext.tools.values())
-        if active is not None and self.extensions is not None:
-            # ``extensions`` is the EventBus, not LoadedExtensions here.
-            # Pull per-agent local tools from the agent itself.
-            ext_tools.extend(active.local_tools.values())
-        # Also include session extensions' per-agent local tools if the
-        # caller passed them through ``agent_extensions``.
-        for ext in self._agent_extensions:
-            if active is not None:
-                bucket = ext.local_tools.get(active.definition.name)
-                if bucket:
-                    ext_tools.extend(bucket.values())
+        # The active agent's local tools are the only session-level extras.
+        ext_tools: list[BaseTool] = list(active.local_tools.values()) if active else []
 
         # Determine the effective allow list: profile-level tool groups win
         # over ``tools_allow``.
@@ -458,8 +437,8 @@ class ConversationRuntime:
             always_keep=always_keep,
         )
         self.tools = new_tools
-        # The filter rebuilt the set from the built-in and extension pools, so
-        # the MCP tools have to be merged back in.
+        # The filter rebuilt the set from the built-in pool, so the MCP tools
+        # have to be merged back in.
         self._sync_mcp_tools()
 
         # Apply the agent's model/provider/thinking overrides.
@@ -654,23 +633,12 @@ class ConversationRuntime:
             unregister_todo_refresh(self._on_todos_changed)
 
     def active_commands(self) -> dict:
-        """The current slash-command dict (session + agent-local).
+        """The current slash-command dict (the active agent's local commands).
 
-        Used by the TUI to route ``/foo`` invocations.
+        Used by the TUI to route ``/foo`` invocations the built-ins did not
+        claim.
         """
-        from ctx.agent.agents.api import ExtensionCommand
-
-        if not hasattr(self, "_cached_extensions") or self._cached_extensions is None:
-            # No extension bus; just return agent-local commands.
-            return compose_active_commands(base_commands={}, active_agent=self.active_agent)
-        ext: LoadedExtensions = self._cached_extensions
-        base: dict[str, ExtensionCommand] = ext.all_commands
-        return compose_active_commands(base_commands=base, active_agent=self.active_agent)
-
-    def set_loaded_extensions(self, loaded: LoadedExtensions) -> None:
-        """Stash the LoadedExtensions for command routing and re-apply."""
-        self._cached_extensions = loaded
-        self._agent_extensions = list(loaded.extensions)
+        return compose_active_commands(base_commands={}, active_agent=self.active_agent)
 
     @property
     def plugin_ctx(self) -> Any:
@@ -1757,7 +1725,6 @@ class ConversationRuntime:
         *,
         tools: list[BaseTool] | None = None,
         extensions: EventBus | None = None,
-        loaded_extensions: Any = None,
         agent_registry: AgentRegistry | None = None,
         active_agent: LoadedAgent | None = None,
     ) -> None:
@@ -1788,10 +1755,8 @@ class ConversationRuntime:
             )
         elif active_agent is not None:
             self.agent_registry.set_active(active_agent.definition.name)
-        if loaded_extensions is not None:
-            self.set_loaded_extensions(loaded_extensions)
-        # A reload rebuilds the tool set from the built-in and extension pools;
-        # MCP tools are in neither, so put them back.
+        # A reload rebuilds the tool set from the built-in pool; MCP tools are
+        # in neither, so put them back.
         self._sync_mcp_tools()
         self.reload_context()
         # The header prompt is preferred over a fresh build, so a reload has to

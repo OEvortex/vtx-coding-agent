@@ -3,8 +3,6 @@
 The active tool set is::
 
     built_in_tools (filtered by DEFAULT_TOOLS or runtime override)
-  + session_extensions.tools                    (ExtensionAPI.register_tool)
-  + active_agent.definition.extensions[].tools (loaded extensions per agent)
   + active_agent.local_tools                   (AgentAPI.local_tool)
   - active_agent.tools_deny
   intersect with active_agent.tools_allow (when non-empty)
@@ -14,11 +12,9 @@ Same formula for commands.
 
 from __future__ import annotations
 
-# ``ExtensionCommand`` is imported lazily in :func:`compose_active_commands`
-# to avoid a circular import at module load (extensions -> tools -> agents
-# -> activate -> extensions).
 from ctx.agent.agents.api import LoadedAgent
 from ctx.agent.agents.registry import AgentRegistry
+from ctx.agent.commands import CommandDef
 from ctx.agent.tools import BaseTool
 
 
@@ -50,7 +46,7 @@ def _filter(
             result.append(tool)
             seen.add(n)
 
-    # 2. Extra tools (extension tools + agent-scoped local tools)
+    # 2. Extra tools (agent-scoped local tools)
     for n, tool in extra_pool.items():
         if n in seen:
             continue
@@ -60,8 +56,8 @@ def _filter(
     # 3. Apply deny. The ``always_keep`` set exempts tools the agent
     # explicitly contributed: a local tool registered via
     # ``api.local_tool`` is part of the agent's profile and must not be
-    # stripped by the agent's own deny list. (Mirrors how extension
-    # tools win over built-ins — the agent's contributions are first-class.)
+    # stripped by the agent's own deny list. (The agent's contributions are
+    # first-class, like any plugin row's.)
     if deny:
         deny_set = set(deny) - always_keep
         result = [t for t in result if t.name not in deny_set]
@@ -80,19 +76,18 @@ def compose_active_tools(
     *,
     base_tool_names: list[str],
     base_tool_pool: dict[str, BaseTool],
-    extension_tools: list[BaseTool],
+    extra_tools: list[BaseTool],
     active_agent: LoadedAgent | None,
 ) -> list[BaseTool]:
     """Compute the active tool list for the runtime.
 
-    ``extension_tools`` should be the full list of tools contributed by
-    session-scoped extensions (``ExtensionAPI.register_tool``), already
-    with extension-wins-over-built-in ordering applied.
+    ``extra_tools`` are the tools contributed outside the base pool (an
+    agent's local tools); agent-local tools win over them on a name clash.
     """
-    extra: dict[str, BaseTool] = {t.name: t for t in extension_tools}
+    extra: dict[str, BaseTool] = {t.name: t for t in extra_tools}
     if active_agent is not None:
         for t in active_agent.local_tools.values():
-            extra[t.name] = t  # agent-local tools win over session extensions
+            extra[t.name] = t  # agent-local tools win over session-level extras
 
     allow = active_agent.definition.tools_allow if active_agent else None
     deny = active_agent.definition.tools_deny if active_agent else []
@@ -108,20 +103,14 @@ def compose_active_tools(
 def compose_active_commands(*, base_commands: dict, active_agent: LoadedAgent | None) -> dict:
     """Compute the active slash-command dict for the runtime.
 
-    Local commands are wrapped in an :class:`ExtensionCommand` so the
-    TUI can show the owner consistently with session commands.
-
-    ``ExtensionCommand`` is imported lazily here to break the
-    ``ctx.tools`` -> ``ctx.agents`` -> ``ctx.agents.activate`` ->
-    ``ctx.extensions`` -> ``ctx.tools`` cycle at module load.
+    Local commands are wrapped in a :class:`CommandDef` so the TUI can show
+    the owner consistently with the composition's own commands.
     """
-    from ctx.agent import ExtensionCommand
-
     if active_agent is None:
         return dict(base_commands)
     merged = dict(base_commands)
     for name, handler in active_agent.local_commands.items():
-        merged[name] = ExtensionCommand(
+        merged[name] = CommandDef(
             name=name,
             description=f"(agent: {active_agent.definition.name}) {name}",
             handler=handler,

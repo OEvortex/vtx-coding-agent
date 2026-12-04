@@ -1,8 +1,7 @@
 """``AgentAPI`` — the object passed to an agent file's ``register(api)`` hook.
 
-Mirrors :class:`ctx.extensions.ExtensionAPI` so an agent file feels like
-an extension scoped to a single agent. Tools and commands registered here
-are only visible when this agent is the active one.
+An agent file feels like a plugin scoped to a single agent: tools and commands
+registered here are only visible when this agent is the active one.
 """
 
 from __future__ import annotations
@@ -16,17 +15,16 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from ctx.agent.agents.schema import AgentDef, PermissionAction, PermissionGate
+from ctx.agent.commands import CommandDef, CommandOutcome, wrap_command_handler
 from ctx.agent.tools.base import BaseTool
-from ctx.plugins.api import CommandOutcome, ExtensionCommand, ExtensionTool
+from ctx.agent.tools.schema_tool import OwnedTool
 
-# ``CommandOutcome``, ``ExtensionTool``, and ``_json_schema_to_pydantic``
-# come from :mod:`ctx.extensions`, but importing them at module load
-# creates a cycle (extensions -> tools -> agents -> extensions). They
-# are imported lazily inside the methods that need them, and used as
-# string annotations everywhere else (under ``from __future__ import
-# annotations``).
+# ``CommandOutcome``, ``CommandDef``, and ``_json_schema_to_pydantic`` live in
+# :mod:`ctx.agent.commands` / :mod:`ctx.agent.tools.schema`; importing the
+# schema helper at module load creates a cycle (tools -> agents -> tools).
+# It is imported lazily inside the methods that need it.
 if TYPE_CHECKING:
-    from ctx.plugins.api import CommandOutcome
+    from ctx.agent.commands import CommandOutcome
 
 NotifyLevel = Literal["info", "warning", "error"]
 
@@ -45,7 +43,7 @@ class LoadedAgent:
     # Slash commands registered via ``api.local_command``. Keyed by command name
     # without the leading ``/``. Scoped to this agent. The value is the wrapped
     # ``Callable[[str], CommandOutcome]`` handler (mirrors
-    # :class:`ctx.extensions.ExtensionCommand.handler`).
+    # :class:`ctx.agent.commands.CommandDef.handler`).
     local_commands: dict[str, Callable[[str], CommandOutcome]] = field(default_factory=dict)
     # Extra permission gates registered via ``api.permission_gate``. Keyed
     # by tool name. Layered on top of ``AgentDef.permission_gates``.
@@ -125,9 +123,9 @@ def _when_predicate(when: str) -> Callable[[dict[str, Any]], bool]:
 class AgentAPI:
     """Object passed to an agent file's ``register(api)`` function.
 
-    Methods are intentionally additive over :class:`ctx.extensions.ExtensionAPI`:
-    they share the same event-bus semantics, the same JSON-Schema -> pydantic
-    path for tool params, and the same ``CommandOutcome`` shape for commands.
+    Methods are intentionally additive over the plugin ``Context``: they share
+    the same event-bus semantics, the same JSON-Schema -> pydantic path for
+    tool params, and the same ``CommandOutcome`` shape for commands.
     """
 
     def __init__(
@@ -180,11 +178,10 @@ class AgentAPI:
 
         if execute is None and description is not None and parameters is not None:
             from ctx.agent.tools.schema import _json_schema_to_pydantic
-            from ctx.plugins.api import ExtensionTool
 
             def _decorator(fn: Callable[..., Any]) -> BaseTool:
                 params_model = _json_schema_to_pydantic(name, parameters)
-                tool = ExtensionTool(
+                tool = OwnedTool(
                     name=name,
                     description=description,
                     parameters=parameters,
@@ -207,10 +204,9 @@ class AgentAPI:
             )
 
         from ctx.agent.tools.schema import _json_schema_to_pydantic
-        from ctx.plugins.api import ExtensionTool
 
         params_model = _json_schema_to_pydantic(name, parameters)
-        tool = ExtensionTool(
+        tool = OwnedTool(
             name=name,
             description=description,
             parameters=parameters,
@@ -241,19 +237,14 @@ class AgentAPI:
         def _wrap(
             fn: Callable[[str], CommandOutcome | str | None],
         ) -> Callable[[str], CommandOutcome]:
-            from ctx.agent.agents.api import CommandOutcome
+            run = wrap_command_handler(fn)
 
             def _wrapper(args: str) -> CommandOutcome:
                 try:
-                    result = fn(args)
+                    return run(args)
                 except Exception:
                     traceback.print_exc(file=sys.stderr)
                     return CommandOutcome(output="(command raised an error)", success=False)
-                if result is None:
-                    return CommandOutcome(output="")
-                if isinstance(result, CommandOutcome):
-                    return result
-                return CommandOutcome(output=str(result))
 
             return _wrapper
 
@@ -346,10 +337,10 @@ class AgentAPI:
 
 __all__ = [
     "AgentAPI",
+    "CommandDef",
     "CommandOutcome",
-    "ExtensionCommand",
-    "ExtensionTool",
     "LoadedAgent",
     "NotifyLevel",
+    "OwnedTool",
     "_when_predicate",
 ]

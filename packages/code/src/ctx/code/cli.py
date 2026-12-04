@@ -75,20 +75,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="Resume a specific session by ID (full or unique prefix)",
     )
     parser.add_argument(
-        "--extension",
-        "-e",
-        action="append",
-        default=[],
-        dest="extension_paths",
-        metavar="PATH",
-        help="Load a Python extension file or package from PATH (repeatable)",
-    )
-    parser.add_argument(
-        "--no-extensions",
-        action="store_true",
-        help="Skip auto-discovered extensions in .ctx/extensions/ and ~/.ctx/agent/extensions/",
-    )
-    parser.add_argument(
         "--agent",
         "-a",
         default=None,
@@ -198,16 +184,7 @@ def boot_plugin_graph(argv_args: argparse.Namespace, *, cwd: str) -> None:
     from ctx.plugins import boot as boot_plugins
 
     try:
-        boot_plugins(
-            argv_args.profile,
-            argv_args.plugin_patches,
-            cwd=cwd,
-            extension_paths=[
-                *config.extensions,
-                *list(getattr(argv_args, "extension_paths", None) or []),
-            ],
-            auto_discover_extensions=not getattr(argv_args, "no_extensions", False),
-        )
+        boot_plugins(argv_args.profile, argv_args.plugin_patches, cwd=cwd)
     except Exception as exc:
         raise BootError(f"plugin composition failed: {exc}") from exc
 
@@ -223,16 +200,6 @@ def _run_headless(args: argparse.Namespace) -> int:
         return 1
 
     from ctx.code.headless import run_headless
-    from ctx.core.config import config
-    from ctx.plugins.extensions import load_for_runtime
-
-    loaded = load_for_runtime(
-        cwd=cwd,
-        extra_paths=[*config.extensions, *args.extension_paths],
-        auto_discover=not args.no_extensions,
-    )
-    for err in loaded.errors:
-        print(f"extension error: {err}", file=sys.stderr)
 
     return asyncio.run(
         run_headless(
@@ -243,7 +210,6 @@ def _run_headless(args: argparse.Namespace) -> int:
             base_url=args.base_url,
             openai_compat_auth_mode=args.openai_compat_auth,
             anthropic_compat_auth_mode=args.anthropic_compat_auth,
-            loaded_extensions=loaded,
             active_agent_name=args.agent,
             agent_files=args.agent_files,
             auto_discover_agents=not args.no_agents,

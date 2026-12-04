@@ -18,8 +18,7 @@ covers the public surface of the package itself.
 | `profile.py` | Profiles, bundles, `load_profile`, `dump_config` |
 | `bootstrap.py` | `boot`, `active_host`, `active_context`, `reset` — the running composition |
 | `install.py` | The `ctx plugin install` gate: compatibility check, exact-pair exemptions |
-| `extensions.py` | The `extensions` row: discovery of `.ctx/extensions/*.py` and friends, one row per file |
-| `api.py` | `ExtensionAPI` — the `register(api)` surface, implemented over `Context` |
+| `bus.py` | `EventBus` — the bus-shaped view of the composition's `EventHub` the agent loop emits through |
 | `tui.py` | `TUIChannel` + `install`/`uninstall` — the TUI as a `ctx.ui` provider |
 | `services.py` | The typed façades: `ToolService`, `LLMService`, `SessionService`, … |
 | `builtins/` | CTX's own subsystems as rows: `services/` provide `ctx.<key>`, `tools/` register one tool each |
@@ -49,6 +48,24 @@ Nothing here imports `ctx.code`. `context.py`, `events.py`, `plugin.py`,
 `loader.py`, `host.py`, and `errors.py` import nothing from `ctx` at all;
 `services.py`, `profile.py`, and `builtins/` reach upward deliberately.
 
-Extensions are rows, not a parallel module tree: `extensions.py` discovers the
-files and `api.py` is the `register(api)` object they receive. See
-[docs/extensions.md](../../docs/extensions.md).
+There is no extension system: everything that wants to add a tool, a command,
+an event handler, or a service is a plugin row in a profile. See
+[docs/plugins.md](../../docs/plugins.md).
+
+## The agent loop as stages
+
+The loop itself is composed from services, so a profile can swap any stage
+without touching `ctx.agent`:
+
+| Service | Stage | Default |
+|---|---|---|
+| `ctx.agentLoop` | build + run one engine | `ctx.agent.loop.Agent` |
+| `ctx.turnEngine` | one turn (stream + tool batch + recovery) | `ctx.agent.agent_runner.run_agent_turn` |
+| `ctx.toolExecutor` | one tool call (gate, approval, hook, execute) | the turn runner's stock pipeline |
+| `ctx.permissions` | the approval decision (`allow`/`prompt`/`deny`) | `check_permission` + tightening rules |
+| `ctx.compaction` | overflow check + summary between turns | `ctx.agent.compaction_check.check_overflow` |
+
+`ctx.agentLoop` hands the engine the composition's context, and the engine
+resolves each stage from it. A standalone engine (the SDK, tests) has no
+composition and uses every default. To replace a stage, provide the service
+from a row with the same `ctx.<key>`; the loop picks it up on the next run.

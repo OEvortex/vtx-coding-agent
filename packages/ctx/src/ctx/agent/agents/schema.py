@@ -79,9 +79,6 @@ class AgentDef(BaseModel):
     handoffs: list[str] = Field(default_factory=list)
     handoff_back: bool = True
 
-    # extra: which agent-scoped extensions to load when this agent is active
-    extensions: list[str] = Field(default_factory=list)
-
     # misc
     output_type: str | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)

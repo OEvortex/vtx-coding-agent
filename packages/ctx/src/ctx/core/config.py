@@ -242,8 +242,7 @@ class AgentsConfig(BaseModel):
 
     default: str = ""
     switch_mode: str = "lock"  # "lock" | "hot"
-    # Extra agent-file paths (project-local or global). Mirrors
-    # ``extensions:`` for the extension system. Files in
+    # Extra agent-file paths (project-local or global). Files in
     # ``<cwd>/.ctx/agent/`` and ``~/.ctx/agent/`` are always discovered.
     files: list[str] = Field(default_factory=list)
 
@@ -291,11 +290,6 @@ class ConfigSchema(BaseModel):
     session_retention: SessionRetentionConfig = SessionRetentionConfig()
     last_selected: LastSelectedConfig = LastSelectedConfig()
     recent_models: RecentModelsConfig = RecentModelsConfig()
-    # User-configured extension paths (file or package). Auto-discovered
-    # directories (``.ctx/extensions/`` and ``~/.ctx/agent/extensions/``)
-    # are always loaded in addition to this list unless ``--no-extensions``
-    # is passed on the CLI.
-    extensions: list[str] = Field(default_factory=list)
     # Switchable handoff agents (``.ctx/agent/<name>.py``).
     agents: AgentsConfig = AgentsConfig()
     # Sub-agent concurrency for the ``Task`` tool.
@@ -405,10 +399,6 @@ class Config:
     @property
     def binaries(self) -> _BinariesConfig:
         return _BinariesConfig(AVAILABLE_BINARIES)
-
-    @property
-    def extensions(self) -> list[str]:
-        return self._parsed.extensions
 
     @property
     def agents(self) -> AgentsConfig:
@@ -589,23 +579,8 @@ def _migrate_v5_to_v6(data: dict[str, Any]) -> dict[str, Any]:
 
 
 def _migrate_v6_to_v7(data: dict[str, Any]) -> dict[str, Any]:
-    """Add the ``extensions:`` list. Pre-v7 users get an empty default.
-
-    The first attempt at this migration used ``{paths: [...]}`` (a dict).
-    We now use a flat list, so we coerce the old shape to its ``paths`` value
-    if present.
-    """
+    """Add the ``agents:`` defaults. Pre-v7 users get an empty default."""
     migrated = Config._apply_legacy_key_shims(data)
-    extensions = migrated.get("extensions")
-    if isinstance(extensions, dict):
-        # Legacy v7-with-dict shape: pull out the list.
-        if isinstance(extensions.get("paths"), list):
-            migrated["extensions"] = list(extensions["paths"])
-        else:
-            migrated["extensions"] = []
-    elif not isinstance(extensions, list):
-        migrated["extensions"] = []
-
     meta = migrated.get("meta")
     if not isinstance(meta, dict):
         migrated["meta"] = {"config_version": 7}

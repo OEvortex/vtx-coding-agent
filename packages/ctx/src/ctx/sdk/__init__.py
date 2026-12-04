@@ -9,11 +9,10 @@ single import:
 * **Wire types** — messages, stream parts, ``ToolResult``,
   ``ToolDefinition`` (re-exported from :mod:`ctx.protocol`).
 * **The live composition** — :func:`context` returns the running
-  composition's ``Context`` (the same object a plugin row gets) and
-  :func:`api` returns an ``ExtensionAPI`` (the same object an extension's
-  ``register(api)`` gets). ``on()``, ``register_tool()``,
-  ``register_command()``, ``register_provider()``, and ``emit()`` are thin
-  wrappers over ``api()``/``context()`` for the common cases.
+  composition's ``Context`` (the same object a plugin row gets).
+  ``on()``, ``register_tool()``, ``register_command()``,
+  ``register_provider()``, and ``emit()`` are thin wrappers over
+  ``context()`` for the common cases.
 * **Composition control** — ``plugin``/``PluginHost``/``load_profile``/
   ``boot`` for mounting a composition yourself.
 * **Providers** — ``BaseProvider`` and the model catalog, resolved lazily
@@ -28,9 +27,9 @@ from __future__ import annotations
 
 import importlib
 from collections.abc import Callable
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from ctx.agent.commands import CommandDef, CommandOutcome, wrap_command_handler
 from ctx.agent.sdk import (
     Agent,
     AgentOutputSchema,
@@ -90,6 +89,7 @@ from ctx.agent.sdk import (
     trace,
 )
 from ctx.agent.tools.base import BaseTool
+from ctx.agent.tools.schema_tool import OwnedTool
 from ctx.plugins import (
     DEFAULT_PROFILE,
     STANDARD_KEYS,
@@ -130,23 +130,8 @@ from ctx.plugins import (
     validate_config,
 )
 from ctx.plugins import event_contract as events
-from ctx.plugins.api import (
-    NO_OP_UI_CONTEXT,
-    CommandOutcome,
-    ExtensionActions,
-    ExtensionAPI,
-    ExtensionCommand,
-    ExtensionError,
-    ExtensionFlag,
-    ExtensionNativeProviderRegistration,
-    ExtensionProviderRegistration,
-    ExtensionRecord,
-    ExtensionShortcut,
-    ExtensionTool,
-    ExtensionUIContext,
-    blocking_result,
-)
-from ctx.plugins.event_contract import ALL_EVENTS
+from ctx.plugins.bus import NO_OP_UI_CONTEXT, UIContext, _accepts_third
+from ctx.plugins.event_contract import ALL_EVENTS, build_event_object
 from ctx.protocol import (
     AssistantMessage,
     ConstrainedSampling,
@@ -210,9 +195,6 @@ def __dir__() -> list[str]:
 # Live-composition access
 # ---------------------------------------------------------------------------
 
-_api_cache: dict[int, ExtensionAPI] = {}
-_SDK_RECORD_PATH = Path("sdk")
-
 
 def context() -> Context:
     """Return the running composition's ``Context``.
@@ -228,43 +210,38 @@ def context() -> Context:
     ctx = active_context()
     if ctx is None:
         raise RuntimeError(
-            "no ctx composition is running. ctx.sdk context/api/on/register_* "
+            "no ctx composition is running. ctx.sdk context/on/register_* "
             "act on the live composition; outside one, use Agent/Runner for "
             "standalone runs or boot()/PluginHost to mount a composition."
         )
     return ctx
 
 
-def api() -> ExtensionAPI:
-    """Return an ``ExtensionAPI`` bound to the running composition.
-
-    This is the same object an extension's ``register(api)`` receives, so
-    everything an extension can do — ``register_tool``, ``register_command``,
-    ``register_provider``, ``on``, ``send_message``, ``set_model``,
-    ``get_active_tools``, ``ui``, ``exec``, flags, renderers, shortcuts — is
-    available here too.
-    """
-    ctx = context()
-    cached = _api_cache.get(id(ctx))
-    if cached is None or cached._ctx is not ctx:
-        cached = ExtensionAPI(
-            "sdk", ctx, ExtensionRecord("sdk", _SDK_RECORD_PATH), ExtensionActions()
-        )
-        _api_cache[id(ctx)] = cached
-    return cached
-
-
 def on(event: str, handler: Callable[..., Any] | None = None) -> Any:
-    """Subscribe ``handler`` to a ctx lifecycle event.
+    """Subscribe ``handler`` to a ctx lifecycle event on the running composition.
 
-    Same contract as ``api.on`` in an extension: the handler may be written
+    Same contract as a plugin row's ``ctx.on``: the handler may be written
     ``(event, payload)`` or ``(event, payload, ctx)``, receives a typed event
     object for known events, and blocking events may return
     ``{"block": True, "reason": ...}`` / ``{"args": ...}`` / ``{"output": ...}``.
     Works as a plain call or a decorator. Event names are listed in
     ``ctx.sdk.events.ALL_EVENTS``.
     """
-    return api().on(event, handler)
+    ctx = context()
+
+    def subscribe(fn: Callable[..., Any]) -> Callable[..., Any]:
+        def wrapped(payload: Any) -> Any:
+            built = build_event_object(event, dict(payload))
+            if _accepts_third(fn):
+                return fn(event, built, ctx)
+            return fn(event, built)
+
+        ctx.on(event, wrapped)
+        return fn
+
+    if handler is None:
+        return subscribe
+    return subscribe(handler)
 
 
 async def emit(name: str, *args: Any, **kwargs: Any) -> Any:
@@ -293,7 +270,7 @@ def register_tool(
     Every tool spelling ctx understands works here:
 
     * ``register_tool(my_tool)`` — any ``BaseTool`` (``@tool``,
-      ``define_tool``, a subclass, an ``ExtensionTool``).
+      ``define_tool``, a subclass, an ``OwnedTool``).
     * ``register_tool(fn)`` — a plain callable, wrapped by ``@tool``.
     * ``register_tool(name=..., description=..., parameters={...},
       execute=fn)`` — the schema-driven form, built via ``define_tool``.
@@ -331,7 +308,7 @@ def register_tool(
             "register_tool expects a BaseTool, a BaseTool class, a callable, "
             f"or name=/parameters=/execute= kwargs; got {type(tool_obj).__name__}"
         )
-    return api().register_tool(tool_obj)
+    return mount_tool(context(), tool_obj)
 
 
 def register_command(
@@ -340,26 +317,35 @@ def register_command(
     """Register a slash command on the running composition.
 
     ``register_command("name", "description", handler)`` or the decorator
-    form ``register_command("name", CommandDef(...))`` — same spellings as
-    ``api.register_command``. ``register_command("name", handler)`` also works.
+    form ``register_command("name", CommandDef(...))`` — same spellings as a
+    plugin row's command registration. ``register_command("name", handler)``
+    also works. A composition without a ``commands`` service (e.g. headless)
+    ignores the registration, matching the historical behaviour.
     """
     if handler is None and callable(description) and not isinstance(description, str):
         handler, description = description, ""
-    api().register_command(name, description, handler)
+    if handler is None:
+        raise ValueError(f"command {name!r} needs a handler")
+    commands = context().get("commands")
+    if commands is not None:
+        commands.register(name, wrap_command_handler(handler), str(description))
 
 
 def register_provider(provider_or_name: Any, config: dict[str, Any] | None = None) -> None:
-    """Register an LLM provider on the running composition.
+    """Register a custom LLM provider on the running process.
 
-    ``provider_or_name`` is either a provider name (with ``config``) or a
-    ``BaseProvider`` instance — same contract as ``api.register_provider``.
+    ``provider_or_name`` is a provider slug; ``config`` carries the fields
+    :func:`ctx.ai.provider_catalog.register_custom_provider` accepts
+    (``display_name``, ``family``, ``base_url``, ``api_key_env``, ...).
     """
-    api().register_provider(provider_or_name, config)
+    if not isinstance(provider_or_name, str) or not provider_or_name:
+        raise TypeError(
+            "register_provider expects a provider slug and a config dict; "
+            f"got {type(provider_or_name).__name__}"
+        )
+    from ctx.ai.provider_catalog import register_custom_provider
 
-
-def unregister_provider(name: str) -> None:
-    """Remove a provider registered through :func:`register_provider`."""
-    api().unregister_provider(name)
+    register_custom_provider(provider_or_name, **(config or {}))
 
 
 __all__ = [  # noqa: RUF022 - grouped by layer for readability
@@ -484,25 +470,15 @@ __all__ = [  # noqa: RUF022 - grouped by layer for readability
     "rows_from_layer",
     "shutdown",
     "validate_config",
-    # extension api
+    # shared command/tool types
     "ALL_EVENTS",
+    "CommandDef",
     "CommandOutcome",
-    "ExtensionActions",
-    "ExtensionAPI",
-    "ExtensionCommand",
-    "ExtensionError",
-    "ExtensionFlag",
-    "ExtensionNativeProviderRegistration",
-    "ExtensionProviderRegistration",
-    "ExtensionRecord",
-    "ExtensionShortcut",
-    "ExtensionTool",
-    "ExtensionUIContext",
     "NO_OP_UI_CONTEXT",
-    "blocking_result",
+    "OwnedTool",
+    "UIContext",
     "events",
     # live-composition helpers
-    "api",
     "context",
     "emit",
     "emit_nowait",
@@ -510,7 +486,6 @@ __all__ = [  # noqa: RUF022 - grouped by layer for readability
     "register_command",
     "register_provider",
     "register_tool",
-    "unregister_provider",
     # lazy (ctx.ai / ctx.code)
     "ApiType",
     "BaseProvider",

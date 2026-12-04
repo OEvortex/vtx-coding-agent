@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import contextlib
 from dataclasses import dataclass, field
-from pathlib import Path
 
 from ctx.agent.agents.api import LoadedAgent
 
@@ -161,30 +160,10 @@ class AgentRegistry:
                     "path": str(a.path),
                     "tools": sorted(a.local_tools.keys()),
                     "commands": sorted(a.local_commands.keys()),
-                    "extensions": list(a.definition.extensions),
                     "active": a is self._active,
                 }
             )
         return rows
 
 
-def _collect_extensions_for(agent: LoadedAgent, all_extensions) -> list:
-    """Helper used by the runtime to merge an agent's declared extensions
-    with the loaded extension list."""
-    if not agent.definition.extensions:
-        return []
-    by_path: dict[Path, object] = {e.path: e for e in all_extensions}
-    out = []
-    for path_str in agent.definition.extensions:
-        p = Path(path_str).expanduser()
-        try:
-            resolved = p.resolve()
-        except OSError:
-            continue
-        ext = by_path.get(resolved)
-        if ext is not None:
-            out.append(ext)
-    return out
-
-
-__all__ = ["AgentRegistry", "_collect_extensions_for"]
+__all__ = ["AgentRegistry"]

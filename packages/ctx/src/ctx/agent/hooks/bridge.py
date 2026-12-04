@@ -1,10 +1,10 @@
-"""Bridge between the hook system and the extension EventBus.
+"""Bridge between the hook system and the composition's event bus.
 
 Loads hook YAML configs (``.ctx/hooks.yml``) and registers handlers on the
-:class:`~ctx.extensions.EventBus` so that hook events fire alongside
-extension events without either system knowing about the other.
+:class:`~ctx.plugins.bus.EventBus` so that hook events fire alongside plugin
+events without either system knowing about the other.
 
-Event mapping (extension EventBus → hook system):
+Event mapping (composition EventBus → hook system):
 
     session_start  → SessionStart
     session_end    → SessionEnd
@@ -52,7 +52,7 @@ _BLOCKING_EXT_EVENTS: frozenset[str] = frozenset({"tool_call", "tool_result"})
 
 
 class HookBridge:
-    """Connects the hook system to an extension :class:`EventBus`.
+    """Connects the hook system to the composition's :class:`EventBus`.
 
     Usage::
 

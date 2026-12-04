@@ -8,9 +8,8 @@ merged by :func:`merge_results`, where the first ``block`` wins and ``args`` and
 
 A handler written ``(event, payload)`` receives the event name plus a typed event
 object built by :func:`build_event_object`; one written ``(event, payload, ctx)``
-also receives the plugin's own context. That two-shape convention is the one the
-extension API has always used, and it is preserved here so a handler written
-against the old API runs unchanged.
+also receives the subscribing plugin's own context. That two-shape convention is
+the one every handler in the composition uses.
 """
 
 from __future__ import annotations
@@ -20,7 +19,7 @@ from typing import Any, Literal
 
 from ctx.plugins.events import DispatchMode
 
-# Public event names an extension can subscribe to. Mirrors the ctx event stream
+# Public event names a plugin can subscribe to. Mirrors the ctx event stream
 # plus blocking points. Keep this set in sync with the docstring above.
 SESSION_START = "session_start"
 SESSION_END = "session_end"
@@ -51,13 +50,13 @@ TOOL_EXECUTION_END = "tool_execution_end"
 COMPACTION_START = "compaction_start"
 COMPACTION_END = "compaction_end"
 # Retired with the refinement subsystem: nothing emits these, and nothing
-# listens. Kept so an extension that subscribes to them still loads -- the
+# listens. Kept so a handler that subscribes to them still loads -- the
 # event bus would otherwise raise on an unknown name at import time.
 SESSION_BEFORE_REFINE = "session_before_refine"
 REFINE_COMPLETE = "refine_complete"
 # Agent lifecycle events (re-exported from ctx.agents for convenience).
 # The constants live in ctx.agents; importing them here avoids a cycle
-# at the call sites that import from ctx.extensions.
+# at the call sites that import from ctx.plugins.
 AGENT_ACTIVATED = "agent_activated"
 AGENT_CHANGED = "agent_changed"
 TOOL_GROUP_CHANGED = "tool_group_changed"

@@ -113,8 +113,6 @@ def _build_subagent_tool_list(parent_ctx: DispatcherContext, spec: SubagentSpec)
     base_pool = {name: tool for name, tool in get_all_tools().items() if name not in parent_only}
     base_names = [n for n in get_default_tools() if n not in parent_only]
 
-    extension_tools: list[Any] = []
-
     from ctx.agent.agents.activate import compose_active_tools
     from ctx.agent.agents.api import LoadedAgent
 
@@ -122,7 +120,7 @@ def _build_subagent_tool_list(parent_ctx: DispatcherContext, spec: SubagentSpec)
     return compose_active_tools(
         base_tool_names=base_names,
         base_tool_pool=base_pool,
-        extension_tools=extension_tools,
+        extra_tools=[],
         active_agent=loaded_stub,
     )
 

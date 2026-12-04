@@ -13,10 +13,10 @@ request. Listeners registered here can:
 Retries reuse the prepared values: listeners are *not* re-fired on
 transient-error retries.
 
-The composition bridge (:func:`ctx.plugins.extensions.install_provider_bridge`)
-registers itself here when the extensions row mounts, so these hook points are
-reachable via ``api.on("before_provider_headers", ...)`` /
-``api.on("before_provider_request", ...)`` with full ``ctx`` support.
+The composition bridge (:func:`install_provider_bridge`) registers itself
+here when a composition boots, so these hook points are reachable from plugin
+rows via ``ctx.on("before_provider_headers", ...)`` /
+``ctx.on("before_provider_request", ...)`` with full context support.
 """
 
 from __future__ import annotations
@@ -92,8 +92,9 @@ def install_provider_bridge(bus: Any) -> None:
     before an LLM request is sent. Idempotent: only the first bus in a process is
     bridged, matching the one active runtime.
 
-    Called by the extensions row, so a plugin that registers
-    ``api.on("before_provider_request", ...)`` reaches the transport.
+    Called by :func:`ctx.plugins.bootstrap.boot` once the composition is
+    mounted, so a plugin row that subscribes to ``before_provider_headers`` or
+    ``before_provider_request`` reaches the transport.
     """
     global _bridge_bus
     if _bridge_bus is not None:

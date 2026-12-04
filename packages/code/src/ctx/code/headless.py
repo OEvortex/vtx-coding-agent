@@ -1,6 +1,6 @@
 """``vx -p``: one prompt, one answer, no alternate screen.
 
-Ports the behaviour the TUI already relies on -- extensions, agents, tools,
+Ports the behaviour the TUI already relies on -- plugins, agents, tools,
 provider resolution, session persistence -- onto a plain stdout/stderr run.
 The transcript stays quiet on purpose: answers go to stdout, diagnostics to
 stderr, so ``vx -p ... > file`` is pipeable.
@@ -24,7 +24,6 @@ from ctx.protocol.types import StopReason
 if TYPE_CHECKING:
     from ctx.ai.base import AuthMode
     from ctx.core.events import Event
-    from ctx.plugins.extensions import LoadedExtensions
 
 _EXIT_CODES = {StopReason.STOP: 0, StopReason.ERROR: 1, StopReason.LENGTH: 3}
 _TOOL_WIDTH = 96
@@ -108,7 +107,6 @@ async def run_headless(
     base_url: str | None,
     openai_compat_auth_mode: AuthMode | None,
     anthropic_compat_auth_mode: AuthMode | None,
-    loaded_extensions: LoadedExtensions | None = None,
     active_agent_name: str | None = None,
     agent_files: list[str] | None = None,
     auto_discover_agents: bool = True,
@@ -117,7 +115,8 @@ async def run_headless(
     from ctx.agent.agents import AgentRegistry, load_all_agents
     from ctx.agent.runtime import ConversationRuntime
     from ctx.core.session_retention import prune_in_background
-    from ctx.plugins.extensions import load_for_runtime
+    from ctx.plugins.bootstrap import active_host
+    from ctx.plugins.bus import ExtensionBus
 
     prompt = resolve_prompt(prompt_arg, stdin=sys.stdin)
     if not prompt:
@@ -163,15 +162,15 @@ async def run_headless(
         print(f"warning: agent {desired!r} not found; running without one", file=sys.stderr)
 
     tools = ctx.code.tools.get_tools()
-    loaded = loaded_extensions or load_for_runtime(cwd=os.getcwd())
-    for err in loaded.errors:
-        print(f"extension error: {err}", file=sys.stderr)
-    extra_tools = list(loaded.list_extension_tools())
+    # The active agent's local tools join the set the same way the TUI's agent
+    # switch composes them; without this a headless run would miss them.
     if agent_registry.active is not None:
-        extra_tools.extend(agent_registry.active.local_tools.values())
-        extra_tools.extend(loaded.local_tools_for(agent_registry.active.definition.name))
-    if extra_tools:
-        tools = [*tools, *extra_tools]
+        extra = list(agent_registry.active.local_tools.values())
+        if extra:
+            tools = [*tools, *extra]
+    # The composition's event hub, in the bus shape the agent loop expects.
+    host = active_host()
+    bus = ExtensionBus(host.hub) if host is not None else None
 
     runtime = ConversationRuntime(
         cwd=os.getcwd(),
@@ -183,17 +182,15 @@ async def run_headless(
         tools=tools,
         openai_compat_auth_mode=openai_compat_auth_mode or config.llm.auth.openai_compat,
         anthropic_compat_auth_mode=anthropic_compat_auth_mode or config.llm.auth.anthropic_compat,
-        extensions=loaded.bus,
+        extensions=bus,
         agent_registry=agent_registry,
         active_agent=agent_registry.active,
-        agent_extensions=list(loaded.extensions),
     )
-    runtime.set_loaded_extensions(loaded)
 
     from ctx.agent.hooks.bridge import HookBridge
 
     hook_bridge = HookBridge(
-        bus=loaded.bus,
+        bus=bus,
         project_path=Path.cwd() / ".ctx" / "hooks.yml",
         global_path=Path.home() / ".ctx" / "hooks.yml",
     )
@@ -221,22 +218,24 @@ async def run_headless(
         print("error: agent initialization failed", file=sys.stderr)
         return 2
     try:
-        await loaded.bus.emit(
-            "session_start",
-            cwd=str(Path.cwd()),
-            session_id=runtime.session.id if runtime.session else "",
-        )
+        if bus is not None:
+            await bus.emit(
+                "session_start",
+                cwd=str(Path.cwd()),
+                session_id=runtime.session.id if runtime.session else "",
+            )
         return _exit_code(await render_run(agent.run(prompt), verbose=verbose))
     finally:
         with contextlib.suppress(BaseException):
             mcp_task.cancel()
             await mcp_task
-        with contextlib.suppress(Exception):
-            await loaded.bus.emit(
-                "session_end",
-                cwd=str(Path.cwd()),
-                session_id=runtime.session.id if runtime.session else "",
-            )
+        if bus is not None:
+            with contextlib.suppress(Exception):
+                await bus.emit(
+                    "session_end",
+                    cwd=str(Path.cwd()),
+                    session_id=runtime.session.id if runtime.session else "",
+                )
         with contextlib.suppress(Exception):
             from ctx.code.swarm.engine import close_all_engines
 
