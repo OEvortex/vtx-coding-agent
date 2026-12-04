@@ -1,64 +1,65 @@
-# ctx-agent
+# vx
 
-**A coding agent that lives in your terminal.**
+A minimal coding agent built on the [ctx](https://github.com/OEvortex/ctx-coding-agent) harness (`ctx-sdk` + `ctx-agent`) with its own terminal UI. Same agent runtime as ctx — sessions, providers, tools, permissions — in a smaller, keyboard-first package.
 
-[![PyPI version](https://img.shields.io/pypi/v/ctx-agent.svg)](https://pypi.org/project/ctx-agent/)
-[![Python](https://img.shields.io/pypi/pyversions/ctx-agent.svg)](https://pypi.org/project/ctx-agent/)
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
+Requires Python 3.12+.
 
-`ctx-agent` is the coding agent product built on the [ctx-sdk](https://pypi.org/project/ctx-sdk/) harness. It provides a keyboard-driven TUI, a headless CLI for scripts and CI, built-in tools, and the `ctx` console script.
-
-## Quick start
+## Install and run
 
 ```bash
-pip install ctx-agent
+uv tool install vx        # or: pipx install vx / pip install vx
 
-ctx                              # terminal UI
-ctx -p "add tests for ctx.git"   # headless, one task, then exit
+vx                        # terminal UI
+vx -p "fix the failing test"   # headless: one prompt, one answer, exit
 ```
 
-Python 3.12 or newer. The console script is `ctx`.
+Connect a model with `--provider`/`--model`, or export a provider key (`ANTHROPIC_API_KEY`, etc.) and start. Resume work with `ctx`-style session commands inside the TUI (`/session`, `/tree`, `/handoff`).
 
-Connect a model with `--provider` and `--model`, or export a key and start:
+## Headless mode
 
-```bash
-export ANTHROPIC_API_KEY=sk-ant-...
-ctx --provider anthropic --model claude-sonnet-4-20250514
-```
+`vx -p <prompt>` (or `vx -p` / `vx -p -` to read the prompt from stdin) runs one turn without the alternate screen: the answer goes to stdout, diagnostics to stderr, so it pipes cleanly. `--verbose` prints each tool call to stderr.
 
-Resume a session with `ctx -c`, or a specific one with `ctx -r <id>`.
+Approvals cannot be answered headlessly — every tool approval is denied and agent questions get an empty response — so run with the permission mode you intend.
 
-## Features
+Exit codes:
 
-- **Interactive TUI** — keyboard-driven terminal interface with session management
-- **Headless CLI** — run tasks non-interactively for scripts and CI pipelines
-- **Built-in tools** — `read`, `apply_patch`, `bash`, `grep`, `skill`, `todo`, `web`, `ask_user`, `codemode`, `delegate_subagent`
-- **67 LLM providers** — supports Anthropic, OpenAI, and 60+ more via provider catalog
-- **Durable sessions** — resume, fork, and revert turns with snapshots
-- **Plugin system** — every subsystem is replaceable via plugin composition
-- **MCP client** — connect to Model Context Protocol servers
-- **Self-extending** — ships a skill that teaches the model how to add new capabilities
+| Code | Meaning |
+|---|---|
+| 0 | Finished (`StopReason.STOP`) |
+| 1 | Error, interrupted, or any other stop reason |
+| 2 | Empty prompt, provider error, or agent init failure |
+| 3 | Output hit the length limit (`StopReason.LENGTH`) |
 
-## CLI commands
+## Environment variables
 
-```bash
-ctx                                    # interactive TUI
-ctx -p "explain this repo"             # one prompt, then exit
-ctx -p - < prompt.md                   # prompt from stdin
-ctx --continue                         # resume the most recent session
-ctx --resume 4f2a                      # resume a specific session
-ctx acp                                # Agent Client Protocol server
-ctx update                             # self-update to latest PyPI release
-ctx auth status                        # check authentication status
-ctx models list                        # list available models
-ctx config list|get|set                # manage configuration
-ctx plugin ...                         # manage plugins
-```
+| Variable | Effect |
+|---|---|
+| `VX_AGENT` | Active agent profile for headless runs (falls back to last selection / config default) |
+| `VX_THEME` / `FX_THEME` | Pin the TUI palette by name at startup |
+| `VX_BOOT_TRACE` | Path to a file; each boot phase appends a timestamp for startup-latency measurement |
+| `VX_DEBUG_FRAME` | Path to a file; every rendered frame is appended as JSON for debugging the TUI |
+| `VX_AMBIGUOUS_WIDTH` | `wide`/`narrow`: how the terminal draws East-Asian-Ambiguous glyphs (`·`, `─`, `│`, `→`, `●`), which every rule and border vx prints is made of. Normally measured at startup by asking the terminal for its cursor position around one glyph, then remembered per terminal in `vx-prefs.json` (refreshed monthly), falling back to a CJK `LC_ALL`/`LC_CTYPE`/`LANG` signal. Set it to skip all of that |
+| `VX_UPDATE_USE_PIP` | Set to force `/update` down the `pip install --upgrade vx` path |
+
+`VTX_PET_SHEET` / `VTX_PETS_DIR` configure the animated-pet graphics prototype (`pet.py`, `pet_demo.py`); they are a development demo, not shipped UI surface.
+
+## Demos
+
+Each of these is a standalone program that drives one part of `vx.tui` against a real terminal:
+
+| Command | What it shows |
+|---|---|
+| `uv run python demo.py` | the swarm board (`vx.tui.swarm`) with a simulated room: live tool calls, durations, a `needs you` approval |
+| `uv run python html_demo.py` | the HTML/CSS renderer, page by page |
+| `uv run python markdown_demo.py` | the markdown renderer over a long document |
+| `uv run python pet_demo.py` | sprite-sheet animation across the cell and pixel graphics backends |
 
 ## Documentation
 
-Full reference at [github.com/OEvortex/ctx-coding-agent](https://github.com/OEvortex/ctx-coding-agent).
-
-## License
-
-[Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0.html)
+- [docs/commands.md](docs/commands.md) — every slash command, aliases, and the command router
+- [docs/keybindings.md](docs/keybindings.md) — the composer's full key map
+- [docs/tools.md](docs/tools.md) — the built-in tool surface
+- [docs/swarm.md](docs/swarm.md) — parallel agents on a shared board
+- [docs/permissions.md](docs/permissions.md) — ask/auto modes, grants, and gating
+- [docs/skills.md](docs/skills.md) — bundled and on-disk skill discovery
+- [CHANGELOG.md](CHANGELOG.md) — release notes

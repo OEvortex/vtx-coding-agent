@@ -14,9 +14,6 @@ resolution-markers = [
 members = [
     "ctx-agent",
     "ctx-sdk",
-    "ctx-term",
-    "vtx-coding-agent",
-    "vx",
 ]
 overrides = [{ name = "aiofiles", specifier = ">=25.1.0" }]
 
@@ -522,16 +519,10 @@ version = "0.1.0"
 source = { editable = "packages/code" }
 dependencies = [
     { name = "ctx-sdk" },
-    { name = "ctx-term" },
-    { name = "textual" },
 ]
 
 [package.metadata]
-requires-dist = [
-    { name = "ctx-sdk", editable = "packages/ctx" },
-    { name = "ctx-term", editable = "packages/term" },
-    { name = "textual", specifier = ">=8.0.0" },
-]
+requires-dist = [{ name = "ctx-sdk", editable = "packages/ctx" }]
 
 [[package]]
 name = "ctx-sdk"
@@ -574,7 +565,7 @@ requires-dist = [
     { name = "aiohttp", specifier = ">=3.13.3" },
     { name = "chardet", specifier = ">=3.0.2,<6.0.0" },
     { name = "cryptography", marker = "extra == 'gh-app'", specifier = ">=41.0" },
-    { name = "ctx-term", marker = "extra == 'term'", editable = "packages/term" },
+    { name = "ctx-term", marker = "extra == 'term'", specifier = ">=0.1.0" },
     { name = "curl-cffi", specifier = ">=0.15.0" },
     { name = "filelock", specifier = ">=3.25.2" },
     { name = "hammett", specifier = ">=0.10.0" },
@@ -598,18 +589,15 @@ provides-extras = ["term", "gh-app"]
 [[package]]
 name = "ctx-term"
 version = "0.1.0"
-source = { editable = "packages/term" }
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "ctx-sdk" },
     { name = "rich" },
     { name = "textual" },
 ]
-
-[package.metadata]
-requires-dist = [
-    { name = "ctx-sdk", editable = "packages/ctx" },
-    { name = "rich", specifier = ">=13.0.0" },
-    { name = "textual", specifier = ">=8.0.0" },
+sdist = { url = "https://files.pythonhosted.org/packages/05/e7/371a6e8be7875c7832cf3f82f99a6d42a69bcf8ab633a8f8be563185c34c/ctx_term-0.1.0.tar.gz", hash = "sha256:7c67f7b4e82628b667e280b8b666ebadeca62836851af6af984873d0073e0ff2", size = 97441, upload-time = "2026-11-24T05:54:15.107Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/35/6c/fd2a02e987217f9c1efbadb66b0d56259c10de37c9dfb385db6049d99fef/ctx_term-0.1.0-py3-none-any.whl", hash = "sha256:c72936722fe7c37fe521bb1a6ae2c045aaa5857bd1d3dda2fb4171057e207447", size = 107456, upload-time = "2026-11-24T05:54:13.752Z" },
 ]
 
 [[package]]
@@ -1907,38 +1895,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/c7/24/5f1b3bdffd70275f6661c76461e25f024d5a38a46f04aaca912426a2b1d3/urllib3-2.6.3.tar.gz", hash = "sha256:1b62b6884944a57dbe321509ab94fd4d3b307075e0c2eae991ac71ee15ad38ed", size = 435556, upload-time = "2026-01-07T16:24:43.925Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/39/08/aaaad47bc4e9dc8c725e68f9d04865dbcb2052843ff09c97b08904852d84/urllib3-2.6.3-py3-none-any.whl", hash = "sha256:bf272323e553dfb2e87d9bfd225ca7b0f467b919d7bbd355436d3fd37cb0acd4", size = 131584, upload-time = "2026-01-07T16:24:42.685Z" },
-]
-
-[[package]]
-name = "vtx-coding-agent"
-version = "2.0.0"
-source = { editable = "packages/vtx-coding-agent" }
-dependencies = [
-    { name = "ctx-agent" },
-    { name = "ctx-sdk" },
-    { name = "ctx-term" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "ctx-agent", editable = "packages/code" },
-    { name = "ctx-sdk", editable = "packages/ctx" },
-    { name = "ctx-term", editable = "packages/term" },
-]
-
-[[package]]
-name = "vx"
-version = "0.1.0"
-source = { editable = "packages/vx" }
-dependencies = [
-    { name = "ctx-agent" },
-    { name = "ctx-sdk" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "ctx-agent", editable = "packages/code" },
-    { name = "ctx-sdk", editable = "packages/ctx" },
 ]
 
 [[package]]

@@ -3,21 +3,12 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-only-include = ["src/ctx"]
-sources = ["src"]
-exclude = [
-    "src/ctx/code/builtin_skills/meta/ctx-self-extend/references/docs",
-]
-
-[tool.hatch.build]
-artifacts = []
+packages = ["src/vx"]
 
 [project]
 name = "ctx-agent"
 version = "0.1.0"
-description = "Coding agent product built on the ctx harness: Textual TUI, headless CLI, session management, and the ctx console script."
-requires-python = ">=3.12"
-keywords = ["coding-agent", "tui", "cli", "llm"]
+description = "Minimal coding agent built on the ctx harness with its own terminal UI."
 license = "Apache-2.0"
 authors = [
     { name = "OEvortex" },
@@ -25,12 +16,15 @@ authors = [
 readme = "README.md"
 homepage = "https://github.com/OEvortex/ctx-coding-agent"
 repository = "https://github.com/OEvortex/ctx-coding-agent"
+requires-python = ">=3.12"
+keywords = ["coding-agent", "tui", "cli", "llm"]
 dependencies = [
     "ctx-sdk>=0.1.0",
-    "ctx-term>=0.1.0",
-    "textual>=8.0.0",
 ]
 
 [project.scripts]
-ctx = "ctx.code.cli:main"
+ctx = "vx.cli:main"
+vx = "vx.cli:main"
 
+[tool.uv.sources]
+ctx-sdk = { workspace = true }

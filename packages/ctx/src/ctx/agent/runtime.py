@@ -269,6 +269,13 @@ class ConversationRuntime:
         self._agent_extensions = list(agent_extensions or [])
 
         self.provider: BaseProvider | None = None
+        #: Providers replaced by ``switch_model`` whose ``aclose()`` hasn't run
+        #: yet. Holding the reference keeps a replaced provider's aiohttp
+        #: session from being GC'd as "Unclosed connector"; it's closed on
+        #: replacement (scheduled) and finally in ``close()``.
+        self._retired_providers: list[BaseProvider] = []
+        #: Scheduled ``aclose()`` tasks for retired providers (kept referenced).
+        self._provider_close_tasks: list[asyncio.Task] = []
         self.session: Session | None = None
         self.context: Context | None = None
 
@@ -621,6 +628,18 @@ class ConversationRuntime:
             except Exception:
                 log.exception("Provider aclose failed")
             self.provider = None
+        # Providers replaced by switch_model whose scheduled close hasn't run
+        # (or wasn't possible without a loop) still hold sessions; close them.
+        if self._provider_close_tasks:
+            await asyncio.gather(*list(self._provider_close_tasks), return_exceptions=True)
+            self._provider_close_tasks.clear()
+        retired = self._retired_providers
+        self._retired_providers = []
+        for provider in retired:
+            try:
+                await provider.aclose()
+            except Exception:
+                log.exception("Retired provider aclose failed")
         self._unwire_codemode()
 
         try:
@@ -1353,8 +1372,43 @@ class ConversationRuntime:
             self.agent = self._new_agent(self.provider, session)
         return session
 
+    def _retire_provider(self, provider: BaseProvider) -> None:
+        """Close a provider replaced by ``switch_model`` without blocking.
+
+        ``switch_model`` is synchronous, but ``aclose`` is async; schedule it
+        on the running loop (mirroring ``_pending_agent_event_tasks``) and keep
+        the provider referenced so it isn't GC'd before its session is closed.
+        With no running loop, defer closing to ``close()``.
+        """
+        if provider not in self._retired_providers:
+            self._retired_providers.append(provider)
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        task = loop.create_task(self._aclose_retired(provider))
+        self._provider_close_tasks.append(task)
+
+        def _done(
+            done_task: asyncio.Task, tasks: list[asyncio.Task] = self._provider_close_tasks
+        ) -> None:
+            with contextlib.suppress(ValueError):
+                tasks.remove(done_task)
+
+        task.add_done_callback(_done)
+
+    async def _aclose_retired(self, provider: BaseProvider) -> None:
+        try:
+            await provider.aclose()
+        except Exception:
+            log.exception("Retired provider aclose failed")
+        finally:
+            with contextlib.suppress(ValueError):
+                self._retired_providers.remove(provider)
+
     def switch_model(self, model: Model) -> None:
         previous_model = self.model
+        old_provider = self.provider
         current_api_type = self._current_provider_api_type()
         current_provider = (
             self.provider.config.provider or self.model_provider
@@ -1379,6 +1433,11 @@ class ConversationRuntime:
 
         if replacement_provider is not None:
             self.provider = replacement_provider
+            # The replaced provider may hold an open aiohttp session; dropping
+            # it without aclose() surfaces as aiohttp's "Unclosed connector"
+            # ResourceWarning. Close it without blocking this sync call.
+            if old_provider is not None and old_provider is not replacement_provider:
+                self._retire_provider(old_provider)
         elif self.provider:
             self.provider.config.model = model.effective_id
             self.provider.config.base_url = model.base_url
