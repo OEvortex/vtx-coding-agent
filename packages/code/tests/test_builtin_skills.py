@@ -21,7 +21,7 @@ def builtin_root() -> Path:
 
 def test_vx_registers_its_skills_package_at_import():
     """The registration is the whole mechanism: no register, no skills."""
-    import vx  # noqa: F401  -- importing the package is the registration
+    import ctx.code  # noqa: F401  -- importing the package is the registration
 
     assert "vx" in get_registered_skills_packages()
 
@@ -76,7 +76,7 @@ def test_the_skill_is_discoverable_from_an_unrelated_directory(tmp_path, monkeyp
 
 def test_the_skill_tool_can_load_it(tmp_path, monkeypatch):
     """The catalog names skills and the ``skill`` tool loads them: both must work."""
-    from vx.tools.skill import find_skill
+    from ctx.code.tools.skill import find_skill
 
     monkeypatch.setattr(skills_mod, "get_ctx_config_dir", lambda: tmp_path / "config")
     sync_builtin_skills("vx")
@@ -97,7 +97,7 @@ def test_a_project_skill_shadows_the_bundled_one(tmp_path, monkeypatch):
         "---\nname: swarm\ndescription: the repo's own swarm rules\n---\n\nlocal\n",
         encoding="utf-8",
     )
-    from vx.tools.skill import find_skill
+    from ctx.code.tools.skill import find_skill
 
     found = find_skill("swarm", str(tmp_path))
     assert found is not None
@@ -109,7 +109,7 @@ def test_the_skill_is_reachable_as_a_slash_command(tmp_path, monkeypatch):
     from types import SimpleNamespace
     from typing import cast
 
-    from vx.app import VxApp
+    from ctx.code.app import VxApp
 
     class Stub:
         _fd = -1

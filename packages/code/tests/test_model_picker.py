@@ -6,9 +6,9 @@ from typing import Any, cast
 
 import pytest
 from ctx.ai.models import ApiType, Model
-from vx.app import VxApp, _graft_commands
-from vx.commands import CommandsMixin
-from vx.tui import blocks, footer
+from ctx.code.app import VxApp, _graft_commands
+from ctx.code.commands import CommandsMixin
+from ctx.code.tui import blocks, footer
 
 
 @dataclass
@@ -185,7 +185,9 @@ def test_pick_applies_the_pending_effort_after_the_switch(monkeypatch):
 
     app.runtime = cast(Any, Runtime())
     model = _model()
-    monkeypatch.setattr("vx.commands.models.get_model", lambda model_id, provider=None: model)
+    monkeypatch.setattr(
+        "ctx.code.commands.models.get_model", lambda model_id, provider=None: model
+    )
     app._select_model = lambda model: calls.append("switch")  # type: ignore[method-assign]
     app._pending_model_effort = "high"
     app._on_model_pick(footer.MenuItem("claude-x", "", "", "anthropic::claude-x"))
@@ -197,7 +199,7 @@ def _fake_limits(monkeypatch, levels_map):
     import threading
 
     from ctx.ai.context_length import TokenLimits
-    from vx.commands import models as model_commands
+    from ctx.code.commands import models as model_commands
 
     asked: list[tuple[str, str | None]] = []
 
@@ -245,7 +247,7 @@ def test_the_limits_lookup_happens_once_per_model(monkeypatch):
 def test_a_row_drawn_before_the_tables_land_is_not_memoized(monkeypatch):
     import threading
 
-    from vx.commands import models as model_commands
+    from ctx.code.commands import models as model_commands
 
     app = make_app()
     _menu(app, _model(thinking_level_map=None))
@@ -271,8 +273,8 @@ def _quiet(app, monkeypatch):
 
 
 def test_an_empty_scope_names_the_filter_instead_of_the_cache(monkeypatch):
+    from ctx.code.commands import models as model_commands
     from ctx.core.config import set_model_provider_filter
-    from vx.commands import models as model_commands
 
     app = make_app()
     # A fetch-only provider that has never been refreshed: an empty scope, not
@@ -291,7 +293,7 @@ def test_an_empty_scope_names_the_filter_instead_of_the_cache(monkeypatch):
 
 
 def test_hiding_every_model_is_named_as_such(monkeypatch):
-    from vx.commands import models as model_commands
+    from ctx.code.commands import models as model_commands
 
     app = make_app()
     monkeypatch.setattr(
@@ -315,8 +317,8 @@ def test_hiding_every_model_is_named_as_such(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_a_refresh_that_fills_nothing_for_the_filter_says_so(monkeypatch):
+    from ctx.code.commands import models as model_commands
     from ctx.core.config import set_model_provider_filter
-    from vx.commands import models as model_commands
 
     app = make_app()
     monkeypatch.setattr(model_commands, "DYNAMIC_PROVIDERS", {"kilo": object()})
@@ -345,7 +347,7 @@ def test_a_thinking_model_without_a_ladder_is_marked_fixed(monkeypatch):
 def test_a_model_with_a_ladder_needs_no_note(monkeypatch):
     import threading
 
-    from vx.commands import models as model_commands
+    from ctx.code.commands import models as model_commands
 
     app = make_app()
     _menu(app, _model())  # the fixture carries a real map

@@ -1,9 +1,7 @@
-# ``ctx.term``, ``ctx.code``, ``ctx.mcp`` and ``ctx.codemode`` are shared
-# namespace packages spread across the three source roots. ty stops at the
-# first regular ``ctx`` package, so packages/ctx/src/ctx contains symlinked
-# views of those four subpackages purely for module resolution. They are
-# excluded from ruff and from the built distributions; the real modules live
-# under packages/code/src and packages/term/src.
+# ``ctx`` is a namespace package rooted at packages/ctx/src/ctx. The legacy
+# term/code/mcp/codemode subpackages were consolidated into ``ctx.code``
+# under packages/code/src/ctx/code; the old symlink views of them are
+# kept only where they still resolve.
 [src]
 exclude = [
     ".venv/",
@@ -13,5 +11,4 @@ exclude = [
 extra-paths = [
     "packages/ctx/src",
     "packages/code/src",
-    "packages/term/src",
 ]

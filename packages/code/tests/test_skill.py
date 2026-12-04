@@ -2,9 +2,9 @@
 
 import pytest
 from ctx.agent.context.skills import Skill
+from ctx.code.tools import skill as skill_mod
+from ctx.code.tools.skill import SkillParams, SkillTool, find_skill
 from ctx.protocol.types import ToolResult
-from vx.tools import skill as skill_mod
-from vx.tools.skill import SkillParams, SkillTool, find_skill
 
 
 @pytest.fixture

@@ -5,8 +5,8 @@ from __future__ import annotations
 import time
 
 import pytest
-from vx import pet as petmod
-from vx.pet import (
+from ctx.code import pet as petmod
+from ctx.code.pet import (
     MOTIONS,
     ORDER,
     GenericPet,
@@ -18,8 +18,8 @@ from vx.pet import (
     key_flat_background,
     looks_like_sheet,
 )
-from vx.tui.graphics import png
-from vx.tui.graphics.gif import Gif
+from ctx.code.tui.graphics import png
+from ctx.code.tui.graphics.gif import Gif
 
 
 def sheet_png(cols: int = 8, rows: int = 11) -> bytes:

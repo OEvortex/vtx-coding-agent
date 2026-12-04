@@ -4,11 +4,11 @@ import asyncio
 from typing import cast
 
 import pytest
-from vx import prefs
-from vx.app import VxApp
-from vx.jobs import REGISTRY, Job
-from vx.tui import ansi, blocks, panels
-from vx.tui.terminal import Terminal
+from ctx.code import prefs
+from ctx.code.app import VxApp
+from ctx.code.jobs import REGISTRY, Job
+from ctx.code.tui import ansi, blocks, panels
+from ctx.code.tui.terminal import Terminal
 
 
 class StubTerminal:
@@ -172,7 +172,7 @@ def test_the_drawer_sits_over_the_transcript_and_leaves_the_panel_alone():
 
 
 def panels_job_row():
-    from vx.tui.sidebar import JobRow
+    from ctx.code.tui.sidebar import JobRow
 
     return JobRow("j1", "npm run dev", "running", "3s")
 

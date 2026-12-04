@@ -2,9 +2,9 @@
 
 import re
 
-from vx.tui import markdown
-from vx.tui.latex import preprocess_latex
-from vx.tui.latex.display import DISPLAY_BREAK, render_display
+from ctx.code.tui import markdown
+from ctx.code.tui.latex import preprocess_latex
+from ctx.code.tui.latex.display import DISPLAY_BREAK, render_display
 
 _STRIP = re.compile(r"\x1b\[[0-9;]*m")
 
@@ -36,6 +36,7 @@ class TestMatrixGrid:
 
     def test_columns_are_padded_to_a_shared_width(self):
         lines = render_display(r"\begin{matrix} x & 100 \\ longcell & y \end{matrix}")
+        assert lines is not None
         # The second column starts at the same offset on both rows.
         assert lines[0].index("100") == lines[1].index("y")
 
@@ -125,10 +126,10 @@ class TestPrefixedEnvironment:
 
 
 class TestBoxModel:
-    """Unit tests for the KaTeX-style primitives in ``vx.tui.latex.boxes``."""
+    """Unit tests for the KaTeX-style primitives in ``ctx.code.tui.latex.boxes``."""
 
     def test_spacer_box_is_nbsp_glue(self):
-        from vx.tui.latex.boxes import spacer_box
+        from ctx.code.tui.latex.boxes import spacer_box
 
         box = spacer_box(3)
         assert box.width == 3
@@ -136,7 +137,7 @@ class TestBoxModel:
         assert spacer_box(0).width == 0
 
     def test_hbox_aligns_on_baseline(self):
-        from vx.tui.latex.boxes import frac_box, hbox, text_box
+        from ctx.code.tui.latex.boxes import frac_box, hbox, text_box
 
         box = hbox([text_box("x"), frac_box(text_box("a"), text_box("b"))])
         assert box.height == 3
@@ -145,7 +146,7 @@ class TestBoxModel:
         assert box.lines[1].startswith("x─")
 
     def test_delimited_box_stretches_parens(self):
-        from vx.tui.latex.boxes import delimited_box, stack_box, text_box
+        from ctx.code.tui.latex.boxes import delimited_box, stack_box, text_box
 
         body = stack_box(text_box("top"), text_box("bot"))
         box = delimited_box(body)
@@ -154,7 +155,7 @@ class TestBoxModel:
         assert box.lines[1].startswith("⎝") and box.lines[1].endswith("⎠")
 
     def test_delimited_box_keeps_body_baseline(self):
-        from vx.tui.latex.boxes import delimited_box, frac_box, text_box
+        from ctx.code.tui.latex.boxes import delimited_box, frac_box, text_box
 
         body = frac_box(text_box("a"), text_box("b"))
         box = delimited_box(body)
@@ -162,7 +163,7 @@ class TestBoxModel:
         assert box.width == body.width + 2
 
     def test_binomial_box_wraps_stack_in_parens(self):
-        from vx.tui.latex.boxes import binomial_box, text_box
+        from ctx.code.tui.latex.boxes import binomial_box, text_box
 
         box = binomial_box(text_box("n"), text_box("k"))
         assert box.height == 3  # top, rule, bottom — parens stretch across them
@@ -171,14 +172,14 @@ class TestBoxModel:
         assert box.lines[2] == "⎝k⎠"
 
     def test_binomial_without_parens_is_bare_stack(self):
-        from vx.tui.latex.boxes import binomial_box, text_box
+        from ctx.code.tui.latex.boxes import binomial_box, text_box
 
         box = binomial_box(text_box("n"), text_box("k"), parens=False)
         assert box.height == 3
         assert "─" in box.lines[1]
 
     def test_align_box_columns_line_up(self):
-        from vx.tui.latex.boxes import align_box, text_box
+        from ctx.code.tui.latex.boxes import align_box, text_box
 
         rows = [[text_box("x"), text_box("= 1")], [text_box("long"), text_box("= 2")]]
         box = align_box(rows)
@@ -186,7 +187,7 @@ class TestBoxModel:
         assert lines[0].index("=") == lines[1].index("=")
 
     def test_align_box_handles_uneven_rows(self):
-        from vx.tui.latex.boxes import align_box, text_box
+        from ctx.code.tui.latex.boxes import align_box, text_box
 
         box = align_box([[text_box("a"), text_box("b")], [text_box("c")]])
         lines = [line.replace(" ", " ").rstrip() for line in box.lines]
@@ -194,7 +195,7 @@ class TestBoxModel:
         assert len(box.lines) == 2
 
     def test_vbox_stacks_with_gap(self):
-        from vx.tui.latex.boxes import text_box, vbox
+        from ctx.code.tui.latex.boxes import text_box, vbox
 
         box = vbox([text_box("a"), text_box("b")], gap=1)
         assert box.height == 3

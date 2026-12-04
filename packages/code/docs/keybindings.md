@@ -1,6 +1,6 @@
 # Key bindings
 
-The composer's full key map, as listed under the commands in `/help` (`KEY_BINDINGS` in `packages/vx/src/vx/commands/__init__.py`). Rows marked *Keys* in `/help` are reference only — selecting one does not fill the composer.
+The composer's full key map, as listed under the commands in `/help` (`KEY_BINDINGS` in `packages/code/src/ctx/code/commands/__init__.py`). Rows marked *Keys* in `/help` are reference only — selecting one does not fill the composer.
 
 ## Swarm board
 

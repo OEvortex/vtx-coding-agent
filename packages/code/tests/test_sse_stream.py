@@ -7,6 +7,7 @@ detection is that silence is the bug.
 """
 
 import asyncio
+from typing import Any, cast
 
 import pytest
 from ctx.ai.sdk._sse import SSEState, iter_sse_json
@@ -31,7 +32,7 @@ class FakeResponse:
 
 async def chunks(pieces: list[bytes], state: SSEState | None = None) -> list[dict]:
     state = state if state is not None else SSEState()
-    stream = iter_sse_json(FakeResponse(pieces), state)
+    stream = iter_sse_json(cast(Any, FakeResponse(pieces)), state)
     return [chunk async for chunk in _openai_stream_chunks(stream, state=state)]
 
 

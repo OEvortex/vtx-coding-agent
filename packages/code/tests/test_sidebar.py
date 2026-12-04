@@ -4,14 +4,14 @@ import asyncio
 from typing import cast
 
 import pytest
+from ctx.code import prefs
+from ctx.code.app import VxApp, _job_rows
+from ctx.code.jobs import REGISTRY, Job
+from ctx.code.tui import ansi, blocks
+from ctx.code.tui.sidebar import JobRow, Sidebar, Todo, sidebar_cols
+from ctx.code.tui.terminal import Terminal
 from ctx.core.events import ToolResultEvent
 from ctx.protocol.types import TextContent, ToolResultMessage
-from vx import prefs
-from vx.app import VxApp, _job_rows
-from vx.jobs import REGISTRY, Job
-from vx.tui import ansi, blocks
-from vx.tui.sidebar import JobRow, Sidebar, Todo, sidebar_cols
-from vx.tui.terminal import Terminal
 
 
 class StubTerminal:
@@ -279,7 +279,7 @@ def test_clicking_a_terminal_row_is_not_swallowed_by_the_menu(monkeypatch):
     give_jobs(app, JobRow("j1", "npm run dev", "running", "2s"))
     app._draw(force=True)
     row = next(iter(app._sidebar.job_hits))
-    app._menu = object()
+    app._menu = {"kind": "test"}
     monkeypatch.setattr(app, "_menu_key", lambda _key: None)
 
     app._handle_key(f"mouse:left:{sidebar_x(app)}:{row + 1}")

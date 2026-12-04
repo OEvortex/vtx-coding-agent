@@ -2,8 +2,8 @@
 
 import re
 
-from vx.tui import markdown
-from vx.tui.latex import DISPLAY_BREAK, preprocess_latex
+from ctx.code.tui import markdown
+from ctx.code.tui.latex import DISPLAY_BREAK, preprocess_latex
 
 _STRIP = re.compile(r"\x1b\[[0-9;]*m")
 

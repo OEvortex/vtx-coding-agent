@@ -4,8 +4,8 @@ import base64
 import sys
 
 import pytest
-from vx import attachments
-from vx.attachments import Attachment, describe, image_paths_in
+from ctx.code import attachments
+from ctx.code.attachments import Attachment, describe, image_paths_in
 
 
 def _png_bytes() -> bytes:

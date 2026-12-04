@@ -1,7 +1,7 @@
 """Coverage for commands added in the single-pass latex.py rewrite."""
 
 import pytest
-from vx.tui.latex import preprocess_latex
+from ctx.code.tui.latex import preprocess_latex
 
 
 class TestBoldMath:

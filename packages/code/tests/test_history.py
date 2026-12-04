@@ -1,7 +1,7 @@
 """Prompt history: load/save/append against the ctx store."""
 
 import pytest
-from vx import history
+from ctx.code import history
 
 
 class FakeStore:

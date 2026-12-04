@@ -1,8 +1,7 @@
 """apply_patch: diff helpers, param coercion and the three edit ops."""
 
 import pytest
-from pydantic import ValidationError
-from vx.tools.apply_patch import (
+from ctx.code.tools.apply_patch import (
     ApplyPatchParams,
     ApplyPatchTool,
     PatchOp,
@@ -10,6 +9,7 @@ from vx.tools.apply_patch import (
     generate_diff,
     generate_diff_preview,
 )
+from pydantic import ValidationError
 
 
 class TestGenerateDiff:

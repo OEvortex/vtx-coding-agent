@@ -5,9 +5,9 @@ import time
 
 import pytest
 import pytest_asyncio
-from vx.jobs import REGISTRY
-from vx.notifications import NOTICES
-from vx.tools.bash import BashParams, BashTool
+from ctx.code.jobs import REGISTRY
+from ctx.code.notifications import NOTICES
+from ctx.code.tools.bash import BashParams, BashTool
 
 
 @pytest_asyncio.fixture(autouse=True)
@@ -44,7 +44,7 @@ class TestOutputShape:
         assert "err" in (result.result or "")
 
     def test_long_output_is_cut_with_agy_marker(self):
-        from vx.tools.bash import _agy_body
+        from ctx.code.tools.bash import _agy_body
 
         text = "\n".join(f"line{i}" for i in range(5000))
         body, cut = _agy_body(text)
@@ -93,7 +93,8 @@ class TestActions:
         await BashTool().execute(BashParams(command="sleep 30", background=True))
         result = await BashTool().execute(BashParams(action="kill", task_id="j1"))
         assert 'Task "j1" cancelled.' in (result.result or "")
-        assert REGISTRY.get("j1").status == "stopped"
+        job = REGISTRY.get("j1")
+        assert job is not None and job.status == "stopped"
 
     @pytest.mark.asyncio
     async def test_send_input_reaches_a_task_waiting_on_stdin(self):

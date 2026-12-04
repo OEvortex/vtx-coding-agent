@@ -150,7 +150,7 @@ def _script_callable(tool: BaseTool) -> bool:
     the next consumer has to remember.
     """
     try:
-        from ctx.mcp.exposure import SCRIPT_CALLABLE
+        from ctx.mcp.exposure import SCRIPT_CALLABLE  # ty: ignore[import-not-found]
     except ImportError:
         # ctx.mcp ships in ctx-agent; without it there are no exposure-tagged
         # tools, so nothing is script-callable.
@@ -284,7 +284,9 @@ class ConversationRuntime:
         # The todo tool ships in the coding-agent product (ctx-agent); a bare
         # ``ctx`` install simply has no todo list to refresh.
         try:
-            from ctx.code.tools.todo import register_todo_refresh
+            from ctx.code.tools.todo import (
+                register_todo_refresh,  # ty: ignore[missing-module-member]
+            )
         except ImportError:
             pass
         else:
@@ -643,7 +645,9 @@ class ConversationRuntime:
         self._unwire_codemode()
 
         try:
-            from ctx.code.tools.todo import unregister_todo_refresh
+            from ctx.code.tools.todo import (
+                unregister_todo_refresh,  # ty: ignore[missing-module-member]
+            )
         except ImportError:
             pass
         else:
@@ -739,7 +743,7 @@ class ConversationRuntime:
             # import would close the dependency loop. The package ships in
             # ctx-agent; a bare ctx-sdk install simply has no MCP integration.
             try:
-                from ctx.mcp.manager import McpManager
+                from ctx.mcp.manager import McpManager  # ty: ignore[import-not-found]
             except ImportError:
                 return None
 
@@ -842,7 +846,7 @@ class ConversationRuntime:
         by name.
         """
         try:
-            from ctx.mcp.exposure import declared_to_model
+            from ctx.mcp.exposure import declared_to_model  # ty: ignore[import-not-found]
         except ImportError:
             # No ctx.mcp: nothing carries an exposure tag, so every tool is
             # model-declared.
@@ -871,7 +875,7 @@ class ConversationRuntime:
         fixed to close.
         """
         try:
-            from ctx.mcp.exposure import SCRIPT_DISCOVERABLE
+            from ctx.mcp.exposure import SCRIPT_DISCOVERABLE  # ty: ignore[import-not-found]
         except ImportError:
             SCRIPT_DISCOVERABLE: frozenset[str] = frozenset()  # noqa: N806
 

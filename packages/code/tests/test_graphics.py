@@ -14,8 +14,8 @@ import re
 import tty
 
 import pytest
-from vx.tui import graphics
-from vx.tui.graphics import blocks, braille, gif, palette, png, protocols, quadrants
+from ctx.code.tui import graphics
+from ctx.code.tui.graphics import blocks, braille, gif, palette, png, protocols, quadrants
 
 
 def tiny_gif() -> bytes:

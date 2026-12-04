@@ -3,7 +3,7 @@
 import json
 
 import pytest
-from vx import prefs
+from ctx.code import prefs
 
 
 @pytest.fixture

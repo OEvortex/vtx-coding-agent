@@ -8,7 +8,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- **Bash runs a fresh process again** — the kept-open pty shell, `vx.terminals`,
+- **Bash runs a fresh process again** — the kept-open pty shell, `ctx.code.terminals`,
   the `t1` task ids and the `terminal` action are gone: every call is its own
   process tree, killed with the call, with `wait_ms` promoting it to a job
   (agy's `WaitMsBeforeAsync`) and `background=true` for anything that must
@@ -17,7 +17,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   command line is for.
 - **Fewer bash fields** — `daemon` (the same thing as `background`), `sandbox_network`,
   `timeout_notify` (a watcher nobody asked for) and `terminal` are gone.
-- **No sandbox** — `vx.sandbox`, the bwrap wrapper, `sandbox=true` and the
+- **No sandbox** — `ctx.code.sandbox`, the bwrap wrapper, `sandbox=true` and the
   `VX_BASH_SANDBOX` default are removed. `jobs` lost its `sandbox`/`network`
   plumbing with it.
 - **One board tool** — `post_message`, `read_board` and `swarm_wait` are now one
@@ -35,7 +35,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   in the foreground or as a background task. Dispatch machinery stays in the
   ctx harness (`ctx.agent.subagent`).
 - **Swarms** — `swarm` and `board` tools plus
-  `vx.swarm`: several real agents working in parallel, each its own conversation,
+  `ctx.code.swarm`: several real agents working in parallel, each its own conversation,
   coordinating through one append-only board (`board.jsonl`, `members.json`,
   `channels.json` in `~/…/swarms/<id>/`). Members park in `board{action:"wait"}`
   (free, no
@@ -62,7 +62,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   card with its model, channel, workspace and what it is doing right now, and the
   board feed underneath, bottom-anchored and filtered by channel. `⏎` on a member
   turns the right column into that member's own panel — its activity and its
-  posts — so "what is this one doing" never means scrolling. `vx.tui.swarm` holds
+  posts — so "what is this one doing" never means scrolling. `ctx.code.tui.swarm` holds
   the page; it reads a `SwarmView` snapshot, so it draws and is tested without a
   model. An empty conversation says how to start a swarm instead of showing a
   fake one.
@@ -73,7 +73,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   showing and hands the workers back to their own judgement; `swarm.approval_hook`
   is the seam, and a hook that fails or answers nothing never strands a worker.
 - **Built-in skills, shipped in the package** — `vx/builtin_skills/` is
-  registered into the harness by `register_skills_package("vx")` at import, the
+  registered into the harness by `register_skills_package("ctx.code")` at import, the
   same mechanism `ctx.code` uses: ctx copies the tree into `~/.ctx/skills` for
   reading and merges it into the prompt catalog and the `/` commands, so a skill
   arrives with the install and a project or user skill of the same name shadows

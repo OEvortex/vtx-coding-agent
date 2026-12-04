@@ -45,11 +45,11 @@ Exit codes:
 
 ## Demos
 
-Each of these is a standalone program that drives one part of `vx.tui` against a real terminal:
+Each of these is a standalone program that drives one part of `ctx.code.tui` against a real terminal:
 
 | Command | What it shows |
 |---|---|
-| `uv run python demo.py` | the swarm board (`vx.tui.swarm`) with a simulated room: live tool calls, durations, a `needs you` approval |
+| `uv run python demo.py` | the swarm board (`ctx.code.tui.swarm`) with a simulated room: live tool calls, durations, a `needs you` approval |
 | `uv run python html_demo.py` | the HTML/CSS renderer, page by page |
 | `uv run python markdown_demo.py` | the markdown renderer over a long document |
 | `uv run python pet_demo.py` | sprite-sheet animation across the cell and pixel graphics backends |

@@ -5,11 +5,11 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from vx.swarm import engine as engine_mod
-from vx.swarm.board import STOPPED, WAITING, WORKING, Board, MemberRow
-from vx.swarm.engine import SwarmEngine, SwarmError, close_all_engines, engine_for
-from vx.swarm.mentions import addressed, group_of, mentions
-from vx.tools.swarm import BoardParams, BoardTool, SwarmParams, SwarmTool
+from ctx.code.swarm import engine as engine_mod
+from ctx.code.swarm.board import STOPPED, WAITING, WORKING, Board, MemberRow
+from ctx.code.swarm.engine import SwarmEngine, SwarmError, close_all_engines, engine_for
+from ctx.code.swarm.mentions import addressed, group_of, mentions
+from ctx.code.tools.swarm import BoardParams, BoardTool, SwarmParams, SwarmTool
 
 # -- mentions ----------------------------------------------------------
 
@@ -389,7 +389,7 @@ class TestEngine:
     @pytest.mark.asyncio
     async def test_worker_bound_tools_share_the_coordinator_board(self, tmp_path):
         """A worker posting through its own tool instances lands on the same board."""
-        from vx.tools.swarm import board_tools
+        from ctx.code.tools.swarm import board_tools
 
         engine = make_engine(tmp_path)
         result = {}
@@ -749,7 +749,7 @@ class Approving:
 
 async def approving_member(tmp_path):
     """A real engine with one member whose agent asks to run a command."""
-    from vx.swarm.engine import SwarmEngine
+    from ctx.code.swarm.engine import SwarmEngine
 
     engine = SwarmEngine(_parent(tmp_path), root=tmp_path / "swarm")
     agent = Approving()
@@ -849,6 +849,6 @@ def _parent(tmp_path):
 
 
 def snapshot_from_engine(engine):
-    from vx.tui.swarm import snapshot_from_engine as take
+    from ctx.code.tui.swarm import snapshot_from_engine as take
 
     return take(engine)

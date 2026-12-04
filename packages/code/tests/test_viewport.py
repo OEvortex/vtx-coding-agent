@@ -2,8 +2,8 @@
 
 from dataclasses import dataclass
 
-from vx.tui import ansi, blocks
-from vx.tui.viewport import Viewport
+from ctx.code.tui import ansi, blocks
+from ctx.code.tui.viewport import Viewport
 
 
 @dataclass

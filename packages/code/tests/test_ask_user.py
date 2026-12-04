@@ -5,11 +5,11 @@ from dataclasses import dataclass
 from typing import cast
 
 import pytest
+from ctx.code.app import VxApp
+from ctx.code.tools.ask_user import AskUserParams, AskUserTool
+from ctx.code.tui import ansi, blocks
+from ctx.code.tui.terminal import Terminal
 from ctx.core import AskUserEvent, AskUserOption, AskUserQuestion, AskUserResponse
-from vx.app import VxApp
-from vx.tools.ask_user import AskUserParams, AskUserTool
-from vx.tui import ansi, blocks
-from vx.tui.terminal import Terminal
 
 
 @dataclass
@@ -232,7 +232,7 @@ def test_execute_is_never_reached():
 
 
 def test_the_tool_is_registered():
-    from vx.tools import DEFAULT_TOOLS, get_tools
+    from ctx.code.tools import DEFAULT_TOOLS, get_tools
 
     assert "ask_user" in DEFAULT_TOOLS
     assert [tool.name for tool in get_tools(["ask_user"])] == ["ask_user"]

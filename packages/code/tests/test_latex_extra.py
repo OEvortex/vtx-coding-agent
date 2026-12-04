@@ -1,7 +1,7 @@
 """Tests for extended LaTeX preprocessor capabilities."""
 
 import pytest
-from vx.tui.latex import preprocess_latex
+from ctx.code.tui.latex import preprocess_latex
 
 
 class TestMathAlphabets:

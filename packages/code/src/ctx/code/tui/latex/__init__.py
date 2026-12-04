@@ -1,0 +1,142 @@
+"""LaTeX math rendering for the vx TUI.
+
+Public surface
+--------------
+``preprocess_latex`` converts ``$...$`` / ``\\(...\\)`` / ``$$...$$`` /
+``\\[...\\]`` math in a block of markdown to Unicode (or ASCII), leaving
+fenced code untouched. Display blocks that contain a matrix, cases or aligned
+environment are laid out as a real grid by :func:`ctx.code.tui.latex.display.render_display`.
+"""
+
+from __future__ import annotations
+
+import re
+
+from .ascii import _ascii_fallback, _unicode_enabled
+from .convert import _convert_math
+from .display import DISPLAY_BREAK, render_display
+from .environments import (
+    _UNKNOWN_ENV_RE,
+    _convert_arrays,
+    _convert_cases,
+    _convert_generic_environments,
+    _convert_matrices,
+    _convert_text_environments,
+)
+
+__all__ = ["DISPLAY_BREAK", "preprocess_latex", "render_display"]
+
+_DISPLAY_DOLLAR_RE = re.compile(r"(?<!\\)\$\$(.+?)\$\$", re.DOTALL)
+_DISPLAY_BRACKET_RE = re.compile(r"\\\[(.+?)\\\]", re.DOTALL)
+_INLINE_DOLLAR_RE = re.compile(r"(?<!\$)(?<!\\)\$(?=\S)(.+?)(?<!\\)(?<!\s)\$(?!\$)")
+_INLINE_PAREN_RE = re.compile(r"\\\((.+?)\\\)", re.DOTALL)
+_FENCE_OPEN_RE = re.compile(r"(?m)^ {0,3}(`{3,}|~{3,})")
+#: Inline code spans shield their content from math conversion. Content may
+#: contain single newlines but not a blank line (which ends the paragraph).
+_CODE_SPAN_RE = re.compile(r"(`+)(?:(?!\n[ \t\r]*\n).)+?\1", re.DOTALL)
+_CODE_TOKEN_RE = re.compile(r"\x00vxcs(\d+)\x00")
+#: A body tempered against a nested ``\begin{`` so the *innermost* matrix
+#: matches first; ``_convert_matrices`` loops, letting the outer env see the
+#: already-converted inner one. A plain ``.*?`` stops at the first
+#: ``\end{pmatrix}`` and mangles same-name nesting.
+
+
+def _fence_spans(text: str) -> list[tuple[int, int]]:
+    """(start, end) spans of fenced code blocks.
+
+    A closing fence uses the same marker char, is at least as long as the
+    opener, and sits alone on its line (up to 3 leading spaces). An unclosed
+    opener runs to end of text.
+    """
+    spans = []
+    pos = 0
+    while (m := _FENCE_OPEN_RE.search(text, pos)) is not None:
+        marker = m.group(1)
+        close_re = re.compile(rf"(?m)^ {{0,3}}{re.escape(marker[0])}{{{len(marker)},}}[ \t]*\r?$")
+        c = close_re.search(text, m.end())
+        end = c.end() if c else len(text)
+        spans.append((m.start(), end))
+        pos = end
+    return spans
+
+
+def preprocess_latex(text: str, unicode: bool | None = None) -> str:
+    r"""Convert LaTeX math delimiters in *text* to Unicode, leaving code fences untouched.
+
+    Handles inline ``$...$``, ``\(...\)``, display ``$$...$$``, and ``\[...\]``.
+    Math inside fenced code blocks (`` ``` ``) is preserved verbatim.
+
+    Args:
+        unicode: If True, convert to Unicode (default behavior). If False, convert to
+            ASCII approximations. If None, auto-detect from environment.
+    """
+    effective_unicode = _unicode_enabled(unicode)
+
+    if "$" not in text and "\\(" not in text and "\\[" not in text and "\\begin{" not in text:
+        return text
+
+    def _display_body(body: str) -> str:
+        # Only Unicode terminals get the 2D grid: its bracket pieces have no
+        # ASCII form, so a limited terminal keeps the compact linear output.
+        lines = render_display(body) if effective_unicode else None
+        if lines:
+            return "\n\n" + DISPLAY_BREAK.join(lines) + "\n\n"
+        return "\n\n" + _convert_math(body) + "\n\n"
+
+    def _process_part(part: str) -> str:
+        # Code spans are literal: stash them so `$...$` / `\(...\)` inside
+        # backticks is not converted. Restored after all math processing.
+        code_spans: list[str] = []
+
+        def _stash(m: re.Match) -> str:
+            code_spans.append(m.group(0))
+            return f"\x00vxcs{len(code_spans) - 1}\x00"
+
+        part = _CODE_SPAN_RE.sub(_stash, part)
+        # Display blocks first: a matrix / cases / aligned body is laid out as a
+        # real grid here, before the linear env converters could flatten it.
+        if "$$" in part:
+            part = _DISPLAY_DOLLAR_RE.sub(lambda m: _display_body(m.group(1)), part)
+        if "\\[" in part:
+            part = _DISPLAY_BRACKET_RE.sub(lambda m: _display_body(m.group(1)), part)
+        if "\\begin{" in part:
+            # Bare environments (e.g. \begin{matrix}...\end{matrix}) convert too.
+            part = _convert_arrays(_convert_cases(_convert_matrices(part)))
+            # Bare display-math envs (equation/align/...) and text envs outside
+            # math delimiters convert as well.
+            part = _convert_generic_environments(part)
+            part = _convert_text_environments(part)
+            # Unknown envs (figure/table/verbatim/...) lose tags, keep body.
+            prev = None
+            while prev != part:
+                prev = part
+                part = _UNKNOWN_ENV_RE.sub(r"\2", part)
+        if "$" in part:
+            part = _INLINE_DOLLAR_RE.sub(lambda m: _convert_math(m.group(1)), part)
+        if "\\(" in part:
+            part = _INLINE_PAREN_RE.sub(lambda m: _convert_math(m.group(1)), part)
+        result = part
+        if not effective_unicode:
+            result = _ascii_fallback(result)
+        if code_spans:
+            result = _CODE_TOKEN_RE.sub(
+                lambda m: (
+                    code_spans[int(m.group(1))]
+                    if int(m.group(1)) < len(code_spans)
+                    else m.group(0)
+                ),
+                result,
+            )
+        return result
+
+    spans = _fence_spans(text)
+    if not spans:
+        return _process_part(text)
+    out = []
+    pos = 0
+    for start, end in spans:
+        out.append(_process_part(text[pos:start]))
+        out.append(text[start:end])
+        pos = end
+    out.append(_process_part(text[pos:]))
+    return "".join(out)

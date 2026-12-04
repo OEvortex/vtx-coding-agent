@@ -4,6 +4,7 @@ import asyncio
 import io
 
 import pytest
+from ctx.code.headless import _exit_code, _one_line, render_run, resolve_prompt
 from ctx.core.events import (
     AgentEndEvent,
     ErrorEvent,
@@ -12,7 +13,6 @@ from ctx.core.events import (
     TurnEndEvent,
 )
 from ctx.protocol.types import AssistantMessage, StopReason, TextContent
-from vx.headless import _exit_code, _one_line, render_run, resolve_prompt
 
 
 class TestResolvePrompt:

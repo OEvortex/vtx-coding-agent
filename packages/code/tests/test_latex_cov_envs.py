@@ -1,7 +1,7 @@
 """LaTeX environment coverage: generic env args, matrix internals, unknown envs."""
 
 import pytest
-from vx.tui.latex import preprocess_latex
+from ctx.code.tui.latex import preprocess_latex
 
 
 class TestGenericEnvArgs:

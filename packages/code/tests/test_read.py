@@ -1,7 +1,7 @@
 """Read tool: numbered output, ranges, and path formatting."""
 
 import pytest
-from vx.tools.read import PREVIEW_LINES, ReadParams, ReadTool, _strip_line_number
+from ctx.code.tools.read import PREVIEW_LINES, ReadParams, ReadTool, _strip_line_number
 
 
 class TestStripLineNumber:

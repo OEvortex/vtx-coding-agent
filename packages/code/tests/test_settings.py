@@ -1,12 +1,12 @@
 """The settings picker's recap rows, and the durations they name."""
 
-from ctx.core.config import config
-from vx.commands.settings import (
+from ctx.code.commands.settings import (
     RECAP_IDLE_CHOICES,
     SettingsCommands,
     recap_idle_label,
     recap_idle_seconds,
 )
+from ctx.core.config import config
 
 
 def rows() -> dict[str, str]:

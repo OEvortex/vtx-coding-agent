@@ -2,7 +2,7 @@
 
 import time
 
-from vx import brand
+from ctx.code import brand
 
 
 class TestBrand:
@@ -10,7 +10,7 @@ class TestBrand:
         assert brand.PROGRAM_NAME == "vx"
 
     def test_version_matches_pyproject(self):
-        # Keep in sync with packages/vx/pyproject.toml.
+        # Keep in sync with packages/code/pyproject.toml.
         assert brand.VERSION == "0.1.0"
 
     def test_italic_brand(self):
@@ -22,7 +22,7 @@ class TestGitBranchCache:
         # The hint row reads this every frame; blanking it while ``git status``
         # runs was the bottom-bar flicker, so an aged entry must keep serving
         # its last label until the worker lands a new one.
-        import vx.app as app
+        import ctx.code.app as app
 
         monkeypatch.setattr(app, "_read_git_branch", lambda cwd: "main*")
         app._BRANCH_STATE.clear()

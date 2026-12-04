@@ -1,6 +1,6 @@
 # Swarm
 
-Several real agents working in parallel on one task, each in its own conversation, coordinating through a shared append-only board. The machinery lives in `packages/vx/src/vx/swarm/` (`engine.py`, `board.py`, `mentions.py`); the model reaches it through two tools, `swarm` and `board`. The coordinator playbook is the bundled `swarm` skill (`builtin_skills/meta/swarm/SKILL.md`, also `/swarm`).
+Several real agents working in parallel on one task, each in its own conversation, coordinating through a shared append-only board. The machinery lives in `packages/code/src/ctx/code/swarm/` (`engine.py`, `board.py`, `mentions.py`); the model reaches it through two tools, `swarm` and `board`. The coordinator playbook is the bundled `swarm` skill (`builtin_skills/meta/swarm/SKILL.md`, also `/swarm`).
 
 ## The board
 
@@ -47,7 +47,7 @@ Workers auto-approve their own tool calls — except while the swarm board page 
 
 ## The board page
 
-`/board`, `alt+s`, or `left` on an empty composer opens `vx.tui.swarm`: a roster of member cards (model, channel, workspace, the tool call it is running now and how long it has held, calls made and failed), the channel strip, and an activity column. The column lists the room's own history — every tool call with its duration and result, interleaved with the board posts; `v` narrows it to posts only. `⏎` on a member shows its own panel: its stats, its tool calls, and its posts. The page renders an empty state when the conversation has no swarm.
+`/board`, `alt+s`, or `left` on an empty composer opens `ctx.code.tui.swarm`: a roster of member cards (model, channel, workspace, the tool call it is running now and how long it has held, calls made and failed), the channel strip, and an activity column. The column lists the room's own history — every tool call with its duration and result, interleaved with the board posts; `v` narrows it to posts only. `⏎` on a member shows its own panel: its stats, its tool calls, and its posts. The page renders an empty state when the conversation has no swarm.
 
-Workers report their tool calls to the page through `Member.activity` and `Member.current` in `swarm/engine.py` (`ToolStartEvent` / `ToolEndEvent` / `ToolResultEvent`), so the roster and the activity column are live rather than a summary written after the fact. `packages/vx/demo.py` drives the same page with a simulated room, which is the quickest way to see it without spending tokens.
+Workers report their tool calls to the page through `Member.activity` and `Member.current` in `swarm/engine.py` (`ToolStartEvent` / `ToolEndEvent` / `ToolResultEvent`), so the roster and the activity column are live rather than a summary written after the fact. `packages/code/demo.py` drives the same page with a simulated room, which is the quickest way to see it without spending tokens.
 

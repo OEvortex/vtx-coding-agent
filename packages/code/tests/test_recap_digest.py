@@ -48,7 +48,7 @@ class TestShape:
         out = digest(
             [
                 UserMessage(content="what does kill_all do in jobs.py?"),
-                *tool_step("read", "c1", {"path": "packages/vx/src/vx/jobs.py"}, body),
+                *tool_step("read", "c1", {"path": "packages/code/src/ctx/code/jobs.py"}, body),
             ]
         )
         assert "user: what does kill_all do in jobs.py?" in out

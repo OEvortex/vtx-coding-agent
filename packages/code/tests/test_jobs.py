@@ -3,7 +3,7 @@
 import asyncio
 
 import pytest
-from vx.jobs import Job, JobRegistry, _shell_code
+from ctx.code.jobs import Job, JobRegistry, _shell_code
 
 
 def make_job(status: str = "running", exit_code: int | None = None) -> Job:

@@ -2,10 +2,10 @@
 
 Run it from this directory:
 
-    cd packages/vx && uv run python demo.py
+    cd packages/code && uv run python demo.py
 
 Nothing here calls a model. The room is simulated — the point of the demo is the
-page it drives, :class:`vx.tui.swarm.SwarmBoard`, and the thing the page exists
+page it drives, :class:`ctx.code.tui.swarm.SwarmBoard`, and the thing the page exists
 to show: **what every agent is doing right now.** Each card carries the tool call
 its worker is running, the spinner, and how long it has held. The right column
 is the room's own history: every tool call with its duration and result,
@@ -30,11 +30,11 @@ import sys
 import time
 from dataclasses import dataclass, field
 
-from vx.tui import ansi, keys, theme
-from vx.tui import swarm as board_page
-from vx.tui.canvas import Painter
-from vx.tui.swarm import Ask, EventView, MemberView, PostView, SwarmBoard, SwarmView
-from vx.tui.terminal import Terminal
+from ctx.code.tui import ansi, keys, theme
+from ctx.code.tui import swarm as board_page
+from ctx.code.tui.canvas import Painter
+from ctx.code.tui.swarm import Ask, EventView, MemberView, PostView, SwarmBoard, SwarmView
+from ctx.code.tui.terminal import Terminal
 
 #: The demo redraws at a steady rate; the board's own animations are time based.
 FPS = 20

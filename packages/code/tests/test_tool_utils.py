@@ -3,7 +3,7 @@
 import asyncio
 
 import pytest
-from vx.tools._tool_utils import (
+from ctx.code.tools._tool_utils import (
     ToolCancelledError,
     communicate_or_cancel,
     shorten_path,

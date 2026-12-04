@@ -5,9 +5,9 @@ from types import SimpleNamespace
 from typing import cast
 
 import pytest
+from ctx.code.titles import clean_title, needs_title, seed, title_session
 from ctx.protocol.abc import BaseProvider
 from ctx.protocol.types import TextPart
-from vx.titles import clean_title, needs_title, seed, title_session
 
 
 def make_session(*texts: str, name: str | None = None, roles=None):

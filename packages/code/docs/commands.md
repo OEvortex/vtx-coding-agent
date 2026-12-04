@@ -1,6 +1,6 @@
 # Slash Commands
 
-Every slash command vx recognizes, what each does, its arguments, and whether it costs a model turn. The router is `CommandsMixin.handle_slash` in `packages/vx/src/vx/commands/__init__.py:155`.
+Every slash command vx recognizes, what each does, its arguments, and whether it costs a model turn. The router is `CommandsMixin.handle_slash` in `packages/code/src/ctx/code/commands/__init__.py:155`.
 
 Type `/` at the start of the input to see the command picker; it is built from `SLASH_COMMANDS` (`commands/__init__.py:33`), which lists each command's name, description, and a category shown in the picker's metadata column.
 
@@ -8,7 +8,7 @@ Type `/` at the start of the input to see the command picker; it is built from `
 
 | Kind | Where it comes from | Costs a model turn |
 |---|---|---|
-| Built-in command | mixins in `packages/vx/src/vx/commands/` | No |
+| Built-in command | mixins in `packages/code/src/ctx/code/commands/` | No |
 | Extension command | `all_commands` of the loaded ctx extensions | No |
 | Skill command | `register_cmd: true` in a `SKILL.md` frontmatter | Yes |
 
@@ -26,7 +26,7 @@ A command handler that raises is reported as `/<cmd> failed: <exc>` in the trans
 |---|---|---|
 | `/help` | | Open the command picker with commands, categories, and key bindings. Selecting a command fills the composer with `/<name> ` |
 | `/find` | `[query]` | Open the transcript search (same UI as ctrl+f), prefilled with the query |
-| `/quit` | | Exit vx. Aliases `/exit`, `/q` |
+| `/quit` | | Exit ctx.code. Aliases `/exit`, `/q` |
 
 ## Model
 

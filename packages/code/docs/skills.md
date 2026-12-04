@@ -4,15 +4,15 @@ How vx discovers and registers skills: what ships inside the package, how ctx's 
 
 ## What vx ships
 
-`packages/vx/src/vx/__init__.py` runs one line at import:
+`packages/code/src/ctx/code/__init__.py` runs one line at import:
 
 ```python
-register_skills_package("vx")
+register_skills_package("ctx.code")
 ```
 
 That tells ctx's skill system that the `vx` package owns a `builtin_skills/` directory. The call is eager on purpose: the loader builds the catalog during startup, before anything else in vx is imported, and a lazy registration would arrive after the catalog was built.
 
-vx's bundled skills live at `packages/vx/src/vx/builtin_skills/<category>/<skill>/SKILL.md`. There is exactly one today:
+vx's bundled skills live at `packages/code/src/ctx/code/builtin_skills/<category>/<skill>/SKILL.md`. There is exactly one today:
 
 | Skill | Category | `register_cmd` | Purpose |
 |---|---|---|---|
@@ -22,7 +22,7 @@ Because `register_cmd: true`, typing `/swarm <task>` in vx renders the skill bod
 
 ## How discovery works
 
-vx does not implement its own discovery; it rides ctx's. `register_skills_package("vx")` registers the package so ctx's `load_builtin_cmd_skills` walks `builtin_skills/` two levels deep (`<category>/<skill>/SKILL.md`) and merges the result into the prompt catalog behind the on-disk skills — a project or user skill with the same name wins.
+vx does not implement its own discovery; it rides ctx's. `register_skills_package("ctx.code")` registers the package so ctx's `load_builtin_cmd_skills` walks `builtin_skills/` two levels deep (`<category>/<skill>/SKILL.md`) and merges the result into the prompt catalog behind the on-disk skills — a project or user skill with the same name wins.
 
 The on-disk sources are ctx's, unchanged:
 

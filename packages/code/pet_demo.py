@@ -2,7 +2,7 @@
 
 Run it from this directory:
 
-    cd packages/vx && uv run python pet_demo.py
+    cd packages/code && uv run python pet_demo.py
 
 Point ``VTX_PET_SHEET`` at a Codex v2 spritesheet (8x11 cells of 192x208, from
 ``codex-anime-pets`` or chiikawa-dots-pets) and it animates with the recorded
@@ -17,19 +17,19 @@ animates one motion row as a sequence.
 
 Three things are being exercised here:
 
-* ``vx.tui.graphics.blocks`` — half blocks, one cell = two pixels. Works in
+* ``ctx.code.tui.graphics.blocks`` — half blocks, one cell = two pixels. Works in
   VS Code, GNOME Terminal, tmux, everywhere. This is what you will see unless
   your terminal speaks sixel or the kitty graphics protocol.
-* ``vx.tui.graphics.quadrants`` — four pixels per cell, twice the horizontal
+* ``ctx.code.tui.graphics.quadrants`` — four pixels per cell, twice the horizontal
   resolution for fonts that draw the quadrant block glyphs cleanly.
-* ``vx.tui.graphics.braille`` — eight dots (2x4) per cell, the sharpest
+* ``ctx.code.tui.graphics.braille`` — eight dots (2x4) per cell, the sharpest
   text-only path; needs a font with braille glyphs (FreeMono is a safe fallback).
-* ``vx.tui.graphics.protocols`` — the same pet drawn as real pixels, chosen by
+* ``ctx.code.tui.graphics.protocols`` — the same pet drawn as real pixels, chosen by
   the capability probe (DA1 sixel, ``CSI ?u`` kitty, env for iTerm2). Press
   ``g`` to cycle backends by hand. In VS Code, turn on
   ``terminal.integrated.enableImages`` so DA1 advertises sixel, then this is
   picked automatically; ``TERM=xterm-sixel`` is a fallback hint.
-* ``vx.pet`` — sprite-sheet playback, so a "block" is just a block that owns a
+* ``ctx.code.pet`` — sprite-sheet playback, so a "block" is just a block that owns a
   ``Pet`` and asks it for rows.
 
 Keys: ``←``/``→`` run left/right · ``space`` next motion · ``1``-``9``/``0`` jump
@@ -45,7 +45,7 @@ import subprocess
 import sys
 import time
 
-from vx.pet import (
+from ctx.code.pet import (
     ORDER,
     GenericPet,
     GifPet,
@@ -57,10 +57,10 @@ from vx.pet import (
     key_flat_background,
     looks_like_sheet,
 )
-from vx.tui import ansi, graphics, keys, theme
-from vx.tui.canvas import Painter
-from vx.tui.graphics import blocks, gif, png
-from vx.tui.terminal import Terminal
+from ctx.code.tui import ansi, graphics, keys, theme
+from ctx.code.tui.canvas import Painter
+from ctx.code.tui.graphics import blocks, gif, png
+from ctx.code.tui.terminal import Terminal
 
 FPS = 30
 #: Cells per second while running. Time-based so the pet does not speed up or

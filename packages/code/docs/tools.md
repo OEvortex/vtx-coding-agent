@@ -1,6 +1,6 @@
 # Tools
 
-The built-in tools vx gives the model, from `DEFAULT_TOOLS` in `packages/vx/src/vx/tools/__init__.py`. `/tools` lists whatever is loaded, built-ins first and then one section per MCP server as `server > tool`.
+The built-in tools vx gives the model, from `DEFAULT_TOOLS` in `packages/code/src/ctx/code/tools/__init__.py`. `/tools` lists whatever is loaded, built-ins first and then one section per MCP server as `server > tool`.
 
 | Tool | What it does |
 |---|---|

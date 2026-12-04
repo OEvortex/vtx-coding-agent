@@ -5,9 +5,9 @@ import time
 from typing import cast
 
 import pytest
-from vx.app import VxApp, _fit_size
-from vx.tui import ansi, theme
-from vx.tui.terminal import Terminal
+from ctx.code.app import VxApp, _fit_size
+from ctx.code.tui import ansi, theme
+from ctx.code.tui.terminal import Terminal
 
 
 def _clean_env(monkeypatch):
@@ -88,7 +88,7 @@ class TestReducedMotion:
     def test_activity_note_holds_the_spinner_still(self, monkeypatch):
         _clean_env(monkeypatch)
         monkeypatch.setenv("VX_REDUCED_MOTION", "1")
-        from vx.tui import footer
+        from ctx.code.tui import footer
 
         still = footer.activity_note("working", 1000.0, 1000.0)
         assert still.startswith(footer.SPINNER[0])
@@ -220,7 +220,7 @@ class TestWidthProbe:
         import threading
         import tty
 
-        from vx.tui.terminal import Terminal
+        from ctx.code.tui.terminal import Terminal
 
         master, slave = os.openpty()
         # Raw mode is what the app runs in: canonical mode would hold the reply
@@ -244,7 +244,8 @@ class TestWidthProbe:
         thread = threading.Thread(target=serve, daemon=True)
         thread.start()
         try:
-            return term.probe_ambiguous_width(timeout=timeout), term.stdout.getvalue()
+            out = cast("io.StringIO", term.stdout).getvalue()
+            return term.probe_ambiguous_width(timeout=timeout), out
         finally:
             thread.join(timeout=1)
             os.close(master)
@@ -349,7 +350,7 @@ class TestWidthPolicyResolution:
 
     @pytest.fixture(autouse=True)
     def clean(self, tmp_path, monkeypatch):
-        from vx import prefs
+        from ctx.code import prefs
 
         monkeypatch.setattr(prefs, "prefs_path", lambda: tmp_path / "vx-prefs.json")
         monkeypatch.delenv("VX_AMBIGUOUS_WIDTH", raising=False)
@@ -362,8 +363,8 @@ class TestWidthPolicyResolution:
         ansi.char_width.cache_clear()
 
     def test_a_fresh_terminal_is_measured_and_remembered(self):
-        from vx import prefs
-        from vx.tui import width_policy
+        from ctx.code import prefs
+        from ctx.code.tui import width_policy
 
         stub = self.Stub(2)
         assert width_policy.resolve(stub) == b"q"  # the key, not the trash
@@ -372,8 +373,8 @@ class TestWidthPolicyResolution:
         assert prefs.ambiguous_width(prefs.terminal_identity()) == 2
 
     def test_the_second_start_does_not_ask_again(self):
-        from vx import prefs
-        from vx.tui import width_policy
+        from ctx.code import prefs
+        from ctx.code.tui import width_policy
 
         width_policy.resolve(self.Stub(2))
         ansi.set_ambiguous_wide(None)
@@ -386,8 +387,8 @@ class TestWidthPolicyResolution:
         assert prefs.ambiguous_width(prefs.terminal_identity()) == 2
 
     def test_a_silent_terminal_is_remembered_so_it_is_not_waited_for_again(self):
-        from vx import prefs
-        from vx.tui import width_policy
+        from ctx.code import prefs
+        from ctx.code.tui import width_policy
 
         assert width_policy.resolve(self.Stub(None)) == b""
         assert prefs.ambiguous_width(prefs.terminal_identity()) == 0
@@ -400,8 +401,8 @@ class TestWidthPolicyResolution:
         assert ansi.width("─") == 1  # the locale heuristic still stands
 
     def test_an_explicit_override_skips_the_cache_and_the_probe(self, monkeypatch):
-        from vx import prefs
-        from vx.tui import width_policy
+        from ctx.code import prefs
+        from ctx.code.tui import width_policy
 
         monkeypatch.setenv("VX_AMBIGUOUS_WIDTH", "wide")
         stub = self.Stub(1)

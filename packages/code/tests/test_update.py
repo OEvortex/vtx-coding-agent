@@ -3,7 +3,7 @@
 import subprocess
 
 import pytest
-from vx import update
+from ctx.code import update
 
 
 @pytest.fixture

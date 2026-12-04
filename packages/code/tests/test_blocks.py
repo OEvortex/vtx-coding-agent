@@ -2,7 +2,7 @@
 
 from typing import ClassVar
 
-from vx.tui import ansi, blocks
+from ctx.code.tui import ansi, blocks
 
 
 def rows(block: blocks.Block, width: int = 80) -> list[str]:
@@ -78,7 +78,7 @@ class TestWidthContract:
         assert any("len(self._rows))" in row for row in rows)
 
     def test_a_long_command_elides_to_one_row(self):
-        command = "rg -n 'self.scroll' packages/vx/src/vx | head -40"
+        command = "rg -n 'self.scroll' packages/code/src/ctx/code | head -40"
         rows = blocks.ShellRun(command=command, output="", done=False).rows(40)
         assert len(rows) == 1
         assert ansi.width(rows[0]) <= 40
@@ -109,7 +109,7 @@ class TestSpacing:
         assert blocks.spacing(None, "tool") == 0
 
     def test_a_tool_group_is_flanked_by_blank_rows(self):
-        from vx.tui.viewport import Viewport
+        from ctx.code.tui.viewport import Viewport
 
         class Stub(blocks.Block):
             kind = "tool"
@@ -129,7 +129,7 @@ class TestSpacing:
         assert rows == ["reply", "", "● Ran ls", "", "done"]
 
     def test_a_patch_diff_stays_welded_under_its_row(self):
-        from vx.tui.viewport import Viewport
+        from ctx.code.tui.viewport import Viewport
 
         viewport = Viewport()
         viewport.add(blocks.ApplyPatchToolStatus(path="a.py", added=1, status="ok"))

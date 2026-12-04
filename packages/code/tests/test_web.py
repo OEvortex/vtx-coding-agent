@@ -1,8 +1,8 @@
 """Web tool: result parsing and fetch validation (HTTP mocked)."""
 
 import pytest
-from vx.tools import web
-from vx.tools.web import WebParams, WebTool, _exa_text, _fetch
+from ctx.code.tools import web
+from ctx.code.tools.web import WebParams, WebTool, _exa_text, _fetch
 
 
 class TestExaText:

@@ -4,10 +4,10 @@ import asyncio
 from typing import cast
 
 import pytest
-from vx import app
-from vx.app import VxApp
-from vx.tui import ansi, blocks
-from vx.tui.terminal import Terminal
+from ctx.code import app
+from ctx.code.app import VxApp
+from ctx.code.tui import ansi, blocks
+from ctx.code.tui.terminal import Terminal
 
 
 def plain(row: str) -> str:
@@ -79,8 +79,8 @@ class TestRow:
         assert "fd" not in plain(row(mode="files", files=2, backend="fd").rows(100)[0])
 
     def test_a_scope_is_shown_when_it_is_not_the_cwd(self):
-        found = row(matches=1, files=1, scope="packages/vx/src")
-        assert "· packages/vx/src" in plain(found.rows(100)[0])
+        found = row(matches=1, files=1, scope="packages/code/src")
+        assert "· packages/code/src" in plain(found.rows(100)[0])
 
     def test_a_refusal_is_a_sentence_not_a_count(self):
         found = row(status="error", error="refusing to search / · give a path or a glob")
@@ -192,17 +192,17 @@ class TestGrouping:
             def exit(self):
                 pass
 
-        vx = VxApp(cwd="/tmp", terminal=cast(Terminal, StubTerminal()))
-        vx._ready = asyncio.Event()
-        vx._ready.set()
+        app = VxApp(cwd="/tmp", terminal=cast(Terminal, StubTerminal()))
+        app._ready = asyncio.Event()
+        app._ready.set()
         first = row(pattern="alpha", status="ok")
         second = row(pattern="beta", status="ok")
         group = blocks.ToolGroup(calls=[first, second])
-        vx._tool_blocks.update({"alpha": first, "beta": second})
-        vx._tool_groups.update({"alpha": group, "beta": group})
+        app._tool_blocks.update({"alpha": first, "beta": second})
+        app._tool_groups.update({"alpha": group, "beta": group})
 
-        vx._place_detail("beta", blocks.SearchResults(counts=(("beta", 1), ("absent", 0))))
-        vx._place_detail("alpha", blocks.SearchResults(counts=(("alpha", 2), ("absent", 0))))
+        app._place_detail("beta", blocks.SearchResults(counts=(("beta", 1), ("absent", 0))))
+        app._place_detail("alpha", blocks.SearchResults(counts=(("alpha", 2), ("absent", 0))))
 
         rows = [plain(line) for line in group.rows(100)]
         assert len(rows) == 3

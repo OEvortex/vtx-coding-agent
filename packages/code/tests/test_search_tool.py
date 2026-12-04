@@ -5,8 +5,8 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from vx.tools import search
-from vx.tools.search import SearchParams, SearchTool
+from ctx.code.tools import search
+from ctx.code.tools.search import SearchParams, SearchTool
 
 TOOL = SearchTool()
 

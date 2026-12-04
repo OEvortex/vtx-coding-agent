@@ -4,8 +4,8 @@ import os
 import pty
 
 import pytest
-from vx.tui import terminal
-from vx.tui.terminal import Terminal, TerminalError
+from ctx.code.tui import terminal
+from ctx.code.tui.terminal import Terminal, TerminalError
 
 
 class TestMouseReporting:

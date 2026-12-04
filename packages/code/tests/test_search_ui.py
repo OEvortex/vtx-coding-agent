@@ -4,8 +4,8 @@ import asyncio
 from dataclasses import dataclass
 from typing import Any, cast
 
-from vx.app import VxApp
-from vx.tui import ansi, blocks, footer
+from ctx.code.app import VxApp
+from ctx.code.tui import ansi, blocks, footer
 
 
 @dataclass

@@ -436,7 +436,7 @@ def _fetch_models_sync(provider) -> list[FetchedModel]:
         return []
     if provider.slug == "deepai":
         try:
-            from ctx.ai.oauth.deepai import _normalize_deepai_models
+            from ctx.ai.dynamic_models import _normalize_deepai_models
 
             raw_models = _normalize_deepai_models(raw_models)
         except Exception:

@@ -1,7 +1,7 @@
 """Theme resolution: built-ins, env pins, and ctx theme conversion."""
 
 import pytest
-from vx.tui import theme
+from ctx.code.tui import theme
 
 
 class TestSelectedTheme:

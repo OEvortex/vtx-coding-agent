@@ -1,6 +1,6 @@
 """Permission runtime: modes, grants, and the check() gate."""
 
-from vx.permissions import (
+from ctx.code.permissions import (
     BUILTIN_MODES,
     PermissionMode,
     PermissionRuntime,

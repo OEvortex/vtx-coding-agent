@@ -6,9 +6,9 @@ from types import SimpleNamespace
 from typing import cast
 
 import pytest
-from vx.app import VxApp
-from vx.tui import ansi, theme
-from vx.tui.swarm import (
+from ctx.code.app import VxApp
+from ctx.code.tui import ansi, theme
+from ctx.code.tui.swarm import (
     MIN_COLS,
     MIN_ROWS,
     Ask,
@@ -359,7 +359,7 @@ class TestApp:
         return app._swarm_key(key)
 
     def test_slash_board_opens_it_and_the_page_owns_the_keys(self, monkeypatch):
-        monkeypatch.setattr("vx.swarm.peek_engine", lambda ctx=None: fake_engine())
+        monkeypatch.setattr("ctx.code.swarm.peek_engine", lambda ctx=None: fake_engine())
         app, _term = make_app()
         assert app._handle_slash("/board") is True
         board = app._swarm
@@ -375,7 +375,7 @@ class TestApp:
         assert self._key(app, "ctrl+c") is False
 
     def test_the_page_paints_the_live_swarm(self, monkeypatch):
-        monkeypatch.setattr("vx.swarm.peek_engine", lambda ctx=None: fake_engine())
+        monkeypatch.setattr("ctx.code.swarm.peek_engine", lambda ctx=None: fake_engine())
         app, term = make_app()
         app._handle_key("alt+s")
         app._draw(force=True)
@@ -387,7 +387,7 @@ class TestApp:
     async def test_a_worker_tool_call_lands_on_the_page_and_is_answered(self, monkeypatch):
         from ctx.core import ApprovalResponse
 
-        monkeypatch.setattr("vx.swarm.peek_engine", lambda ctx=None: fake_engine())
+        monkeypatch.setattr("ctx.code.swarm.peek_engine", lambda ctx=None: fake_engine())
         app, _term = make_app()
         app._handle_key("alt+s")
         event = SimpleNamespace(
@@ -410,7 +410,7 @@ class TestApp:
     async def test_allowing_a_tool_covers_the_next_worker_too(self, monkeypatch):
         from ctx.core import ApprovalResponse
 
-        monkeypatch.setattr("vx.swarm.peek_engine", lambda ctx=None: fake_engine())
+        monkeypatch.setattr("ctx.code.swarm.peek_engine", lambda ctx=None: fake_engine())
         app, _term = make_app()
         app._handle_key("alt+s")
 
@@ -468,7 +468,7 @@ class TestApp:
     def test_a_mention_queue_is_bounded(self):
         import time as time_mod
 
-        from vx.app import _MAX_SWARM_MENTIONS
+        from ctx.code.app import _MAX_SWARM_MENTIONS
 
         app, _term = make_app()
         app._run_started = time_mod.monotonic() - 1.0
@@ -478,8 +478,8 @@ class TestApp:
         assert len(app._swarm_mentions) == _MAX_SWARM_MENTIONS
 
     def test_a_mention_reaches_the_model_tagged_by_who_posted_it(self):
-        from vx.swarm import format_mention
-        from vx.swarm.board import Post
+        from ctx.code.swarm import format_mention
+        from ctx.code.swarm.board import Post
 
         post = Post(seq=7, agent="parser", text="  @coordinator the tests are green\n", time="")
         assert format_mention(post) == (
@@ -497,7 +497,7 @@ async def test_the_snapshot_reads_a_real_engine(tmp_path):
     """
     from types import SimpleNamespace
 
-    from vx.swarm.engine import SwarmEngine
+    from ctx.code.swarm.engine import SwarmEngine
 
     parent = SimpleNamespace(
         cwd=str(tmp_path),
@@ -549,7 +549,7 @@ async def test_the_snapshot_reads_a_real_engine(tmp_path):
 
 def test_the_board_and_the_engine_agree_on_state_names():
     """The page's state words are the engine's, plus the one only it can see."""
-    from vx.tui.swarm import STATES
+    from ctx.code.tui.swarm import STATES
 
     engine_states = {"working", "waiting", "stopped", "killed"}
     assert engine_states < {name for name, _glyph, _word in STATES}
@@ -668,7 +668,7 @@ def test_app_watches_idle_engine_and_pings_coordinator(monkeypatch):
     app._is_running = False
     app._exiting = False
     app._enqueue_or_run = prompts.append
-    monkeypatch.setattr("vx.swarm.peek_engine", lambda: engine)
+    monkeypatch.setattr("ctx.code.swarm.peek_engine", lambda: engine)
 
     app._watch_swarm_idle()
     assert len(prompts) == 1

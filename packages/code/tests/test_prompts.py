@@ -1,12 +1,12 @@
 """Prompt registration: idempotent install of vx's base persona."""
 
-from vx import prompts
+from ctx.code import prompts
 
 
 class TestRegister:
     def test_registers_once(self, monkeypatch):
         calls = []
-        # vx.prompts binds the function at import time, so patch it there.
+        # ctx.code.prompts binds the function at import time, so patch it there.
         monkeypatch.setattr(prompts, "register_base_prompt", lambda fn: calls.append(fn))
         prompts._registered = False
         try:

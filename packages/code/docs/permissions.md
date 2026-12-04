@@ -1,6 +1,6 @@
 # Permissions
 
-How vx decides whether a tool call runs. The modes and rules live in `packages/vx/src/vx/permissions.py`; `/mode` and `/permissions` switch between them.
+How vx decides whether a tool call runs. The modes and rules live in `packages/code/src/ctx/code/permissions.py`; `/mode` and `/permissions` switch between them.
 
 ## Modes
 

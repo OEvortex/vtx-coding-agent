@@ -5,7 +5,7 @@ import os
 import time
 
 import pytest
-from vx.tools.bash import (
+from ctx.code.tools.bash import (
     MAX_OUTPUT_LINES,
     BashParams,
     BashTool,

@@ -2,7 +2,7 @@
 
 import os
 
-from vx.atpath import expand_paths, is_boundary, list_candidates, parse_at
+from ctx.code.atpath import expand_paths, is_boundary, list_candidates, parse_at
 
 
 class TestIsBoundary:
