@@ -11,7 +11,7 @@ import re
 import unicodedata
 from functools import lru_cache
 
-from ctx.code.tui import theme as _theme
+from ctx.term import theme as _theme
 
 RESET = "\x1b[0m"
 BOLD = "\x1b[1m"

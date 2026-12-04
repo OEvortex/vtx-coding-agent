@@ -365,7 +365,7 @@ class TestJumpToLatestPill:
         assert "\x1b[48;" in row
 
     def test_is_centred(self):
-        from ctx.code.tui import ansi
+        from ctx.term import ansi
 
         row = footer.jump_to_latest_pill(60)
         visible = ansi.strip_ansi(row)
@@ -374,13 +374,13 @@ class TestJumpToLatestPill:
         assert abs(start - (60 - end)) <= 1
 
     def test_is_clickable(self):
-        from ctx.code.tui import ansi
+        from ctx.term import ansi
 
         row = footer.jump_to_latest_pill(80)
         assert ansi.link_at(row, ansi.width(row) // 2) == footer.JUMP_TO_LATEST_URI
 
     def test_narrow_terminal_clips(self):
-        from ctx.code.tui import ansi
+        from ctx.term import ansi
 
         row = footer.jump_to_latest_pill(20)
         assert ansi.width(row) == 20

@@ -8,7 +8,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ctx.code.tui import ansi, blocks, cache
+from ctx.code.tui import blocks
+from ctx.term import ansi, cache
 
 
 @dataclass

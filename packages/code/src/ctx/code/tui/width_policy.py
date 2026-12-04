@@ -16,7 +16,7 @@ from __future__ import annotations
 from typing import Any
 
 from ctx.code import prefs
-from ctx.code.tui import ansi
+from ctx.term import ansi
 
 
 def resolve(term: Any) -> bytes:

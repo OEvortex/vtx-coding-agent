@@ -1,7 +1,7 @@
 """HTML rendering: tag tree, inline styling and width-aware blocks."""
 
-from ctx.code.tui import ansi
-from ctx.code.tui.html import CSS, HTML, b, link, mark, raw, render
+from ctx.term import ansi
+from ctx.term.html import CSS, HTML, b, link, mark, raw, render
 
 
 def plain_rows(html: str, cols: int = 80) -> list[str]:

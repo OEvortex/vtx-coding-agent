@@ -17,7 +17,7 @@ Two things matter beyond correctness, and they are what a GPU-rendered terminal
   repaint that left it alone would hand the cursor to whichever row was written
   last.
 
-Autowrap is turned off for the session by :class:`ctx.code.tui.terminal.Terminal`, so a
+Autowrap is turned off for the session by :class:`ctx.term.terminal.Terminal`, so a
 row padded to the full width ends in a plain last cell rather than the terminal's
 pending-wrap state.
 """
@@ -26,7 +26,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from ctx.code.tui import ansi
+from ctx.term import ansi
 
 #: DEC 2026: the terminal buffers everything between these and presents one
 #: frame. Terminals that do not know the mode ignore it, per the spec.

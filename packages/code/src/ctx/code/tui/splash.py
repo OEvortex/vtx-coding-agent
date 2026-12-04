@@ -9,9 +9,10 @@ real frame simply replaces it once the runtime is up.
 from __future__ import annotations
 
 from ctx.code.brand import ITALIC_BRAND, VERSION
-from ctx.code.tui import ansi, footer, theme
-from ctx.code.tui.canvas import Painter
-from ctx.code.tui.terminal import Terminal
+from ctx.code.tui import footer
+from ctx.term import ansi, theme
+from ctx.term.canvas import Painter
+from ctx.term.terminal import Terminal
 
 
 def _welcome_rows(width: int) -> list[str]:

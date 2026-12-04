@@ -17,14 +17,14 @@ animates one motion row as a sequence.
 
 Three things are being exercised here:
 
-* ``ctx.code.tui.graphics.blocks`` — half blocks, one cell = two pixels. Works in
+* ``ctx.term.graphics.blocks`` — half blocks, one cell = two pixels. Works in
   VS Code, GNOME Terminal, tmux, everywhere. This is what you will see unless
   your terminal speaks sixel or the kitty graphics protocol.
-* ``ctx.code.tui.graphics.quadrants`` — four pixels per cell, twice the horizontal
+* ``ctx.term.graphics.quadrants`` — four pixels per cell, twice the horizontal
   resolution for fonts that draw the quadrant block glyphs cleanly.
-* ``ctx.code.tui.graphics.braille`` — eight dots (2x4) per cell, the sharpest
+* ``ctx.term.graphics.braille`` — eight dots (2x4) per cell, the sharpest
   text-only path; needs a font with braille glyphs (FreeMono is a safe fallback).
-* ``ctx.code.tui.graphics.protocols`` — the same pet drawn as real pixels, chosen by
+* ``ctx.term.graphics.protocols`` — the same pet drawn as real pixels, chosen by
   the capability probe (DA1 sixel, ``CSI ?u`` kitty, env for iTerm2). Press
   ``g`` to cycle backends by hand. In VS Code, turn on
   ``terminal.integrated.enableImages`` so DA1 advertises sixel, then this is
@@ -57,10 +57,10 @@ from ctx.code.pet import (
     key_flat_background,
     looks_like_sheet,
 )
-from ctx.code.tui import ansi, graphics, keys, theme
-from ctx.code.tui.canvas import Painter
-from ctx.code.tui.graphics import blocks, gif, png
-from ctx.code.tui.terminal import Terminal
+from ctx.term import ansi, graphics, keys, theme
+from ctx.term.canvas import Painter
+from ctx.term.graphics import blocks, gif, png
+from ctx.term.terminal import Terminal
 
 FPS = 30
 #: Cells per second while running. Time-based so the pet does not speed up or

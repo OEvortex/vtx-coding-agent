@@ -1,4 +1,4 @@
-"""Small formatting helpers for ctx.code.tui, independent of ctx-term."""
+"""Small formatting helpers for ctx.term, independent of any application."""
 
 from __future__ import annotations
 

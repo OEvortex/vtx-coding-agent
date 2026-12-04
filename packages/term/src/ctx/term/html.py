@@ -34,7 +34,7 @@ from dataclasses import dataclass, field, replace
 from html import escape as _escape
 from html.parser import HTMLParser
 
-from ctx.code.tui import ansi, theme
+from ctx.term import ansi, theme
 
 _VOID_TAGS = {"br", "hr", "img", "input", "meta", "link"}
 _SKIP_TAGS = {"head", "style", "script", "template", "noscript"}

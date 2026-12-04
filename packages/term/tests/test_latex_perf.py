@@ -2,7 +2,7 @@
 
 import timeit
 
-from ctx.code.tui.latex import preprocess_latex
+from ctx.term.latex import preprocess_latex
 
 # A realistic ~450 char chunk of markdown with mixed inline/display math.
 CORPUS = r"""# Markov Chains

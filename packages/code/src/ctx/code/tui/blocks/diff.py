@@ -5,10 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from ctx.code.tui import ansi
-from ctx.code.tui import theme as _theme
 from ctx.code.tui.blocks.base import Block
 from ctx.code.tui.blocks.tools import _display_path
+from ctx.term import ansi
+from ctx.term import theme as _theme
 
 
 @dataclass

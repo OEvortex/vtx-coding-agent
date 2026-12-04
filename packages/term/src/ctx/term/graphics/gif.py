@@ -16,7 +16,7 @@ import struct
 from dataclasses import dataclass
 from pathlib import Path
 
-from ctx.code.tui.graphics.png import RGBA
+from ctx.term.graphics.png import RGBA
 
 #: (RGBA buffer, delay in milliseconds).
 type Frame = tuple[RGBA, int]

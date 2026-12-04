@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from ctx.code.tui import ansi, theme
+from ctx.term import ansi, theme
 
 #: Small enough for a 24-row window, tall enough for a boot log.
 MIN_HEIGHT = 5

@@ -1,8 +1,8 @@
 """Key decoding: the sequences a terminal sends for the keys vx binds."""
 
-import ctx.code.tui.keys as keys
+import ctx.term.keys as keys
 import pytest
-from ctx.code.tui.keys import KeyDecoder
+from ctx.term.keys import KeyDecoder
 
 
 def decode(*seqs: bytes) -> list[str]:

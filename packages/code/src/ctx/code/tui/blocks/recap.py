@@ -15,9 +15,9 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 
-from ctx.code.tui import ansi, markdown, theme
 from ctx.code.tui import panels as _panels
 from ctx.code.tui.blocks.base import Block
+from ctx.term import ansi, markdown, theme
 
 #: The box is this much narrower than the transcript it sits in.
 SLACK = 2

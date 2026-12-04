@@ -7,10 +7,10 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Any
 
-from ctx.code.tui import ansi, markdown
-from ctx.code.tui import theme as _theme
 from ctx.code.tui.blocks.base import Block, _duration, _elapsed_label, _short, expanded
-from ctx.code.tui.cache import Revisioned
+from ctx.term import ansi, markdown
+from ctx.term import theme as _theme
+from ctx.term.cache import Revisioned
 
 _TOOL_VERBS = {
     "bash": "Ran",

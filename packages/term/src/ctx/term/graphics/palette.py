@@ -1,6 +1,6 @@
 """The xterm-256 palette as colour maths.
 
-``ctx.code.tui.theme`` already speaks in ``38;5;n``, so graphics quantise to the same
+``ctx.term.theme`` already speaks in ``38;5;n``, so graphics quantise to the same
 256 entries: one renderer pipeline for every terminal, no truecolor assumption,
 and tmux/screen stay happy. The 6x6x6 cube plus the 24-step grey ramp is the
 same layout xterm, VS Code and every other terminal install.

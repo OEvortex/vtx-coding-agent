@@ -1,6 +1,6 @@
 """TeX environments (matrices, cases, arrays, aligned, text blocks).
 
-The cell converter lives in :mod:`ctx.code.tui.latex.convert`; it is reached through a
+The cell converter lives in :mod:`ctx.term.latex.convert`; it is reached through a
 late-bound proxy so this module can import cleanly while ``convert`` imports the
 converters below.
 """

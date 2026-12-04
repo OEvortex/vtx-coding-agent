@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import contextlib
 import os
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, fields, replace
+from typing import Any
 
-from ctx.code.tui import cache
+from ctx.term import cache
 
 
 @dataclass(frozen=True)
@@ -270,21 +272,35 @@ def _filled(color: str) -> str:
     return background + (_fg("#101010") if _luminance(color) > 0.5 else _fg("#ffffff"))
 
 
-def from_ctx_theme(theme_id: str) -> Theme | None:
-    """Build an fx theme from one of ctx's themes, or ``None`` if unknown.
+#: Optional host hooks that supply extra named palettes. The toolkit ships fx's
+#: two built-ins; an application can register its own theme registry so folio
+#: themes appear in ``/themes`` without this module importing that application.
+_theme_source: Callable[[str], dict[str, Any] | None] | None = None
+_theme_listing: Callable[[], Iterable[tuple[str, str]]] | None = None
 
-    vx keeps fx's slot names (divider, dim, selected completion...), so a ctx
-    theme's colors map onto them by role. The result keeps fx's layout and
-    swaps the palette, which is what ``/themes`` switches.
+
+def register_theme_source(
+    lookup: Callable[[str], dict[str, Any] | None] | None,
+    listing: Callable[[], Iterable[tuple[str, str]]] | None = None,
+) -> None:
+    """Teach the theme layer where named palettes live.
+
+    ``lookup`` maps a theme id to a ``colors`` mapping (the same slots fx uses);
+    ``listing`` returns ``(id, label)`` pairs for a picker. Both are optional so
+    the toolkit keeps working with only its built-ins.
     """
-    try:
-        from ctx.core.themes import get_theme
-    except Exception:
-        return None
-    try:
-        colors = get_theme(theme_id).model_dump().get("colors") or {}
-    except Exception:
-        return None
+    global _theme_source, _theme_listing
+    _theme_source = lookup
+    _theme_listing = listing
+
+
+def theme_from_colors(theme_id: str, colors: dict[str, Any]) -> Theme | None:
+    """Build an fx theme from a host palette, or ``None`` when it names nothing.
+
+    vx keeps fx's slot names (divider, dim, selected completion...), so a host
+    theme's colors map onto them by role. The result keeps fx's layout and swaps
+    the palette, which is what ``/themes`` switches.
+    """
     if not colors:
         return None
 
@@ -371,25 +387,27 @@ def from_ctx_theme(theme_id: str) -> Theme | None:
 
 
 def available_themes() -> list[tuple[str, str]]:
-    """fx's two palettes plus every ctx theme ``/themes`` can switch to."""
+    """fx's two palettes plus every host theme ``/themes`` can switch to."""
     options: list[tuple[str, str]] = [(FX_DARK.name, "fx dark"), (FX_LIGHT.name, "fx light")]
-    try:
-        from ctx.core.themes import get_theme_options
-    except Exception:
-        return options
-    with contextlib.suppress(Exception):
-        options.extend(get_theme_options())
+    if _theme_listing is not None:
+        with contextlib.suppress(Exception):
+            options.extend(_theme_listing())
     return options
 
 
 def apply_named(name: str) -> Theme:
-    """Switch to ``fx-dark``, ``fx-light`` or a ctx theme id."""
+    """Switch to ``fx-dark``, ``fx-light`` or a host-registered theme id."""
     lowered = (name or "").strip().lower()
     if lowered in ("dark", "fx-dark", "default", ""):
         return apply_theme(FX_DARK)
     if lowered in ("light", "fx-light"):
         return apply_theme(FX_LIGHT)
-    built = from_ctx_theme(lowered)
+    built: Theme | None = None
+    if _theme_source is not None:
+        with contextlib.suppress(Exception):
+            colors = _theme_source(lowered)
+            if colors:
+                built = theme_from_colors(lowered, colors)
     if built is None:
         raise ValueError(f"Unknown theme: {name}")
     return apply_theme(built)
@@ -407,7 +425,7 @@ def colors_enabled() -> bool:
 
     ``NO_COLOR`` (no-color.org) and ``TERM=dumb`` both mean "plain text": the
     theme still resolves so layout is unchanged, but every color slot reports
-    an empty style at emission time (``ctx.code.tui.ansi.style``).
+    an empty style at emission time (``ctx.term.ansi.style``).
     """
     if os.environ.get("NO_COLOR") is not None:
         return False

@@ -2,7 +2,7 @@
 
 import re
 
-from ctx.code.tui import ansi
+from ctx.term import ansi
 
 _STRIP = re.compile(r"\x1b\[[0-9;]*m")
 

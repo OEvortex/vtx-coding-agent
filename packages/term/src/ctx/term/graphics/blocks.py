@@ -21,9 +21,9 @@ from __future__ import annotations
 
 import os
 
-from ctx.code.tui import ansi
-from ctx.code.tui.graphics import palette
-from ctx.code.tui.graphics.png import RGBA, scale
+from ctx.term import ansi
+from ctx.term.graphics import palette
+from ctx.term.graphics.png import RGBA, scale
 
 #: Alpha below this reads as "no pixel here". Pixel art is mostly binary
 #: alpha, but a downscaled sheet produces soft edges, and painting a 20%-opaque

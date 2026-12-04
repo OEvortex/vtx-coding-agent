@@ -9,8 +9,8 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 
 from ctx.code.brand import ITALIC_BRAND
-from ctx.code.tui import ansi, cache, markdown
-from ctx.code.tui import theme as _theme
+from ctx.term import ansi, cache, markdown
+from ctx.term import theme as _theme
 
 #: fx's assistant gutter: two columns of breathing room on every reply row.
 GUTTER = 2
@@ -142,7 +142,7 @@ def _strip_thought(line: str) -> str:
     with suppress(Exception):
         # ctx flattens the markup in folded thinking, so vx shows the
         # same words it does instead of raw ``**emphasis**``.
-        from ctx.code.tui.formatting import strip_markdown_for_collapsed_text
+        from ctx.term.formatting import strip_markdown_for_collapsed_text
 
         return strip_markdown_for_collapsed_text(line)
     return line

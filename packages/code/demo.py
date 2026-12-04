@@ -30,11 +30,11 @@ import sys
 import time
 from dataclasses import dataclass, field
 
-from ctx.code.tui import ansi, keys, theme
 from ctx.code.tui import swarm as board_page
-from ctx.code.tui.canvas import Painter
 from ctx.code.tui.swarm import Ask, EventView, MemberView, PostView, SwarmBoard, SwarmView
-from ctx.code.tui.terminal import Terminal
+from ctx.term import ansi, keys, theme
+from ctx.term.canvas import Painter
+from ctx.term.terminal import Terminal
 
 #: The demo redraws at a steady rate; the board's own animations are time based.
 FPS = 20

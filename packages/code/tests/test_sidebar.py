@@ -7,11 +7,12 @@ import pytest
 from ctx.code import prefs
 from ctx.code.app import VxApp, _job_rows
 from ctx.code.jobs import REGISTRY, Job
-from ctx.code.tui import ansi, blocks
+from ctx.code.tui import blocks
 from ctx.code.tui.sidebar import JobRow, Sidebar, Todo, sidebar_cols
-from ctx.code.tui.terminal import Terminal
 from ctx.core.events import ToolResultEvent
 from ctx.protocol.types import TextContent, ToolResultMessage
+from ctx.term import ansi
+from ctx.term.terminal import Terminal
 
 
 class StubTerminal:

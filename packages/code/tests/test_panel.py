@@ -7,8 +7,9 @@ import pytest
 from ctx.code import prefs
 from ctx.code.app import VxApp
 from ctx.code.jobs import REGISTRY, Job
-from ctx.code.tui import ansi, blocks, panels
-from ctx.code.tui.terminal import Terminal
+from ctx.code.tui import blocks, panels
+from ctx.term import ansi
+from ctx.term.terminal import Terminal
 
 
 class StubTerminal:

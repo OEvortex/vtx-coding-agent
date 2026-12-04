@@ -18,8 +18,8 @@ from ctx.code.pet import (
     key_flat_background,
     looks_like_sheet,
 )
-from ctx.code.tui.graphics import png
-from ctx.code.tui.graphics.gif import Gif
+from ctx.term.graphics import png
+from ctx.term.graphics.gif import Gif
 
 
 def sheet_png(cols: int = 8, rows: int = 11) -> bytes:

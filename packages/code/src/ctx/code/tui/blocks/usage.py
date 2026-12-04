@@ -7,8 +7,8 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
 
-from ctx.code.tui import ansi
 from ctx.code.tui.blocks.base import DAY_INITIALS, DAY_LABELLED, HEAT_GLYPHS, Block
+from ctx.term import ansi
 
 #: Cells one heatmap square takes: two, so the grid stays square whether the
 #: terminal draws ``█`` narrow or double-width.
@@ -53,7 +53,7 @@ def _usage_colors() -> Any:
 
 
 def _usage_style(role: str, *, bold: bool = False) -> str:
-    from ctx.code.tui.theme import _fg
+    from ctx.term.theme import _fg
 
     with suppress(Exception):
         return _fg(getattr(_usage_colors(), role, ""), bold=bold)
@@ -62,7 +62,7 @@ def _usage_style(role: str, *, bold: bool = False) -> str:
 
 def _total_line(usage: Any) -> str:
     """A compact total plus the exact count, so the arithmetic is checkable."""
-    from ctx.code.tui.formatting import format_tokens
+    from ctx.term.formatting import format_tokens
 
     total = getattr(usage, "total_tokens", 0) or 0
     return f" {format_tokens(total)} · {total:,}"
@@ -70,7 +70,7 @@ def _total_line(usage: Any) -> str:
 
 def _usage_cells(title: str, usage: Any, inner: int, reset: str) -> list[str]:
     """The four inner rows of one summary card, each padded to ``inner``."""
-    from ctx.code.tui.formatting import format_tokens
+    from ctx.term.formatting import format_tokens
 
     border = _usage_style("border")
     strong = _usage_style("fg", bold=True)
@@ -221,7 +221,7 @@ def _usage_heatmap(report: Any, days: int, width: int) -> list[str]:
 def _heat_shade(level: int) -> str:
     """Blends of the background toward the accent, one per heat level."""
     from ctx.code.tui.styles import _blend_hex
-    from ctx.code.tui.theme import _fg
+    from ctx.term.theme import _fg
 
     weights = (0.0, 0.25, 0.45, 0.7, 1.0)
     with suppress(Exception):

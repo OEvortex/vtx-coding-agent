@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import re
 
-from ctx.code.tui import ansi
+from ctx.term import ansi
 
 from .boxes import Box, _centre, binomial_box, frac_box, hbox, text_box
 from .convert import _convert_math_impl

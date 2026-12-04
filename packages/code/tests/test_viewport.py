@@ -2,8 +2,9 @@
 
 from dataclasses import dataclass
 
-from ctx.code.tui import ansi, blocks
+from ctx.code.tui import blocks
 from ctx.code.tui.viewport import Viewport
+from ctx.term import ansi
 
 
 @dataclass

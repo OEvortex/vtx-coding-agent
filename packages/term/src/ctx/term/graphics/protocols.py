@@ -2,7 +2,7 @@
 
 These are the high-fidelity path — they draw actual pixels, not characters —
 and each one is a plain escape sequence, so no library is needed to emit them.
-Support is fragmentary, which is why ``ctx.code.tui.graphics.blocks`` stays the
+Support is fragmentary, which is why ``ctx.term.graphics.blocks`` stays the
 default and this module is strictly opt-in:
 
 * ``sixel``   — xterm, foot, WezTerm, iTerm2, Konsole, Windows Terminal 1.22+,
@@ -20,8 +20,8 @@ from __future__ import annotations
 
 import base64
 
-from ctx.code.tui.graphics import palette
-from ctx.code.tui.graphics.png import RGBA, encode
+from ctx.term.graphics import palette
+from ctx.term.graphics.png import RGBA, encode
 
 _ALPHA_MIN = 32
 _ST = "\x1b\\"

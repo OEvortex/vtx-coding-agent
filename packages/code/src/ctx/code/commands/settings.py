@@ -10,7 +10,6 @@ from ctx.code import prefs
 from ctx.code.commands.base import CommandSupport
 from ctx.code.permissions import BUILTIN_MODES, mode_spec
 from ctx.code.tui import footer
-from ctx.code.tui import theme as theme_module
 from ctx.core.config import (
     NOTIFICATION_MODES,
     THINKING_LINES_OPTIONS,
@@ -27,6 +26,7 @@ from ctx.core.config import (
     set_thinking_lines,
 )
 from ctx.core.config import PermissionMode as CtxPermissionMode
+from ctx.term import theme as theme_module
 
 #: What each effort level buys, so the picker is a menu and not a wall of names.
 THINKING_LEVEL_DESCRIPTIONS = {

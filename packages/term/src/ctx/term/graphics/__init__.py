@@ -27,8 +27,8 @@ import select
 import time
 from dataclasses import dataclass, field
 
-from ctx.code.tui.graphics import blocks, braille, palette, png, protocols, quadrants
-from ctx.code.tui.graphics.png import RGBA
+from ctx.term.graphics import blocks, braille, palette, png, protocols, quadrants
+from ctx.term.graphics.png import RGBA
 
 __all__ = [
     "RGBA",

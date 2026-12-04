@@ -5,7 +5,8 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 from ctx.code.app import VxApp
-from ctx.code.tui import ansi, blocks, footer
+from ctx.code.tui import blocks, footer
+from ctx.term import ansi
 
 
 @dataclass

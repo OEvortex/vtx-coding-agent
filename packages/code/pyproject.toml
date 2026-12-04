@@ -20,6 +20,7 @@ requires-python = ">=3.12"
 keywords = ["coding-agent", "tui", "cli", "llm"]
 dependencies = [
     "ctx-sdk>=0.1.0",
+    "ctx-term>=0.1.0",
 ]
 
 [project.scripts]
@@ -28,3 +29,4 @@ vx = "ctx.code.cli:main"
 
 [tool.uv.sources]
 ctx-sdk = { workspace = true }
+ctx-term = { workspace = true }

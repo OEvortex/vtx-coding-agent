@@ -6,8 +6,8 @@ from typing import cast
 
 import pytest
 from ctx.code.app import VxApp, _fit_size
-from ctx.code.tui import ansi, theme
-from ctx.code.tui.terminal import Terminal
+from ctx.term import ansi, theme
+from ctx.term.terminal import Terminal
 
 
 def _clean_env(monkeypatch):
@@ -220,7 +220,7 @@ class TestWidthProbe:
         import threading
         import tty
 
-        from ctx.code.tui.terminal import Terminal
+        from ctx.term.terminal import Terminal
 
         master, slave = os.openpty()
         # Raw mode is what the app runs in: canonical mode would hold the reply

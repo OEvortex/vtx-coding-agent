@@ -6,8 +6,9 @@ from typing import cast
 import pytest
 from ctx.code import app
 from ctx.code.app import VxApp
-from ctx.code.tui import ansi, blocks
-from ctx.code.tui.terminal import Terminal
+from ctx.code.tui import blocks
+from ctx.term import ansi
+from ctx.term.terminal import Terminal
 
 
 def plain(row: str) -> str:

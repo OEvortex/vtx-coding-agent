@@ -70,7 +70,7 @@ class Attachment:
 def from_clipboard() -> Attachment | None:
     """The clipboard's image, if it holds one and a tool can read it."""
     try:
-        from ctx.code.tui.clipboard import read_clipboard_image
+        from ctx.term.clipboard import read_clipboard_image
     except Exception:
         return None
     try:
@@ -100,7 +100,7 @@ def from_clipboard() -> Attachment | None:
 def clipboard_text() -> str:
     """The clipboard's text, for a ctrl+v that holds no image."""
     try:
-        from ctx.code.tui.clipboard import _try_capture
+        from ctx.term.clipboard import _try_capture
     except Exception:
         return ""
     for command in (

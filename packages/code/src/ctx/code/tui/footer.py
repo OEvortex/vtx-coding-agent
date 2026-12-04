@@ -12,8 +12,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from ctx.code.tui import ansi
-from ctx.code.tui import theme as _theme
+from ctx.term import ansi
+from ctx.term import theme as _theme
 
 PROMPT = "❯ "
 SEARCH_PROMPT = "⌕ "

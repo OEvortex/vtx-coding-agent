@@ -8,7 +8,7 @@ interactivity sits on the rows instead of in a sentence under them.
 
 from dataclasses import dataclass, field
 
-from ctx.code.tui import ansi, theme
+from ctx.term import ansi, theme
 
 #: Below these the panel costs more than it shows: a canvas narrower than a diff
 #: hunk, or a column so short that both sections come out as ``N more…``. Both

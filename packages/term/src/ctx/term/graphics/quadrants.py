@@ -19,9 +19,9 @@ them with seams. Use ``blocks`` when a font cannot be trusted, e.g. a plain
 
 from __future__ import annotations
 
-from ctx.code.tui import ansi
-from ctx.code.tui.graphics.blocks import ALPHA_MIN, MODE_256, MODE_TRUE, _bg, _fg
-from ctx.code.tui.graphics.png import RGBA, scale
+from ctx.term import ansi
+from ctx.term.graphics.blocks import ALPHA_MIN, MODE_256, MODE_TRUE, _bg, _fg
+from ctx.term.graphics.png import RGBA, scale
 
 #: Background the transparent subpixels are composited onto. This matches the
 #: dark terminal theme and the snapshot harness; callers with a different

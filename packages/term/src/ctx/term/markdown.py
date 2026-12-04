@@ -10,9 +10,9 @@ import re
 from functools import lru_cache
 from typing import Any
 
-from ctx.code.tui import ansi, cache
-from ctx.code.tui import theme as _theme
-from ctx.code.tui.latex import DISPLAY_BREAK, preprocess_latex
+from ctx.term import ansi, cache
+from ctx.term import theme as _theme
+from ctx.term.latex import DISPLAY_BREAK, preprocess_latex
 
 _FENCE_RE = re.compile(r"^(?P<indent>[ ]{0,3})(?P<marker>`{3,}|~{3,})(?P<info>.*)$")
 _HEADING_RE = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$")

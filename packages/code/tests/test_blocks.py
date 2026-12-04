@@ -2,7 +2,8 @@
 
 from typing import ClassVar
 
-from ctx.code.tui import ansi, blocks
+from ctx.code.tui import blocks
+from ctx.term import ansi
 
 
 def rows(block: blocks.Block, width: int = 80) -> list[str]:

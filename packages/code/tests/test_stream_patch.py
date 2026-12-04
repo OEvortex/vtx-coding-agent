@@ -4,10 +4,11 @@ import asyncio
 from typing import cast
 
 from ctx.code.app import VxApp, _stream_patch_sections
-from ctx.code.tui import ansi, blocks
-from ctx.code.tui.terminal import Terminal
+from ctx.code.tui import blocks
 from ctx.core.events import ToolArgsDeltaEvent, ToolResultEvent, ToolStartEvent
 from ctx.protocol.types import TextContent, ToolResultMessage
+from ctx.term import ansi
+from ctx.term.terminal import Terminal
 
 
 class StubTerminal:

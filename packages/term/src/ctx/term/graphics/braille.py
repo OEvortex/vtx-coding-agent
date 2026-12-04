@@ -14,9 +14,9 @@ instead of dots, and a uniform cell uses ``█``, which keeps flat areas solid.
 
 from __future__ import annotations
 
-from ctx.code.tui import ansi
-from ctx.code.tui.graphics.blocks import ALPHA_MIN, MODE_256, MODE_TRUE, _bg, _fg
-from ctx.code.tui.graphics.png import RGBA, scale
+from ctx.term import ansi
+from ctx.term.graphics.blocks import ALPHA_MIN, MODE_256, MODE_TRUE, _bg, _fg
+from ctx.term.graphics.png import RGBA, scale
 
 #: Matches the dark terminal theme; callers can pass ``bg`` to ``rows``.
 BACKGROUND = (24, 24, 30)

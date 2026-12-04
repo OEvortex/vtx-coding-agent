@@ -1,6 +1,6 @@
 """ASCII fallback (unicode=False): symbol names, scripts, accents, known gaps."""
 
-from ctx.code.tui.latex import preprocess_latex
+from ctx.term.latex import preprocess_latex
 
 
 def ascii_latex(text: str) -> str:

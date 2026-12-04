@@ -271,7 +271,7 @@ def _run_tui(args: argparse.Namespace) -> int:
 
     # Paint the shell before ctx loads, so the terminal is never blank.
     from ctx.code.tui import splash
-    from ctx.code.tui.terminal import Terminal, TerminalError
+    from ctx.term.terminal import Terminal, TerminalError
 
     term = Terminal()
     try:

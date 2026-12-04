@@ -17,10 +17,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from ctx.code.tui import graphics
-from ctx.code.tui.graphics import blocks, png
-from ctx.code.tui.graphics.gif import Gif
-from ctx.code.tui.graphics.png import RGBA
+from ctx.term import graphics
+from ctx.term.graphics import blocks, png
+from ctx.term.graphics.gif import Gif
+from ctx.term.graphics.png import RGBA
 
 
 class MotionView(Protocol):

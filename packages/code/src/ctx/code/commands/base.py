@@ -13,8 +13,8 @@ from collections.abc import Callable, Coroutine, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from ctx.code.tui import blocks, footer
-from ctx.code.tui.terminal import Terminal
 from ctx.code.tui.viewport import Viewport
+from ctx.term.terminal import Terminal
 
 if TYPE_CHECKING:
     # Annotation only: importing the runtime here dragged ctx's whole agent

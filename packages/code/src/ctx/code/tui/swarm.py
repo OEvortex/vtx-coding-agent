@@ -24,7 +24,7 @@ import zlib
 from dataclasses import dataclass, field
 from typing import Any
 
-from ctx.code.tui import ansi, theme
+from ctx.term import ansi, theme
 
 #: Below this a board is a diagram of a board: it says what it needs instead.
 MIN_COLS = 52

@@ -1,6 +1,6 @@
 """Canvas painter: absolute row writes and changed-row diffing."""
 
-from ctx.code.tui.canvas import Painter
+from ctx.term.canvas import Painter
 
 
 class TestPainter:

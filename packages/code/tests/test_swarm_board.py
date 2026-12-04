@@ -7,7 +7,6 @@ from typing import Any, cast
 
 import pytest
 from ctx.code.app import VxApp
-from ctx.code.tui import ansi, theme
 from ctx.code.tui.swarm import (
     MIN_COLS,
     MIN_ROWS,
@@ -19,6 +18,7 @@ from ctx.code.tui.swarm import (
     snapshot_from_engine,
     tool_style,
 )
+from ctx.term import ansi, theme
 
 # -- a live engine, in the shape the page reads ------------------------
 

@@ -23,11 +23,12 @@ from ctx.code import prefs, titles
 from ctx.code.atpath import expand_paths, list_candidates, parse_at
 from ctx.code.brand import VERSION
 from ctx.code.permissions import BUILTIN_MODES, PermissionRuntime
-from ctx.code.tui import ansi, blocks, footer, panels, sidebar, theme
-from ctx.code.tui.canvas import Painter
-from ctx.code.tui.keys import KeyDecoder
-from ctx.code.tui.terminal import Terminal
+from ctx.code.tui import blocks, footer, panels, sidebar
 from ctx.code.tui.viewport import Viewport
+from ctx.term import ansi, theme
+from ctx.term.canvas import Painter
+from ctx.term.keys import KeyDecoder
+from ctx.term.terminal import Terminal
 
 if TYPE_CHECKING:
     # Annotation only: these modules pull ctx's agent graph (plus aiohttp) in,
@@ -1608,7 +1609,7 @@ class VxApp(_CommandBase):
         # ctx's fuzzy matcher scores subsequence hits and word starts, so a
         # picker finds "/cmpct" or "ssion" the way a reader types them.
         with suppress(Exception):
-            from ctx.code.tui.fuzzy import fuzzy_filter
+            from ctx.term.fuzzy import fuzzy_filter
 
             return fuzzy_filter(items, query, lambda item: f"{item.label} {item.detail}")
         needle = query.lower()

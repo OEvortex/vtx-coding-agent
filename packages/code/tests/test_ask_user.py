@@ -7,9 +7,10 @@ from typing import cast
 import pytest
 from ctx.code.app import VxApp
 from ctx.code.tools.ask_user import AskUserParams, AskUserTool
-from ctx.code.tui import ansi, blocks
-from ctx.code.tui.terminal import Terminal
+from ctx.code.tui import blocks
 from ctx.core import AskUserEvent, AskUserOption, AskUserQuestion, AskUserResponse
+from ctx.term import ansi
+from ctx.term.terminal import Terminal
 
 
 @dataclass
