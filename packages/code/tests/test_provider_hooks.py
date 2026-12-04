@@ -63,6 +63,9 @@ class TestDeepAI:
             "load_deepai_credentials",
             lambda: deepai.DeepAICredentials(api_key="KEY", machine_id="fp"),
         )
+        # The listener now completes the /theos check-in before inference;
+        # keep the unit test off the network.
+        monkeypatch.setattr(deepai, "ensure_check_in", lambda creds, **kw: None)
         deepai.register_deepai_headers_listener()
 
         drop: set[str] = set()
@@ -91,6 +94,7 @@ class TestDeepAI:
             "load_deepai_credentials",
             lambda: deepai.DeepAICredentials(api_key="KEY", machine_id="fp"),
         )
+        monkeypatch.setattr(deepai, "ensure_check_in", lambda creds, **kw: None)
         deepai.register_deepai_headers_listener()
 
         seen = set()

@@ -383,11 +383,15 @@ def _fetch_models_sync(provider) -> list[FetchedModel]:
         if provider.slug == "deepai":
             headers["Api-Key"] = api_key
             try:
-                from ctx.ai.oauth.deepai import build_headers, load_deepai_credentials
+                from ctx.ai.oauth.deepai import (
+                    LANE_VERSION,
+                    build_headers,
+                    load_deepai_credentials,
+                )
 
                 creds = load_deepai_credentials()
                 if creds:
-                    lane = build_headers(creds, lane_version="8")
+                    lane = build_headers(creds, lane_version=LANE_VERSION)
                     for k in (
                         "X-DeepAI-Code-Theos",
                         "X-DeepAI-Code-Machine",

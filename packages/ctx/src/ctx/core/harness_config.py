@@ -40,6 +40,13 @@ class HarnessConfig:
 
     # Tool-call supervision
     tool_call_idle_timeout_seconds: float = 180.0
+    #: How long any stream phase may sit silent before it is treated as cut.
+    #: The HTTP client deliberately has no socket read timeout (a reasoning
+    #: model can be quiet for minutes before its first byte), so the turn
+    #: runner is the only place that can tell a slow model from a dead
+    #: connection. Tool calls use the shorter clock above; text and thinking
+    #: use this one.
+    request_timeout_seconds: float = 600.0
 
 
 _config = HarnessConfig()
@@ -62,6 +69,7 @@ def apply_harness_settings(
     compaction_prune_tool_results: bool | None = None,
     compaction_tool_results_to_keep: int | None = None,
     tool_call_idle_timeout_seconds: float | None = None,
+    request_timeout_seconds: float | None = None,
 ) -> None:
     """Merge user-facing settings into the harness config (None = keep)."""
     if max_turns is not None:
@@ -86,3 +94,5 @@ def apply_harness_settings(
         _config.compaction_tool_results_to_keep = compaction_tool_results_to_keep
     if tool_call_idle_timeout_seconds is not None:
         _config.tool_call_idle_timeout_seconds = tool_call_idle_timeout_seconds
+    if request_timeout_seconds is not None:
+        _config.request_timeout_seconds = request_timeout_seconds

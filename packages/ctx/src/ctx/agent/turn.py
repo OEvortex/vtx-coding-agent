@@ -178,6 +178,19 @@ def tool_call_idle_timeout_seconds() -> float | None:
     return None if timeout <= 0 else timeout
 
 
+def request_idle_timeout_seconds() -> float | None:
+    """How long any stream phase may sit silent before it is treated as cut.
+
+    The HTTP client runs without a socket read timeout, so a connection that
+    goes quiet mid-answer (a proxy resetting the body, a gateway closing at a
+    byte budget) would otherwise wait forever with the partial reply on screen
+    and the spinner still turning. The request clock is the ceiling for text
+    and thinking; tool calls are watched on the shorter clock above.
+    """
+    timeout = get_harness_config().request_timeout_seconds
+    return None if timeout <= 0 else timeout
+
+
 def _create_skipped_tool_result(
     tool_call: ToolCall, reason: str = "Interrupted by user"
 ) -> ToolResultMessage:
@@ -770,6 +783,7 @@ class _TurnRunner:
             asyncio.create_task(self._cancel_event.wait()) if self._cancel_event else None
         )
         tool_call_timeout = tool_call_idle_timeout_seconds()
+        stream_timeout = request_idle_timeout_seconds()
 
         try:
             while True:
@@ -777,36 +791,45 @@ class _TurnRunner:
                     self._mark_interrupted()
                     break
 
-                chunk_timeout = (
-                    tool_call_timeout
-                    if (
-                        tool_call_timeout is not None
-                        and (
-                            self._current_state == StreamState.TOOL_CALL
-                            or self._pending_tool_calls
-                        )
-                    )
-                    else None
+                # A tool call streaming its arguments is watched on the shorter
+                # tool-call clock; text and thinking are watched on the request
+                # clock, which has to allow a reasoning model minutes of silence
+                # before its first byte. Both reach a stall instead of waiting
+                # forever on a connection that went quiet without closing.
+                in_tool_call = bool(
+                    self._current_state == StreamState.TOOL_CALL or self._pending_tool_calls
                 )
+                chunk_timeout = tool_call_timeout if in_tool_call else stream_timeout
                 outcome, chunk = await self._next_chunk(stream_iter, cancel_task, chunk_timeout)
 
                 if outcome is _ChunkOutcome.STALLED:
                     await _close_stream(self._stream)
-                    # Calls still streaming arguments may be truncated; mark them
-                    # so finalization can skip execution instead of running with
-                    # partial arguments.
-                    for tool_call_data in self._active_tool_calls.values():
-                        tool_call_data["stalled"] = True
                     timeout_secs = chunk_timeout or 0
-                    yield WarningEvent(
-                        warning=(
-                            f"Tool-call stream stalled for {timeout_secs:g}s; "
-                            "continuing with collected arguments."
+                    if in_tool_call:
+                        # Calls still streaming arguments may be truncated; mark
+                        # them so finalization can skip execution instead of
+                        # running with partial arguments.
+                        for tool_call_data in self._active_tool_calls.values():
+                            tool_call_data["stalled"] = True
+                        yield WarningEvent(
+                            warning=(
+                                f"Tool-call stream stalled for {timeout_secs:g}s; "
+                                "continuing with collected arguments."
+                            )
                         )
-                    )
-                    # Some local providers intermittently miss terminal stream events
-                    # after a tool call is fully emitted. If we're already in a tool
-                    # call path, finalize what we have and continue execution.
+                        # Some local providers intermittently miss terminal stream
+                        # events after a tool call is fully emitted. If we're already
+                        # in a tool call path, finalize what we have and continue
+                        # execution.
+                        for event in self._finalize_current_state(include_empty=False):
+                            yield event
+                        self._promote_tool_use_stop_reason()
+                        break
+                    # A silent text or thinking stream already showed part of an
+                    # answer. Hand that part back and ask for the rest instead of
+                    # leaving the turn running forever with a partial reply.
+                    self._truncated = True
+                    self._truncation_error = f"Response stream stalled for {timeout_secs:g}s"
                     for event in self._finalize_current_state(include_empty=False):
                         yield event
                     self._promote_tool_use_stop_reason()

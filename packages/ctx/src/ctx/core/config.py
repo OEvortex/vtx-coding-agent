@@ -1031,6 +1031,7 @@ def _sync_harness_settings(cfg: Config) -> None:
         compaction_prune_tool_results=cfg.compaction.prune_tool_results,
         compaction_tool_results_to_keep=cfg.compaction.tool_results_to_keep,
         tool_call_idle_timeout_seconds=cfg.llm.tool_call_idle_timeout_seconds,
+        request_timeout_seconds=cfg.llm.request_timeout_seconds,
     )
 
 
