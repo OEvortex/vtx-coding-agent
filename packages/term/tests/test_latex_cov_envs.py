@@ -1,6 +1,5 @@
 """LaTeX environment coverage: generic env args, matrix internals, unknown envs."""
 
-import pytest
 from ctx.term.latex import preprocess_latex
 
 
@@ -111,12 +110,10 @@ class TestCasesVariants:
         out = preprocess_latex(r"$\begin{dcases} a & x>0 \\ b & x<0 \end{dcases}$")
         assert out == "a | x>0; b | x<0"
 
-    @pytest.mark.xfail(reason="rcases emits braces in wrong positions")
     def test_rcases_right_brace(self):
         out = preprocess_latex(r"$\begin{rcases} a & x>0 \\ b & x<0 \end{rcases}$")
         assert out == "}a | x>0; b | x<0"
 
-    @pytest.mark.xfail(reason="lcases emits no { brace")
     def test_lcases_left_brace(self):
         out = preprocess_latex(r"$\begin{lcases} a & x>0 \end{lcases}$")
         assert out == "{a | x>0"

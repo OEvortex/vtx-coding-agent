@@ -1,6 +1,5 @@
 """Tests for extended LaTeX preprocessor capabilities."""
 
-import pytest
 from ctx.term.latex import preprocess_latex
 
 
@@ -19,11 +18,9 @@ class TestMathAlphabets:
     def test_mathscr_l(self):
         assert preprocess_latex(r"$\mathscr{L}$") == "ℒ"
 
-    @pytest.mark.xfail(reason="\\mathbf currently strips to plain text; desired bold math output")
     def test_mathbf_x(self):
         r"""\mathbf{x} should render a bold-style x."""
         out = preprocess_latex(r"$\mathbf{x}$")
-        # Desired: bold math x (𝐱, U+1D431). Current renderer strips to plain x.
         assert out == "𝐱"
 
 
@@ -58,9 +55,6 @@ class TestNotAndCancel:
         r"""\substack{a\\b} -> a; b"""
         assert preprocess_latex(r"$\substack{a\\b}$") == "a; b"
 
-    @pytest.mark.xfail(
-        reason="\\phantom currently collapses width; desired space-preserving output"
-    )
     def test_phantom_xx(self):
         r"""\phantom{xx} should preserve horizontal width."""
         out = preprocess_latex(r"$a\phantom{xx}b$")

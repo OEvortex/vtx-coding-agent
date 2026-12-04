@@ -23,6 +23,8 @@ from .environments import (
     _convert_matrices,
     _convert_text_environments,
 )
+from .symbols import _WRAP_PLAIN
+from .tex import _balanced_groups
 
 __all__ = ["DISPLAY_BREAK", "preprocess_latex", "render_display"]
 
@@ -39,6 +41,11 @@ _CODE_TOKEN_RE = re.compile(r"\x00vxcs(\d+)\x00")
 #: matches first; ``_convert_matrices`` loops, letting the outer env see the
 #: already-converted inner one. A plain ``.*?`` stops at the first
 #: ``\end{pmatrix}`` and mangles same-name nesting.
+
+#: ``\text{...}``-family command followed by its braced argument. Used to
+#: find text-like groups whose *inner* ``$...$`` math must be converted before
+#: the outer inline pass runs.
+_TEXT_CMD_RE = re.compile(r"\\([A-Za-z]+)\s*\{")
 
 
 def _fence_spans(text: str) -> list[tuple[int, int]]:
@@ -58,6 +65,38 @@ def _fence_spans(text: str) -> list[tuple[int, int]]:
         spans.append((m.start(), end))
         pos = end
     return spans
+
+
+def _preconvert_text_math(part: str) -> str:
+    """Convert math *inside* text-like commands before the outer pass.
+
+    ``$\\text{if $x>0$}$`` would otherwise let the inline-dollar regex stop at
+    the inner closing ``$`` and mangle the span. Rewriting ``$...$`` /
+    ``\\(...\\)`` inside ``\\text{...}``-family groups first keeps the outer
+    span intact; groups without math delimiters pass through unchanged.
+    """
+    out: list[str] = []
+    i = 0
+    n = len(part)
+    while i < n:
+        m = _TEXT_CMD_RE.search(part, i)
+        if m is None:
+            out.append(part[i:])
+            break
+        grp = _balanced_groups(part, m.end() - 1) if m.group(1) in _WRAP_PLAIN else None
+        if grp is None:
+            out.append(part[i : m.end()])
+            i = m.end()
+            continue
+        inner, end = grp
+        inner = _preconvert_text_math(inner)
+        inner = _INLINE_DOLLAR_RE.sub(lambda mm: _convert_math(mm.group(1)), inner)
+        inner = _INLINE_PAREN_RE.sub(lambda mm: _convert_math(mm.group(1)), inner)
+        out.append(part[i : m.end()])
+        out.append(inner)
+        out.append("}")
+        i = end
+    return "".join(out)
 
 
 def preprocess_latex(text: str, unicode: bool | None = None) -> str:
@@ -111,6 +150,10 @@ def preprocess_latex(text: str, unicode: bool | None = None) -> str:
             while prev != part:
                 prev = part
                 part = _UNKNOWN_ENV_RE.sub(r"\2", part)
+        if "$" in part or "\\(" in part:
+            # Math nested inside \text{...}-style groups is converted first so
+            # the inline pass below sees one clean outer span.
+            part = _preconvert_text_math(part)
         if "$" in part:
             part = _INLINE_DOLLAR_RE.sub(lambda m: _convert_math(m.group(1)), part)
         if "\\(" in part:

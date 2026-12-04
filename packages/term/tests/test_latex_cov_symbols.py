@@ -1,6 +1,5 @@
 """Coverage for commands added in the single-pass latex.py rewrite."""
 
-import pytest
 from ctx.term.latex import preprocess_latex
 
 
@@ -165,7 +164,6 @@ class TestTextRecursion:
         assert preprocess_latex(r"$\text{the \alpha cost}$") == "the α cost"
         assert preprocess_latex(r"$\textbf{bold}$") == "bold"
 
-    @pytest.mark.xfail(reason="nested $ inside \\text{} corrupts output")
     def test_text_nested_dollar(self):
         assert preprocess_latex(r"$\text{if $x>0$}$") == "if x>0"
 
