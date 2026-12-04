@@ -28,16 +28,13 @@ from ctx.plugins.event_contract import (
     BLOCK,
     EVENT_MODES,
     OUTPUT,
+    WATERFALL_EVENTS,
     build_event_object,
     merge_results,
 )
 from ctx.plugins.events import DispatchMode, EventHub
 
 log = logging.getLogger("ctx.plugins.bus")
-
-#: Sentinel distinguishing ``next_()`` (delegate unchanged) from
-#: ``next_(new_value)`` (delegate a replacement) in :meth:`ExtensionBus.waterfall`.
-_UNSET = object()
 
 
 class UIContext:
@@ -204,13 +201,28 @@ class ExtensionBus:
                 return
 
     def _wrap(self, event: str, handler: Callable[..., Any]) -> Callable[..., Any]:
-        """Adapt one handler to the hub's single-argument calling convention.
+        """Adapt one handler to the hub's calling convention.
 
-        The hub calls a listener with one value; the bus's contract is
-        ``(event, payload)`` with an optional third ``ctx`` parameter, so the
-        event name and the context are supplied here rather than at the call
-        site.
+        Serial events: the hub calls a listener with one value; the bus's
+        contract is ``(event, payload)`` with an optional third ``ctx``
+        parameter, so the event name and the context are supplied here rather
+        than at the call site.
+
+        Waterfall events: the hub calls ``handler(value, next_, **kwargs)``;
+        the bus keeps its ``(event, value, next_, **payload)`` convention by
+        supplying the event name and forwarding ``next_`` untouched, so one
+        subscription shape works whether the emitter is the bus or a plugin
+        row's ``ctx.on``.
         """
+
+        if event in WATERFALL_EVENTS:
+
+            def wrapped_waterfall(value: Any, next_: Any = None, **kwargs: Any) -> Any:
+                # Waterfall handlers always get ``(event, value, next_,
+                # **payload)``; the hub's ``next_`` is forwarded untouched.
+                return handler(event, value, next_, **kwargs)
+
+            return wrapped_waterfall
 
         def wrapped(payload: Any) -> Any:
             if _accepts_third(handler):
@@ -292,48 +304,15 @@ class ExtensionBus:
     async def waterfall(self, event: str, value: Any, **payload: Any) -> Any:
         """Dispatch ``event`` as around-middleware and return the final value.
 
-        Waterfall handlers use a different convention from :meth:`on` handlers:
-        ``handler(event, value, next_, **payload)`` where ``next_()`` runs the
-        rest of the chain and returns its result. A handler that returns
-        without calling ``next_`` short-circuits the chain; one that calls it
-        may inspect or replace the downstream result before returning. This is
-        the dsh ``agent/pre-step`` / ``tools/*`` pattern.
-
-        The value flows through unchanged when no handler is registered.
+        Delegates to the hub's ``waterfall`` dispatch so handlers subscribed
+        through *either* door run: ``bus.on`` handlers (``(event, value,
+        next_, **payload)``) and plugin-row ``ctx.on(name, fn, mode=
+        "waterfall")`` handlers (``(value, next_)``). A handler calls
+        ``await next_()`` to delegate downstream — optionally ``next_(
+        new_value)`` — and returns without it to short-circuit. The value
+        flows through unchanged when no handler is registered.
         """
-        handlers = [handler for handler, _wrapped in self._subscriptions.get(event, [])]
-        if not handlers:
-            return value
-
-        async def chain(index: int, current: Any) -> Any:
-            if index >= len(handlers):
-                return current
-            handler = handlers[index]
-            delegated = False
-
-            async def next_(new_value: Any = _UNSET) -> Any:
-                nonlocal delegated
-                delegated = True
-                downstream = current if new_value is _UNSET else new_value
-                return await chain(index + 1, downstream)
-
-            try:
-                result = handler(event, current, next_, **payload)
-                if inspect.isawaitable(result):
-                    return await result
-                return result
-            except Exception:
-                # Same isolation as emit/emit_sync: a broken listener must not
-                # take down the stage it was watching. If it raised before
-                # delegating, skip it and run the rest of the chain; if it
-                # raised after next_() already ran downstream, re-delegating
-                # would double-execute, so pass the value through unchanged.
-                log.exception("waterfall handler for %s raised", event)
-                if delegated:
-                    return current
-                return await next_()
-
-        return await chain(0, value)
+        return await self._hub.emit(event, value, **payload)
 
     # ---- UI --------------------------------------------------------------
 
@@ -391,7 +370,6 @@ def _accepts_third(handler: Callable[..., Any]) -> bool:
     which turned that into a handler that silently never ran — exactly the
     failure ``/reload`` is supposed to prevent.
     """
-    import inspect
 
     try:
         parameters = inspect.signature(handler).parameters.values()

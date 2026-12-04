@@ -76,7 +76,11 @@ from a row with the same `ctx.<key>`; the loop picks it up on the next run.
 Inside those stages the loop dispatches dsh-style waterfall events through
 `ExtensionBus.waterfall(event, value, **payload)` — handlers subscribe with
 `bus.on(event, fn)` as `fn(event, value, next_, **payload)`, call `await
-next_()` to delegate downstream, or return without it to short-circuit:
+next_()` to delegate downstream, or return without it to short-circuit.
+Plugin rows can subscribe to the same events through `ctx.on(name, fn)` on
+the hub directly; those handlers use the hub's own waterfall signature
+`fn(value, next_, **payload)` — both doors run in one chain in
+subscription order:
 
 | Event | Fires | Decision keys |
 |---|---|---|
