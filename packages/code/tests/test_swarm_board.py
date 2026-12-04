@@ -3,7 +3,7 @@
 import asyncio
 from dataclasses import dataclass, field
 from types import SimpleNamespace
-from typing import cast
+from typing import Any, cast
 
 import pytest
 from ctx.code.app import VxApp
@@ -323,7 +323,7 @@ class StubTerminal:
 
 def make_app(term: StubTerminal | None = None) -> tuple[VxApp, StubTerminal]:
     terminal = term or StubTerminal()
-    app = VxApp(cwd="/tmp", terminal=cast("object", terminal))  # type: ignore[arg-type]
+    app = VxApp(cwd="/tmp", terminal=cast(Any, terminal))
     app._ready = asyncio.Event()
     app._ready.set()
     return app, terminal
@@ -414,7 +414,7 @@ class TestApp:
         app, _term = make_app()
         app._handle_key("alt+s")
 
-        async def ask(name: str) -> object:
+        async def ask(name: str) -> asyncio.Task:
             event = SimpleNamespace(
                 tool_name="bash", display="ls", future=asyncio.get_running_loop().create_future()
             )
@@ -663,11 +663,11 @@ def test_app_watches_idle_engine_and_pings_coordinator(monkeypatch):
     engine = IdleEngine()
     prompts = []
     app = object.__new__(VxApp)
-    app.runtime = object()
+    app.runtime = cast(Any, object())
     app._swarm_idle_engine = None
     app._is_running = False
     app._exiting = False
-    app._enqueue_or_run = prompts.append
+    app._enqueue_or_run = lambda prompt, images=None: prompts.append(prompt)
     monkeypatch.setattr("ctx.code.swarm.peek_engine", lambda: engine)
 
     app._watch_swarm_idle()

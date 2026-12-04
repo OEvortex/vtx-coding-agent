@@ -68,7 +68,7 @@ def _model(**kwargs: Any) -> Model:
             "high": "high",
         },
     }
-    return Model(**{**base, **kwargs})
+    return Model(**cast(Any, {**base, **kwargs}))
 
 
 def _menu(app: VxApp, model: Model) -> None:
@@ -93,6 +93,7 @@ def _menu(app: VxApp, model: Model) -> None:
 def test_effort_key_cycles_and_wraps():
     app = make_app()
     _menu(app, _model())
+    assert app._menu is not None
     # No runtime: the base level falls back to the first offered level ("none").
     assert app._model_effort_key(1)
     assert app._menu["efforts"]["anthropic::claude-x"] == "low"
@@ -107,6 +108,7 @@ def test_effort_key_cycles_and_wraps():
 def test_effort_key_ignores_non_thinking_models():
     app = make_app()
     _menu(app, _model(supports_thinking=False, thinking_level_map=None))
+    assert app._menu is not None
     assert not app._model_effort_key(1)
     assert app._menu["efforts"] == {}
 
@@ -114,6 +116,7 @@ def test_effort_key_ignores_non_thinking_models():
 def test_effort_state_prefers_pending_edit():
     app = make_app()
     _menu(app, _model())
+    assert app._menu is not None
     app._menu["efforts"]["anthropic::claude-x"] = "high"
     item = app._menu["items"][0]
     levels, current = app._model_effort_state(app._menu, item)
@@ -124,6 +127,7 @@ def test_effort_state_prefers_pending_edit():
 def test_menu_choose_stashes_pending_effort():
     app = make_app()
     _menu(app, _model())
+    assert app._menu is not None
     app._menu["efforts"]["anthropic::claude-x"] = "medium"
     picked: list[str] = []
     app._menu["on_select"] = lambda item: picked.append(item.value or "")
@@ -222,6 +226,7 @@ def test_a_names_only_entry_is_resolved_from_the_limits_table(monkeypatch):
     # never fetched carry no effort map: the levels come from the limits table.
     app = make_app()
     _menu(app, _model(thinking_level_map=None))
+    assert app._menu is not None
     asked = _fake_limits(
         monkeypatch, {"off": "none", "low": "low", "medium": "medium", "high": "high"}
     )
@@ -234,6 +239,7 @@ def test_a_names_only_entry_is_resolved_from_the_limits_table(monkeypatch):
 def test_the_limits_lookup_happens_once_per_model(monkeypatch):
     app = make_app()
     _menu(app, _model(thinking_level_map=None))
+    assert app._menu is not None
     asked = _fake_limits(
         monkeypatch, {"off": "none", "low": "low", "medium": "medium", "high": "high"}
     )
@@ -251,6 +257,7 @@ def test_a_row_drawn_before_the_tables_land_is_not_memoized(monkeypatch):
 
     app = make_app()
     _menu(app, _model(thinking_level_map=None))
+    assert app._menu is not None
     _fake_limits(monkeypatch, {"low": "low", "high": "high"})
     monkeypatch.setattr(model_commands, "_LIMITS_READY", threading.Event())  # still loading
     levels, current = app._model_effort_state(app._menu, app._menu["items"][0])
@@ -338,6 +345,7 @@ def test_a_thinking_model_without_a_ladder_is_marked_fixed(monkeypatch):
     app = make_app()
     # The provider says the model thinks; nobody publishes an effort map for it.
     _menu(app, _model(thinking_level_map=None))
+    assert app._menu is not None
     _fake_limits(monkeypatch, None)
     item = app._menu["items"][0]
     assert app._model_effort_state(app._menu, item) == ([], None)
@@ -351,6 +359,7 @@ def test_a_model_with_a_ladder_needs_no_note(monkeypatch):
 
     app = make_app()
     _menu(app, _model())  # the fixture carries a real map
+    assert app._menu is not None
     monkeypatch.setattr(model_commands, "_LIMITS_READY", threading.Event())
     item = app._menu["items"][0]
     assert app._model_effort_note(app._menu, item) == ""
@@ -359,5 +368,6 @@ def test_a_model_with_a_ladder_needs_no_note(monkeypatch):
 def test_a_model_without_a_thinking_surface_needs_no_note(monkeypatch):
     app = make_app()
     _menu(app, _model(supports_thinking=False, thinking_level_map=None))
+    assert app._menu is not None
     item = app._menu["items"][0]
     assert app._model_effort_note(app._menu, item) == ""

@@ -107,7 +107,7 @@ def test_a_project_skill_shadows_the_bundled_one(tmp_path, monkeypatch):
 def test_the_skill_is_reachable_as_a_slash_command(tmp_path, monkeypatch):
     """``/swarm …`` in the real app, with the shipped skill behind it."""
     from types import SimpleNamespace
-    from typing import cast
+    from typing import Any, cast
 
     from ctx.code.app import VxApp
 
@@ -123,14 +123,14 @@ def test_the_skill_is_reachable_as_a_slash_command(tmp_path, monkeypatch):
 
         def exit(self): ...
 
-    app = VxApp(cwd=str(tmp_path), terminal=cast("object", Stub()))  # type: ignore[arg-type]
+    app = VxApp(cwd=str(tmp_path), terminal=cast(Any, Stub()))
     app._ready = __import__("asyncio").Event()
     app._ready.set()
     app._draw = lambda *args, **kwargs: None  # type: ignore[method-assign]
     shipped = load_builtin_cmd_skills("vx").skills
-    app.runtime = SimpleNamespace(context=SimpleNamespace(skills=shipped))  # type: ignore[assignment]
+    app.runtime = cast(Any, SimpleNamespace(context=SimpleNamespace(skills=shipped)))
     sent: list[str] = []
-    app._enqueue_or_run = lambda prompt, **kwargs: sent.append(prompt)  # type: ignore[method-assign]
+    app._enqueue_or_run = lambda prompt, images=None: sent.append(prompt)
 
     assert app._handle_slash("/swarm audit the retry logic") is True
     assert sent, "the skill command did not start a turn"
