@@ -34,7 +34,7 @@ from typing import Any
 
 import aiohttp
 
-from ctx.ai.provider_hooks import prepare_request
+from ctx.ai.provider_hooks import ProviderRetryableError, before_provider_retry, prepare_request
 from ctx.ai.sdk._sse import SSEState, StreamTruncatedError, iter_sse_json
 from ctx.ai.sdk.base import BaseLLMSDK, GenerationConfig, GenerationResponse, Message, ToolCall
 from ctx.ai.sdk.openai import _downgrade_body, _retry_on_transient
@@ -568,6 +568,16 @@ class OpenAIResponsesSDK(BaseLLMSDK):
             async with self.client.post(self._endpoint("responses"), **request_kwargs) as resp:
                 if resp.status >= 400:
                     error_body = await resp.text()
+                    delay = await before_provider_retry(
+                        provider=self._provider_slug or "openai",
+                        status=resp.status,
+                        headers=resp.headers,
+                        body=error_body,
+                    )
+                    if delay is not None:
+                        raise ProviderRetryableError(
+                            f"OpenAI Responses API error {resp.status}: {error_body[:300]}", delay
+                        )
                     raise RuntimeError(
                         f"OpenAI Responses API error {resp.status}: {error_body[:300]}"
                     )
@@ -698,6 +708,17 @@ class OpenAIResponsesSDK(BaseLLMSDK):
                 if response.status >= 400:
                     error_body = await response.text()
                     response.release()
+                    delay = await before_provider_retry(
+                        provider=self._provider_slug or "openai",
+                        status=response.status,
+                        headers=response.headers,
+                        body=error_body,
+                    )
+                    if delay is not None:
+                        raise ProviderRetryableError(
+                            f"OpenAI Responses API error {response.status}: {error_body[:300]}",
+                            delay,
+                        )
                     raise RuntimeError(
                         f"OpenAI Responses API error {response.status}: {error_body[:300]}"
                     )

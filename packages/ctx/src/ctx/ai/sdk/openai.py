@@ -11,7 +11,7 @@ from typing import Any
 
 import aiohttp
 
-from ctx.ai.provider_hooks import prepare_request
+from ctx.ai.provider_hooks import ProviderRetryableError, before_provider_retry, prepare_request
 from ctx.ai.sdk._sse import SSEState, StreamTruncatedError, iter_sse_json
 from ctx.ai.sdk.base import BaseLLMSDK, GenerationConfig, GenerationResponse, Message, ToolCall
 from ctx.ai.thinking import OPENAI_COMPLETIONS, resolve_reasoning_params
@@ -103,6 +103,15 @@ def _is_transient_error(e: Exception) -> bool:
     )
 
 
+async def _provider_retry_delay(
+    sdk: OpenAISDK, status: int, headers: Any, body: str
+) -> float | None:
+    """Ask the provider error hooks whether this failure deserves a waited retry."""
+    return await before_provider_retry(
+        provider=sdk._provider_slug or "openai", status=status, headers=headers, body=body
+    )
+
+
 async def _retry_on_transient(coro_factory, max_retries: int = _MAX_RETRIES) -> Any:
     last_error = None
     for attempt in range(max_retries):
@@ -110,6 +119,21 @@ async def _retry_on_transient(coro_factory, max_retries: int = _MAX_RETRIES) -> 
             return await coro_factory()
         except Exception as e:
             last_error = e
+            # Hook-approved retries carry their own delay (e.g. a provider's
+            # Retry-After on 409 session_busy); they must not fall back to the
+            # exponential schedule, which is far shorter than the asked wait.
+            if isinstance(e, ProviderRetryableError):
+                if attempt == max_retries - 1:
+                    raise
+                logger.warning(
+                    "Provider asked for a retry (attempt %d/%d) in %.1fs: %s",
+                    attempt + 1,
+                    max_retries,
+                    e.delay,
+                    str(e)[:200],
+                )
+                await asyncio.sleep(e.delay)
+                continue
             if not _is_transient_error(e) or attempt == max_retries - 1:
                 raise
             delay = _RETRY_BASE_DELAY * (2**attempt)
@@ -548,6 +572,11 @@ class OpenAISDK(BaseLLMSDK):
         async with self.client.post(url, json=body, headers=headers) as resp:
             if not 200 <= resp.status < 300:
                 text = await resp.text()
+                delay = await _provider_retry_delay(self, resp.status, resp.headers, text)
+                if delay is not None:
+                    raise ProviderRetryableError(
+                        f"OpenAI API error {resp.status}: {text[:_ERROR_BODY_LIMIT]}", delay
+                    )
                 raise RuntimeError(f"OpenAI API error {resp.status}: {text[:_ERROR_BODY_LIMIT]}")
             yield resp
 
@@ -604,6 +633,12 @@ class OpenAISDK(BaseLLMSDK):
                 async with self.client.post(url, json=current, headers=headers) as resp:
                     if not 200 <= resp.status < 300:
                         text = await resp.text()
+                        delay = await _provider_retry_delay(self, resp.status, resp.headers, text)
+                        if delay is not None:
+                            raise ProviderRetryableError(
+                                f"OpenAI API error {resp.status}: {text[:_ERROR_BODY_LIMIT]}",
+                                delay,
+                            )
                         raise RuntimeError(
                             f"OpenAI API error {resp.status}: {text[:_ERROR_BODY_LIMIT]}"
                         )

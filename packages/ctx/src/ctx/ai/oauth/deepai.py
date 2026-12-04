@@ -1255,14 +1255,51 @@ def register_deepai_model_limits() -> None:
 # X-DeepAI-Code-* headers. Mirrors the desktop app's request shape.
 
 
+def _deepai_retry_delay(info: dict[str, Any], context: dict[str, Any]) -> float | None:
+    """``before_provider_retry`` listener: honor ``409 session_busy``.
+
+    The upstream rejects with ``session_busy`` + ``Retry-After`` when the
+    account's coding capacity is in use (the Go gateway waits it out and
+    retries). Only DeepAI requests get the delay; everything else returns
+    ``None`` and the transport raises as usual.
+    """
+    if context.get("provider", "").lower() != "deepai":
+        return None
+    if int(info.get("status") or 0) != 409:
+        return None
+    body = str(info.get("body") or "")
+    if CODE_SESSION_BUSY not in body:
+        return None
+    headers = info.get("headers")
+    raw: Any = None
+    get = getattr(headers, "get", None)
+    if get is not None:
+        raw = get("Retry-After") or get("retry-after")
+    elif isinstance(headers, dict):
+        raw = headers.get("Retry-After") or headers.get("retry-after")
+    if raw is None or str(raw).strip() == "":
+        return 2.0  # Go fallback when the header is absent
+    try:
+        secs = int(str(raw).strip())
+    except (TypeError, ValueError):
+        return 2.0
+    return float(min(max(secs, 1), 30))
+
+
 def register_deepai_headers_listener() -> None:
-    """Register the before_provider_headers listener for DeepAI.
+    """Register the DeepAI provider hooks (headers + capacity retry).
 
     Call once at import time so every SDK request for the ``deepai`` provider
     carries the correct lane protocol headers — and completes the /theos
-    check-in first (cadence-gated, off the event loop, never fatal).
+    check-in first (cadence-gated, off the event loop, never fatal). The error
+    listener honors ``409 session_busy`` by asking the transport to wait
+    ``Retry-After`` and retry.
     """
-    from ctx.ai.provider_hooks import register_headers_listener
+    from ctx.ai.provider_hooks import register_error_listener, register_headers_listener
+
+    @register_error_listener
+    def _deepai_error_listener(info: dict[str, Any], context: dict[str, Any]) -> float | None:
+        return _deepai_retry_delay(info, context)
 
     @register_headers_listener
     async def _deepai_headers(headers: dict[str, str | None], context: dict[str, Any]) -> None:

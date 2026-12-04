@@ -54,6 +54,119 @@ class TestRequestHeaders:
         assert headers["Content-Type"] == "application/json2"
 
 
+class TestErrorListeners:
+    def test_a_positive_delay_is_returned(self, listeners):
+        from ctx.ai.provider_hooks import before_provider_retry, register_error_listener
+
+        register_error_listener(lambda info, ctx: 3.5)
+        assert (
+            asyncio.run(before_provider_retry(provider="x", status=409, headers={}, body=""))
+            == 3.5
+        )
+
+    def test_dict_delay_and_first_wins(self, listeners):
+        from ctx.ai.provider_hooks import before_provider_retry, register_error_listener
+
+        register_error_listener(lambda info, ctx: {"delay": 2})
+        register_error_listener(lambda info, ctx: 9)
+        assert (
+            asyncio.run(before_provider_retry(provider="x", status=409, headers={}, body=""))
+            == 2.0
+        )
+
+    def test_none_and_exceptions_are_no_opinion(self, listeners):
+        from ctx.ai.provider_hooks import before_provider_retry, register_error_listener
+
+        def boom(info, ctx):
+            raise RuntimeError("nope")
+
+        register_error_listener(boom)
+        register_error_listener(lambda info, ctx: None)
+        assert (
+            asyncio.run(before_provider_retry(provider="x", status=500, headers={}, body=""))
+            is None
+        )
+
+
+class TestDeepAISessionBusy:
+    def test_session_busy_409_returns_retry_after(self, listeners, monkeypatch):
+        from ctx.ai.oauth import deepai
+        from ctx.ai.provider_hooks import before_provider_retry
+
+        deepai.register_deepai_headers_listener()
+
+        class H:
+            def get(self, k, default=None):
+                return {"Retry-After": "7"}.get(k, default)
+
+        body = '{"error": {"message": "capacity", "code": "session_busy"}}'
+        delay = asyncio.run(
+            before_provider_retry(provider="deepai", status=409, headers=H(), body=body)
+        )
+        assert delay == 7.0
+
+    def test_retry_after_is_clamped_and_defaults(self, listeners, monkeypatch):
+        from ctx.ai.oauth import deepai
+        from ctx.ai.provider_hooks import before_provider_retry
+
+        deepai.register_deepai_headers_listener()
+        body = '{"error": {"code": "session_busy"}}'
+
+        class H:
+            def __init__(self, value):
+                self.value = value
+
+            def get(self, k, default=None):
+                return self.value if k.lower() == "retry-after" else default
+
+        assert (
+            asyncio.run(
+                before_provider_retry(provider="deepai", status=409, headers=H("45"), body=body)
+            )
+            == 30.0
+        )
+        assert (
+            asyncio.run(
+                before_provider_retry(provider="deepai", status=409, headers=H("0"), body=body)
+            )
+            == 1.0
+        )
+        assert (
+            asyncio.run(
+                before_provider_retry(provider="deepai", status=409, headers={}, body=body)
+            )
+            == 2.0
+        )
+
+    def test_other_providers_and_statuses_get_no_delay(self, listeners, monkeypatch):
+        from ctx.ai.oauth import deepai
+        from ctx.ai.provider_hooks import before_provider_retry
+
+        deepai.register_deepai_headers_listener()
+        body = '{"error": {"code": "session_busy"}}'
+
+        assert (
+            asyncio.run(
+                before_provider_retry(provider="openai", status=409, headers={}, body=body)
+            )
+            is None
+        )
+        assert (
+            asyncio.run(
+                before_provider_retry(provider="deepai", status=500, headers={}, body=body)
+            )
+            is None
+        )
+        assert (
+            asyncio.run(
+                before_provider_retry(
+                    provider="deepai", status=409, headers={}, body='{"error":{"code":"other"}}'
+                )
+            )
+            is None
+        )
+
+
 class TestDeepAI:
     def test_the_request_carries_the_lane_headers_and_not_the_bearer(self, listeners, monkeypatch):
         from ctx.ai.oauth import deepai

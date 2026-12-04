@@ -300,3 +300,57 @@ def test_the_decoder_records_that_responses_never_sends_done():
 
     assert len(asyncio.run(run())) == 2
     assert state.done is False
+
+
+# ---------------------------------------------------------------------------
+# Provider retry hook (409 session_busy and friends)
+# ---------------------------------------------------------------------------
+
+
+class TestProviderRetryableError:
+    def test_retry_on_transient_honors_the_hook_delay(self, monkeypatch):
+        from ctx.ai.provider_hooks import ProviderRetryableError
+        from ctx.ai.sdk.openai import _retry_on_transient
+
+        sleeps: list[float] = []
+
+        async def fake_sleep(delay: float) -> None:
+            sleeps.append(delay)
+
+        monkeypatch.setattr("asyncio.sleep", fake_sleep)
+
+        attempts = {"n": 0}
+
+        async def factory():
+            attempts["n"] += 1
+            if attempts["n"] < 3:
+                raise ProviderRetryableError("capacity busy", 7.5)
+            return "ok"
+
+        async def run():
+            return await _retry_on_transient(factory)
+
+        assert asyncio.run(run()) == "ok"
+        assert attempts["n"] == 3
+        assert sleeps == [7.5, 7.5]
+
+    def test_retryable_error_is_raised_after_budget(self, monkeypatch):
+        from ctx.ai.provider_hooks import ProviderRetryableError
+        from ctx.ai.sdk.openai import _retry_on_transient
+
+        sleeps: list[float] = []
+
+        async def fake_sleep(delay: float) -> None:
+            sleeps.append(delay)
+
+        monkeypatch.setattr("asyncio.sleep", fake_sleep)
+
+        async def factory():
+            raise ProviderRetryableError("capacity busy", 1.0)
+
+        async def run():
+            await _retry_on_transient(factory, max_retries=2)
+
+        with pytest.raises(ProviderRetryableError):
+            asyncio.run(run())
+        assert sleeps == [1.0]
