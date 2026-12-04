@@ -85,12 +85,6 @@ agents:
 # against the agents in ``.ctx/agent/<name>.py`` and an unknown name falls
 # back to a bare default sub-agent with the parent's tool surface.
 #
-# ``max_concurrent`` caps how many sub-agents run at once; the rest wait in a
-# FIFO queue (0 = no cap). This keeps a fan-out from hammering one provider
-# and gives the TUI an honest running/queued split to display.
-task:
-  max_concurrent: 4
-
 # Tool execution.
 #
 # ``parallel`` runs independent read-only tool calls from a single assistant

@@ -247,23 +247,6 @@ class AgentsConfig(BaseModel):
     files: list[str] = Field(default_factory=list)
 
 
-class TaskConfig(BaseModel):
-    """Concurrency limits for the ``Task`` tool's sub-agents.
-
-    Sub-agent *profiles* are not configurable here: a ``subagent_type`` is
-    resolved against the user-defined agents in ``.ctx/agent/<name>.py``
-    (the :class:`~ctx.agents.AgentRegistry`), and an unknown name falls back
-    to a bare default sub-agent with the parent's tool surface.
-
-    ``max_concurrent`` caps how many sub-agents run at once. Everything above
-    the cap waits in a FIFO queue instead of piling onto the same provider, so
-    the TUI can honestly report how many agents are running versus queued.
-    ``0`` disables the cap.
-    """
-
-    max_concurrent: int = Field(default=4, ge=0)
-
-
 class ToolExecConfig(BaseModel):
     """How the turn runner executes a batch of tool calls.
 
@@ -292,8 +275,6 @@ class ConfigSchema(BaseModel):
     recent_models: RecentModelsConfig = RecentModelsConfig()
     # Switchable handoff agents (``.ctx/agent/<name>.py``).
     agents: AgentsConfig = AgentsConfig()
-    # Sub-agent concurrency for the ``Task`` tool.
-    task: TaskConfig = TaskConfig()
     # Parallel execution of independent read-only tool calls in one turn.
     tools: ToolExecConfig = ToolExecConfig()
 
@@ -403,10 +384,6 @@ class Config:
     @property
     def agents(self) -> AgentsConfig:
         return self._parsed.agents
-
-    @property
-    def task(self) -> TaskConfig:
-        return self._parsed.task
 
     @property
     def tools(self) -> ToolExecConfig:
@@ -982,13 +959,6 @@ def reload_config() -> Config:
     cfg = _load_config()
     _config_var.set(cfg)
     _sync_harness_settings(cfg)
-    # Sub-agent admission is sized by config, so a reload has to resize the
-    # live queue too — otherwise a raised cap would only take effect on the
-    # next process.
-    with contextlib.suppress(Exception):
-        from ctx.agent.subagents import set_limit
-
-        set_limit(cfg.task.max_concurrent)
     return cfg
 
 

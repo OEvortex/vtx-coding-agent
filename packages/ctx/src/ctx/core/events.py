@@ -56,6 +56,10 @@ class TurnEndEvent:
     tool_results: list[ToolResultMessage] = field(default_factory=list)
     stop_reason: StopReason = StopReason.STOP
     tool_call_count: int = 0
+    #: Set when an ``agent_request_error`` extension decision asked for
+    #: ``{"compact": True}``: the turn ended gracefully so the loop can run
+    #: forced compaction and continue the run.
+    compact_requested: bool = False
 
 
 # =================================================================================================

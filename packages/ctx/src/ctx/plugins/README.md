@@ -62,10 +62,33 @@ without touching `ctx.agent`:
 | `ctx.agentLoop` | build + run one engine | `ctx.agent.loop.Agent` |
 | `ctx.turnEngine` | one turn (stream + tool batch + recovery) | `ctx.agent.agent_runner.run_agent_turn` |
 | `ctx.toolExecutor` | one tool call (gate, approval, hook, execute) | the turn runner's stock pipeline |
-| `ctx.permissions` | the approval decision (`allow`/`prompt`/`deny`) | `check_permission` + tightening rules |
+| `ctx.permissions` | the approval decision (`allow`/`prompt`/`deny`) + `guard()` owner policy | `check_permission` + tightening rules |
 | `ctx.compaction` | overflow check + summary between turns | `ctx.agent.compaction_check.check_overflow` |
+| `ctx.agentInstances` | live-agent registry (`create`/`resume`/`dispose`) | tracks runtime-built agents |
 
 `ctx.agentLoop` hands the engine the composition's context, and the engine
 resolves each stage from it. A standalone engine (the SDK, tests) has no
 composition and uses every default. To replace a stage, provide the service
 from a row with the same `ctx.<key>`; the loop picks it up on the next run.
+
+## Loop extension events
+
+Inside those stages the loop dispatches dsh-style waterfall events through
+`ExtensionBus.waterfall(event, value, **payload)` — handlers subscribe with
+`bus.on(event, fn)` as `fn(event, value, next_, **payload)`, call `await
+next_()` to delegate downstream, or return without it to short-circuit:
+
+| Event | Fires | Decision keys |
+|---|---|---|
+| `agent_pre_step` | before each model turn | `reject`, `system_prompt`, `inject`, `compact` |
+| `agent_request` | before the provider stream opens | `system_prompt`, `messages`, `tools` |
+| `agent_request_error` | on a failed stream attempt | `retry`, `abort`, `compact` |
+| `tools_pre_execute` | after approval, before execute | `deny`, `arguments` |
+| `tools_post_execute` | after execute, before result | `result` |
+| `tools_result` | serial observe of each result | — |
+| `agent_turn_stopping` | serial, after the last step | — |
+| `step_start` / `step_end` | serial, around each model turn | — |
+| `agent_inbox_inserted` / `agent_inbox_claimed` | serial, inbox lane mutations | — |
+
+`Agent.followup`/`steer`/`inject` feed the two-lane inbox (`next_turn` /
+`next_step`); `ConversationRuntime` exposes the same methods as passthroughs.

@@ -27,7 +27,10 @@ class ToolExecutorService:
         The stock implementation is the runner's own
         :meth:`~ctx.agent.turn._TurnRunner._run_one_tool_default`; a plugin that
         delegates to it keeps the default behaviour while adding its own
-        cross-cutting concerns.
+        cross-cutting concerns. The extension waterfalls
+        (``tools_pre_execute`` / ``tools_post_execute`` / ``tools_result``)
+        fire inside that default pipeline, so delegating here gets them for
+        free.
         """
         async for event in runner._run_one_tool_default(pending):
             yield event

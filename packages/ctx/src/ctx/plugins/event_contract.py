@@ -37,6 +37,24 @@ AGENT_END = "agent_end"
 AGENT_SETTLED = "agent_settled"
 TURN_START = "turn_start"
 TURN_END = "turn_end"
+# One serial emit per model step inside a turn (between tool batches). The
+# payload mirrors the enclosing turn events.
+STEP_START = "step_start"
+STEP_END = "step_end"
+# dsh-style waterfall stages inside the agent loop. Handlers use the
+# ``(event, value, next_)`` convention via ``ExtensionBus.waterfall``: call
+# ``next_()`` to delegate downstream, return without it to short-circuit.
+AGENT_PRE_STEP = "agent_pre_step"
+AGENT_REQUEST = "agent_request"
+AGENT_REQUEST_ERROR = "agent_request_error"
+AGENT_TURN_STOPPING = "agent_turn_stopping"
+TOOLS_PRE_EXECUTE = "tools_pre_execute"
+TOOLS_POST_EXECUTE = "tools_post_execute"
+TOOLS_RESULT = "tools_result"
+# Inbox lifecycle: one serial emit per lane mutation so observers can replay
+# queue state without scraping the loop's internals.
+AGENT_INBOX_INSERTED = "agent_inbox_inserted"
+AGENT_INBOX_CLAIMED = "agent_inbox_claimed"
 MESSAGE_START = "message_start"
 MESSAGE_UPDATE = "message_update"
 MESSAGE_END = "message_end"
@@ -89,6 +107,17 @@ ALL_EVENTS: tuple[str, ...] = (
     AGENT_SETTLED,
     TURN_START,
     TURN_END,
+    STEP_START,
+    STEP_END,
+    AGENT_PRE_STEP,
+    AGENT_REQUEST,
+    AGENT_REQUEST_ERROR,
+    AGENT_TURN_STOPPING,
+    TOOLS_PRE_EXECUTE,
+    TOOLS_POST_EXECUTE,
+    TOOLS_RESULT,
+    AGENT_INBOX_INSERTED,
+    AGENT_INBOX_CLAIMED,
     MESSAGE_START,
     MESSAGE_UPDATE,
     MESSAGE_END,
@@ -469,9 +498,18 @@ def build_event_object(event: str, payload: dict[str, Any]) -> Any:
         return payload
 
 
-#: Every event's dispatch mode. All are ``serial`` so registration order stays
-#: meaningful, which is what a blocking handler and an observer both expect.
-EVENT_MODES: dict[str, DispatchMode] = {name: DispatchMode.SERIAL for name in ALL_EVENTS}
+#: Every event's dispatch mode. Lifecycle events are ``serial`` so registration
+#: order stays meaningful; the loop's internal stages are ``waterfall`` so
+#: listeners wrap the stage (call ``next_`` to delegate, return to
+#: short-circuit) — the dsh ``agent/pre-step`` / ``tools/*`` pattern.
+WATERFALL_EVENTS: frozenset[str] = frozenset(
+    {AGENT_PRE_STEP, AGENT_REQUEST, AGENT_REQUEST_ERROR, TOOLS_PRE_EXECUTE, TOOLS_POST_EXECUTE}
+)
+
+EVENT_MODES: dict[str, DispatchMode] = {
+    name: DispatchMode.WATERFALL if name in WATERFALL_EVENTS else DispatchMode.SERIAL
+    for name in ALL_EVENTS
+}
 
 
 def merge_results(results: list[Any]) -> dict[str, Any]:

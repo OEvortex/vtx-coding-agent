@@ -16,6 +16,7 @@ sites keep working while they migrate, and it is not the API to grow.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -33,6 +34,10 @@ from ctx.plugins.event_contract import (
 from ctx.plugins.events import DispatchMode, EventHub
 
 log = logging.getLogger("ctx.plugins.bus")
+
+#: Sentinel distinguishing ``next_()`` (delegate unchanged) from
+#: ``next_(new_value)`` (delegate a replacement) in :meth:`ExtensionBus.waterfall`.
+_UNSET = object()
 
 
 class UIContext:
@@ -283,6 +288,52 @@ class ExtensionBus:
                     if key in result:
                         wrapped[key] = result[key]
         return merge_results(results)
+
+    async def waterfall(self, event: str, value: Any, **payload: Any) -> Any:
+        """Dispatch ``event`` as around-middleware and return the final value.
+
+        Waterfall handlers use a different convention from :meth:`on` handlers:
+        ``handler(event, value, next_, **payload)`` where ``next_()`` runs the
+        rest of the chain and returns its result. A handler that returns
+        without calling ``next_`` short-circuits the chain; one that calls it
+        may inspect or replace the downstream result before returning. This is
+        the dsh ``agent/pre-step`` / ``tools/*`` pattern.
+
+        The value flows through unchanged when no handler is registered.
+        """
+        handlers = [handler for handler, _wrapped in self._subscriptions.get(event, [])]
+        if not handlers:
+            return value
+
+        async def chain(index: int, current: Any) -> Any:
+            if index >= len(handlers):
+                return current
+            handler = handlers[index]
+            delegated = False
+
+            async def next_(new_value: Any = _UNSET) -> Any:
+                nonlocal delegated
+                delegated = True
+                downstream = current if new_value is _UNSET else new_value
+                return await chain(index + 1, downstream)
+
+            try:
+                result = handler(event, current, next_, **payload)
+                if inspect.isawaitable(result):
+                    return await result
+                return result
+            except Exception:
+                # Same isolation as emit/emit_sync: a broken listener must not
+                # take down the stage it was watching. If it raised before
+                # delegating, skip it and run the rest of the chain; if it
+                # raised after next_() already ran downstream, re-delegating
+                # would double-execute, so pass the value through unchanged.
+                log.exception("waterfall handler for %s raised", event)
+                if delegated:
+                    return current
+                return await next_()
+
+        return await chain(0, value)
 
     # ---- UI --------------------------------------------------------------
 

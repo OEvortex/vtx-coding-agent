@@ -11,13 +11,13 @@ The loop ends on stop/error/interruption, compaction pause mode, or max turns.
 import asyncio
 import logging
 import os
-from collections import deque
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any
 
 from ctx.agent.agent_runner import AgentRunSpec
 from ctx.agent.background import BACKGROUND_NOTIFICATION_TAG
+from ctx.agent.inbox import LANE_NEXT_STEP, LANE_NEXT_TURN, Inbox
 from ctx.agent.session import Session
 from ctx.agent.skills_refresh import SkillsCatalogState
 from ctx.agent.tools import BaseTool
@@ -37,7 +37,19 @@ from ctx.core.events import (
 )
 from ctx.core.harness_config import get_harness_config
 from ctx.plugins.bus import EventBus
-from ctx.plugins.event_contract import AGENT_END, AGENT_SETTLED, AGENT_START, TURN_END, TURN_START
+from ctx.plugins.event_contract import (
+    AGENT_END,
+    AGENT_INBOX_CLAIMED,
+    AGENT_INBOX_INSERTED,
+    AGENT_PRE_STEP,
+    AGENT_SETTLED,
+    AGENT_START,
+    AGENT_TURN_STOPPING,
+    STEP_END,
+    STEP_START,
+    TURN_END,
+    TURN_START,
+)
 from ctx.protocol.errors import format_error
 from ctx.protocol.types import (
     ImageContent,
@@ -117,10 +129,10 @@ class Agent:
         # In-process hooks (AgentHook). Wired into the engine in P6; unused
         # until then and default-empty so callers are unaffected.
         self._hooks: list[Any] = list(hooks or [])
-        # Mid-turn follow-up queue. Populated by
-        # callers via :meth:`queue_follow_up`; drained by the engine mid-turn so
-        # sub-agent/queued results reach the model without ending the turn.
-        self._pending_queue: deque[UserMessage] = deque()
+        # Message inbox with two lanes (see ctx.agent.inbox): ``next_step``
+        # is claimed mid-turn by the engine's injection callback, ``next_turn``
+        # is claimed at turn boundaries by the loop itself.
+        self._inbox = Inbox()
         # Compaction summary progress is owned by the compaction stage
         # (``ctx.agent.compaction_check``), which buffers deltas on its own.
         # Skills catalog slot. The system prompt carries a snapshot, and a
@@ -230,6 +242,23 @@ class Agent:
         cancel_event: asyncio.Event | None = None,
         steer_event: asyncio.Event | None = None,
     ) -> AsyncIterator[Event]:
+        """Run the agent loop, streaming events.
+
+        When an extension bus is installed, two dsh-style hooks wrap each
+        turn. ``AGENT_PRE_STEP`` is a waterfall fired after ``TURN_START``
+        and before the turn runs; handlers receive
+        ``{"turn", "system_prompt", "inject"}`` and may return a decision
+        dict: ``"reject": True`` stops the run like a normal stop,
+        ``"system_prompt": str`` replaces the prompt for this and later
+        turns, and ``"inject"`` appends ``UserMessage`` objects or
+        ``{"role": "user", "content": ...}`` dicts to the session before
+        the model call. ``AGENT_TURN_STOPPING`` is emitted once after the
+        loop ends, before ``AgentEndEvent``. ``STEP_START``/``STEP_END`` are
+        serial emits bracketing each turn's model steps, mirroring the turn
+        payload (``turn``, plus ``stop_reason``/``tool_call_count`` on end).
+        An ``agent_pre_step`` decision may also carry ``"compact": True`` to
+        force a compaction before the model call.
+        """
         self._run_usage = Usage()
 
         if images:
@@ -268,6 +297,9 @@ class Agent:
         for evt in self._drain_background_notifications():
             yield evt
 
+        # Deliver anything queued while the agent was idle before turn 1.
+        await self._drain_next_turn_inbox()
+
         turn = 0
         stop_reason = StopReason.STOP
         was_interrupted = False
@@ -292,9 +324,37 @@ class Agent:
 
                 if self._extensions is not None:
                     await self._extensions.emit(TURN_START, cancel_event=cancel_event, turn=turn)
+                    await self._extensions.emit(STEP_START, cancel_event=cancel_event, turn=turn)
+
+                    decision = await self._extensions.waterfall(
+                        AGENT_PRE_STEP,
+                        {"turn": turn, "system_prompt": system_prompt, "inject": []},
+                        turn=turn,
+                    )
+                    if not isinstance(decision, dict):
+                        decision = {}
+                    new_prompt = decision.get("system_prompt")
+                    if isinstance(new_prompt, str):
+                        system_prompt = new_prompt
+                    for entry in decision.get("inject") or []:
+                        self._inject_pre_step_message(entry)
+                    if decision.get("compact"):
+                        # Forced compaction before the model call: same event
+                        # stream as the overflow path, minus the usage gate.
+                        async for compaction_event in self._check_compaction(
+                            stop_reason, system_prompt, cancel_event, force=True
+                        ):
+                            yield compaction_event
+                    if decision.get("reject"):
+                        stop_reason = StopReason.STOP
+                        await self._extensions.emit(
+                            TURN_END, cancel_event=cancel_event, turn=turn, tool_results=[]
+                        )
+                        break
 
                 messages = self.session.messages
                 tool_results: list[ToolResultMessage] = []
+                turn_end_event: TurnEndEvent | None = None
                 async for event in self._turn_engine().run(
                     AgentRunSpec(
                         provider=self.provider,
@@ -312,6 +372,7 @@ class Agent:
                     yield event
 
                     if isinstance(event, TurnEndEvent):
+                        turn_end_event = event
                         if event.assistant_message:
                             self._add_usage(event.assistant_message.usage)
                             self.session.append_message(event.assistant_message)
@@ -329,6 +390,21 @@ class Agent:
                     await self._extensions.emit(
                         TURN_END, cancel_event=cancel_event, turn=turn, tool_results=tool_results
                     )
+                    await self._extensions.emit(
+                        STEP_END,
+                        cancel_event=cancel_event,
+                        turn=turn,
+                        stop_reason=(
+                            getattr(turn_end_event, "stop_reason", stop_reason)
+                            if turn_end_event is not None
+                            else stop_reason
+                        ),
+                        tool_call_count=(
+                            getattr(turn_end_event, "tool_call_count", 0)
+                            if turn_end_event is not None
+                            else 0
+                        ),
+                    )
 
                 # Drain background-task completions and inject a synthetic
                 # message into the next turn so the model sees the
@@ -339,6 +415,8 @@ class Agent:
                 for evt in self._drain_background_notifications():
                     yield evt
 
+                await self._drain_next_turn_inbox()
+
                 if was_interrupted or stop_reason == StopReason.INTERRUPTED:
                     stop_reason = StopReason.INTERRUPTED
                     break
@@ -346,6 +424,22 @@ class Agent:
                 if steer_event and steer_event.is_set():
                     stop_reason = StopReason.STEER
                     break
+
+                # A turn that asks for compaction (e.g. the provider's context
+                # was exhausted mid-turn) gets a forced compaction and another
+                # turn, regardless of the harness overflow mode.
+                if turn_end_event is not None and getattr(
+                    turn_end_event, "compact_requested", False
+                ):
+                    compact_aborted = False
+                    async for compaction_event in self._check_compaction(
+                        stop_reason, system_prompt, cancel_event, force=True
+                    ):
+                        yield compaction_event
+                        if isinstance(compaction_event, CompactionEndEvent):
+                            compact_aborted = compaction_event.aborted
+                    if not compact_aborted:
+                        continue
 
                 # Check for context overflow after each turn.
                 # We iterate events instead of awaiting a single compaction result so
@@ -377,6 +471,11 @@ class Agent:
             yield ErrorEvent(error=format_error(e))
             stop_reason = StopReason.ERROR
 
+        if self._extensions is not None:
+            await self._extensions.emit(
+                AGENT_TURN_STOPPING, turn=turn, stop_reason=stop_reason, total_turns=turn
+            )
+
         yield AgentEndEvent(stop_reason=stop_reason, total_turns=turn, total_usage=self._run_usage)
 
         # Final drain in case a background task completed during the very
@@ -395,6 +494,16 @@ class Agent:
             )
 
             await self._extensions.emit(AGENT_SETTLED, cancel_event=cancel_event)
+
+    def _inject_pre_step_message(self, entry: Any) -> None:
+        """Append one ``agent_pre_step`` inject entry to the session."""
+        if isinstance(entry, UserMessage):
+            self.session.append_message(entry)
+            return
+        if isinstance(entry, dict) and entry.get("role") == "user" and "content" in entry:
+            self.session.append_message(UserMessage(content=entry["content"]))
+            return
+        log.warning("agent_pre_step inject entry skipped (malformed): %r", entry)
 
     def _effective_max_turns(self) -> int:
         return get_harness_config().max_turns
@@ -456,31 +565,65 @@ class Agent:
             self.session.append_message(synthetic)
         return out
 
-    def interject(self, text: str) -> None:
-        """Queue a message the engine delivers before the next model call.
+    def followup(self, message: str | UserMessage) -> None:
+        """Queue a message delivered at the next turn boundary."""
+        self._inbox_insert(LANE_NEXT_TURN, message)
 
-        This is how a long-running side effect (a background command that
-        finished, a job that stalled on a prompt) reaches the model mid-run
-        instead of waiting for the user to say something. The message is
-        delivered between tool execution and the next model call, so it never
-        cuts an in-flight stream.
+    def steer(self, message: str | UserMessage) -> None:
+        """Queue a message delivered mid-turn, before the next model call."""
+        self._inbox_insert(LANE_NEXT_STEP, message)
+
+    def inject(self, message: str | UserMessage) -> None:
+        """Queue a next-turn message without waking anything.
+
+        dsh's ``inject`` wakes a parked driver; ctx has no persistent agent
+        process, so wake is moot — the message is delivered at the next turn
+        boundary of the current or next run.
         """
-        if not text:
-            return
-        self._pending_queue.append(UserMessage(content=text))
+        self._inbox_insert(LANE_NEXT_TURN, message)
 
-    def _drain_injection_messages(self) -> list[UserMessage]:
-        """Return and clear queued follow-up messages for the engine.
+    def interject(self, text: str) -> None:
+        """Backward-compat alias for :meth:`steer`."""
+        self.steer(text)
+
+    def _inbox_insert(self, lane: str, message: Any) -> None:
+        if isinstance(message, UserMessage):
+            msg = message
+        elif isinstance(message, str):
+            if not message:
+                log.debug("inbox insert skipped (empty message)")
+                return
+            msg = UserMessage(content=message)
+        elif isinstance(message, dict) and message.get("role") == "user" and "content" in message:
+            msg = UserMessage(content=message["content"])
+        else:
+            log.warning("inbox insert skipped (malformed message): %r", message)
+            return
+        self._inbox.insert(lane, msg)
+        if self._extensions is not None:
+            # Inserts come from sync callers, so the observational emit uses
+            # the sync dispatch; async handlers are logged and dropped.
+            self._extensions.emit_sync(AGENT_INBOX_INSERTED, lane=lane, message=msg)
+
+    async def _drain_injection_messages(self) -> list[UserMessage]:
+        """Claim next-step inbox messages for mid-turn delivery.
 
         Called by the engine between tool execution and the next model call.
-        Keeping the queue separate from the between-turns background drain
+        Keeping the claim inside the turn (rather than at turn boundaries)
         avoids double-delivering notifications.
         """
-        if not self._pending_queue:
-            return []
-        drained = list(self._pending_queue)
-        self._pending_queue.clear()
-        return drained
+        claimed = self._inbox.claim(LANE_NEXT_STEP)
+        for msg in claimed:
+            if self._extensions is not None:
+                await self._extensions.emit(AGENT_INBOX_CLAIMED, lane=LANE_NEXT_STEP, message=msg)
+        return claimed
+
+    async def _drain_next_turn_inbox(self) -> None:
+        """Claim next-turn inbox messages into the session at a turn boundary."""
+        for msg in self._inbox.claim(LANE_NEXT_TURN):
+            self.session.append_message(msg)
+            if self._extensions is not None:
+                await self._extensions.emit(AGENT_INBOX_CLAIMED, lane=LANE_NEXT_TURN, message=msg)
 
     def _persist_checkpoint(self, snapshot: dict) -> None:
         """Persist a partial-turn checkpoint to the session for cancel/resume."""
@@ -557,7 +700,11 @@ class Agent:
         return TurnEngineService(self._plugin_ctx)
 
     async def _check_compaction(
-        self, stop_reason: StopReason, system_prompt: str, cancel_event: asyncio.Event | None
+        self,
+        stop_reason: StopReason,
+        system_prompt: str,
+        cancel_event: asyncio.Event | None,
+        force: bool = False,
     ) -> AsyncIterator[CompactionStartEvent | CompactionProgressEvent | CompactionEndEvent]:
         if stop_reason == StopReason.ERROR:
             return
@@ -574,6 +721,7 @@ class Agent:
                 context_window=self.config.context_window,
                 cancel_event=cancel_event,
                 extensions=self._extensions,
+                force=force,
             ):
                 yield event
             return
@@ -587,5 +735,6 @@ class Agent:
             context_window=self.config.context_window,
             cancel_event=cancel_event,
             extensions=self._extensions,
+            force=force,
         ):
             yield event

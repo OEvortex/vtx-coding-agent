@@ -204,6 +204,9 @@ class ConversationRuntime:
         self._background_manager = None  # installed via ensure_background_manager
         self._background_manager_token = None
         self.agent: Agent | None = None
+        #: Lookup key this runtime registered ``self.agent`` under in
+        #: ``ctx.agentInstances``, when the composition provides it.
+        self._agent_instance_key: str | None = None
         #: The plugin composition this runtime reads its seams from. Falls back
         #: to whatever the process booted, so an embedder that passes nothing
         #: still gets the composed tool set.
@@ -622,6 +625,7 @@ class ConversationRuntime:
             except Exception:
                 log.exception("Retired provider aclose failed")
         self._unwire_codemode()
+        self._unregister_agent_instance()
 
         try:
             from ctx.code.tools.todo import (
@@ -652,6 +656,37 @@ class ConversationRuntime:
         if ctx is not None and "prompts" in ctx:
             return ctx.prompts
         return None
+
+    def _agent_instances(self) -> Any:
+        """``ctx.agentInstances`` when the composition provides one, else ``None``."""
+        ctx = self.plugin_ctx
+        if ctx is not None and "agentInstances" in ctx:
+            return ctx.agentInstances
+        return None
+
+    def _register_agent_instance(self, agent: Agent, session: Session) -> None:
+        """Publish ``agent`` to ``ctx.agentInstances`` so hosts can find live engines."""
+        service = self._agent_instances()
+        if service is None:
+            return
+        try:
+            key = str(getattr(session, "id", "") or "") or f"agent-{id(agent)}"
+            service.register(agent, owner=self, key=key)
+            self._agent_instance_key = key
+        except Exception:
+            log.debug("agentInstances registration failed", exc_info=True)
+
+    def _unregister_agent_instance(self) -> None:
+        """Drop the current agent's ``ctx.agentInstances`` entry, if any."""
+        key = self._agent_instance_key
+        self._agent_instance_key = None
+        service = self._agent_instances()
+        if service is None or key is None:
+            return
+        try:
+            service.unregister(key)
+        except Exception:
+            log.debug("agentInstances unregister failed", exc_info=True)
 
     def resolve_system_prompt(
         self, session: Session | None = None, context: Context | None = None
@@ -1060,6 +1095,10 @@ class ConversationRuntime:
                 extensions=self.extensions,
             )
         self._apply_model_info(agent)
+        # Publish the live engine last: a replaced agent is unregistered only
+        # once its successor exists, so the registry never goes empty mid-swap.
+        self._unregister_agent_instance()
+        self._register_agent_instance(agent, session)
         return agent
 
     def _lookup_model_info(self) -> Model | None:
@@ -1338,6 +1377,9 @@ class ConversationRuntime:
         self._sync_provider_session_id()
         if self.agent is not None:
             self.agent.session = session
+            # The registry key follows the session, so a session swap re-keys.
+            self._unregister_agent_instance()
+            self._register_agent_instance(self.agent, session)
             if reload_context:
                 self.agent.reload_context()
         elif self.provider is not None:
@@ -1516,6 +1558,36 @@ class ConversationRuntime:
     def set_session_name(self, name: str) -> None:
         if self.session is not None:
             self.session.set_name(name)
+
+    # ---- agent inbox passthroughs -----------------------------------------
+    #
+    # The live engine owns the inbox lanes (see ctx.agent.loop.Agent); the
+    # runtime forwards so hosts holding only the runtime can still steer a
+    # running conversation. With no agent yet there is nothing to queue into,
+    # so the calls are a logged no-op rather than an error.
+
+    def followup(self, message: str | UserMessage) -> None:
+        """Queue ``message`` for delivery at the agent's next turn boundary."""
+        self._agent_inbox("followup", message)
+
+    def steer(self, message: str | UserMessage) -> None:
+        """Queue ``message`` for delivery mid-turn, before the next model call."""
+        self._agent_inbox("steer", message)
+
+    def inject(self, message: str | UserMessage) -> None:
+        """Queue ``message`` for the next turn boundary without waking anything."""
+        self._agent_inbox("inject", message)
+
+    def interject(self, text: str) -> None:
+        """Backward-compat alias for :meth:`steer`."""
+        self.steer(text)
+
+    def _agent_inbox(self, method: str, message: Any) -> None:
+        agent = self.agent
+        if agent is None:
+            log.debug("agent %s() dropped: no live agent", method)
+            return
+        getattr(agent, method)(message)
 
     def get_session_name(self) -> str | None:
         if self.session is not None:
@@ -1894,5 +1966,7 @@ class ConversationRuntime:
         self._sync_provider_session_id()
         if self.agent is not None:
             self.agent.session = new_session
+            self._unregister_agent_instance()
+            self._register_agent_instance(self.agent, new_session)
 
         return HandoffResult(prompt=prompt, source_session=source_session, new_session=new_session)

@@ -74,6 +74,8 @@ from ctx.core.permissions import (
 )
 from ctx.plugins.bus import EventBus
 from ctx.plugins.event_contract import (
+    AGENT_REQUEST,
+    AGENT_REQUEST_ERROR,
     MESSAGE_END,
     MESSAGE_START,
     PERMISSION_DENIED,
@@ -82,6 +84,9 @@ from ctx.plugins.event_contract import (
     TOOL_EXECUTION_END,
     TOOL_EXECUTION_START,
     TOOL_RESULT,
+    TOOLS_POST_EXECUTE,
+    TOOLS_PRE_EXECUTE,
+    TOOLS_RESULT,
 )
 from ctx.protocol.errors import format_error
 from ctx.protocol.types import (
@@ -753,20 +758,96 @@ class _TurnRunner:
                     yield event
                 return
 
+            request_messages = self._messages
+            request_system_prompt = self._system_prompt
+            request_tools = tool_defs
+            if self._extensions is not None:
+                # Dispatched outside the provider try/except below: a raising
+                # handler is an extension bug, not a provider failure, so it
+                # must not be routed through AGENT_REQUEST_ERROR/retry.
+                try:
+                    request = await self._extensions.waterfall(
+                        AGENT_REQUEST,
+                        {
+                            "turn": self._turn,
+                            "system_prompt": self._system_prompt,
+                            "messages": self._messages,
+                            "tools": tool_defs,
+                        },
+                        turn=self._turn,
+                    )
+                except Exception:
+                    log.exception("agent_request waterfall failed; using default request")
+                else:
+                    if isinstance(request, dict):
+                        if isinstance(request.get("system_prompt"), str):
+                            request_system_prompt = request["system_prompt"]
+                        if isinstance(request.get("messages"), list):
+                            request_messages = request["messages"]
+                        if isinstance(request.get("tools"), list):
+                            request_tools = request["tools"]
+
             try:
                 self._stream = await self._provider.stream(
-                    self._messages, system_prompt=self._system_prompt, tools=tool_defs
+                    request_messages, system_prompt=request_system_prompt, tools=request_tools
                 )
                 return
             except Exception as e:
-                if self._provider.should_retry_for_error(e) and delay is not None:
+                extension_retry: float | int | bool | None = None
+                extension_abort = False
+                extension_compact = False
+                if self._extensions is not None:
+                    decision = await self._extensions.waterfall(
+                        AGENT_REQUEST_ERROR,
+                        {"turn": self._turn, "error": str(e), "attempt": attempt_num},
+                        turn=self._turn,
+                    )
+                    if isinstance(decision, dict):
+                        if decision.get("abort"):
+                            extension_abort = True
+                        elif decision.get("compact"):
+                            extension_compact = True
+                        elif decision.get("retry") is not None:
+                            extension_retry = decision["retry"]
+                if extension_abort:
+                    yield ErrorEvent(error=format_error(e))
+                    yield TurnEndEvent(
+                        turn=self._turn,
+                        assistant_message=None,
+                        tool_results=[],
+                        stop_reason=StopReason.ERROR,
+                    )
+                    return
+                if extension_compact:
+                    # {"compact": True}: end the turn gracefully — no retry, no
+                    # error — so the loop can run forced compaction and continue.
+                    # Clear any stale stream from a prior recovery iteration so
+                    # run() does not emit a second TurnEndEvent.
+                    self._stream = None
+                    for event in self._compact_turn_end():
+                        yield event
+                    return
+                effective_delay = delay
+                extension_forced = False
+                if extension_retry is True:
+                    extension_forced = True
+                    if effective_delay is None:
+                        effective_delay = self._retry_delays[-1] if self._retry_delays else 1
+                elif isinstance(extension_retry, (int, float)) and not isinstance(
+                    extension_retry, bool
+                ):
+                    extension_forced = True
+                    effective_delay = extension_retry
+                if (
+                    self._provider.should_retry_for_error(e) or extension_forced
+                ) and effective_delay is not None:
                     yield RetryEvent(
                         attempt=attempt_num + 1,
                         total_attempts=len(self._retry_delays),
-                        delay=delay,
+                        delay=effective_delay,
                         error=format_error(e),
                     )
-                    if await _sleep_or_cancel(delay, self._cancel_event):
+                    if await _sleep_or_cancel(effective_delay, self._cancel_event):
                         for event in self._interrupted_turn_end():
                             yield event
                         return
@@ -1270,6 +1351,7 @@ class _TurnRunner:
     async def _run_one_tool_default(self, pending: PendingToolCall) -> AsyncIterator[StreamEvent]:
         """The stock one-tool-call pipeline: gate, approval, hook, execute."""
         file_changes = None
+        tool_executed = False
         if self._is_cancelled():
             result = _create_skipped_tool_result(pending.tool_call)
         elif pending.preflight_error is not None:
@@ -1335,6 +1417,60 @@ class _TurnRunner:
                 )
                 result = _create_skipped_tool_result(pending.tool_call, reason=reason)
             else:
+                # tools_pre_execute waterfall: extensions may deny the call or
+                # rewrite its arguments after approval but before the TOOL_CALL
+                # hook and execution.
+                pre_execute: dict | None = None
+                if self._extensions is not None:
+                    pre_execute = await self._extensions.waterfall(
+                        TOOLS_PRE_EXECUTE,
+                        {
+                            "tool_call_id": pending.tool_call.id,
+                            "tool_name": pending.tool_call.name,
+                            "arguments": dict(pending.tool_call.arguments),
+                            "tool": pending.tool,
+                        },
+                        tool_call_id=pending.tool_call.id,
+                        tool_name=pending.tool_call.name,
+                    )
+                if isinstance(pre_execute, dict):
+                    deny = pre_execute.get("deny")
+                    if deny:
+                        reason = deny if isinstance(deny, str) else "Denied by extension"
+                        result = _create_skipped_tool_result(pending.tool_call, reason=reason)
+                        self._tool_results.append(result)
+                        yield ToolResultEvent(
+                            tool_call_id=pending.tool_call.id,
+                            tool_name=pending.tool_call.name,
+                            result=result,
+                            file_changes=None,
+                        )
+                        return
+                    pre_args = pre_execute.get("arguments")
+                    if isinstance(pre_args, dict) and pre_args != pending.tool_call.arguments:
+                        pending.tool_call.arguments = dict(pre_args)
+                        if pending.tool is not None:
+                            try:
+                                pending.tool_call.arguments = pending.tool.params(
+                                    **pre_args
+                                ).model_dump(exclude_none=True)
+                                pending.display = pending.tool.format_call(
+                                    pending.tool.params(**pre_args)
+                                )
+                            except (TypeError, KeyError, ValueError, ValidationError) as exc:
+                                result = _create_skipped_tool_result(
+                                    pending.tool_call,
+                                    reason=f"Extension provided invalid args: {exc}",
+                                )
+                                self._tool_results.append(result)
+                                yield ToolResultEvent(
+                                    tool_call_id=pending.tool_call.id,
+                                    tool_name=pending.tool_call.name,
+                                    result=result,
+                                    file_changes=None,
+                                )
+                                return
+
                 # Run the tool_call extension hook. Handlers can return
                 # ``{"block": True, "reason": "..."}`` to short-circuit, or
                 # ``{"args": {...}}`` to rewrite the arguments.
@@ -1413,6 +1549,24 @@ class _TurnRunner:
                             )
 
                     result, file_changes = await exec_task
+                    tool_executed = True
+
+                    # Tool-level finalize_content hook: the tool may return a
+                    # replacement ToolResultMessage (None keeps the original).
+                    # This is a tool hook, not an extension event, so it applies
+                    # even when self._extensions is None. Failures keep the
+                    # original result.
+                    finalize_content = getattr(pending.tool, "finalize_content", None)
+                    if callable(finalize_content):
+                        try:
+                            finalized = finalize_content(result)
+                            if hasattr(finalized, "__await__"):
+                                finalized = await finalized
+                        except Exception:
+                            log.exception("tool finalize_content failed; keeping original result")
+                        else:
+                            if finalized is not None:
+                                result = finalized
 
                     # Emit tool_execution_end for extension observers.
                     if self._extensions is not None:
@@ -1452,6 +1606,25 @@ class _TurnRunner:
                                 file_changes=result.file_changes,
                             )
 
+                    # tools_post_execute waterfall: extensions may replace the
+                    # result object before it is appended and streamed.
+                    if self._extensions is not None:
+                        post_execute = await self._extensions.waterfall(
+                            TOOLS_POST_EXECUTE,
+                            {
+                                "tool_call_id": pending.tool_call.id,
+                                "tool_name": pending.tool_call.name,
+                                "result": result,
+                            },
+                            tool_call_id=pending.tool_call.id,
+                            tool_name=pending.tool_call.name,
+                        )
+                        if (
+                            isinstance(post_execute, dict)
+                            and post_execute.get("result") is not None
+                        ):
+                            result = post_execute["result"]
+
         self._tool_results.append(result)
         yield ToolResultEvent(
             tool_call_id=pending.tool_call.id,
@@ -1459,6 +1632,13 @@ class _TurnRunner:
             result=result,
             file_changes=file_changes,
         )
+        if self._extensions is not None and tool_executed:
+            await self._extensions.emit(
+                TOOLS_RESULT,
+                tool_call_id=pending.tool_call.id,
+                tool_name=pending.tool_call.name,
+                result=result,
+            )
 
     async def _run_ask_user(self, pending: PendingToolCall) -> AsyncIterator[StreamEvent]:
         """Handle the ``ask_user`` tool: validate, prompt, await, emit result.
@@ -1593,6 +1773,34 @@ class _TurnRunner:
                 stop_reason=StopReason.INTERRUPTED,
             ),
         ]
+
+    def _compact_turn_end(self) -> list[StreamEvent]:
+        """Graceful turn end for an ``agent_request_error`` ``{"compact": True}``.
+
+        Ends the turn with ``compact_requested=True`` on the TurnEndEvent so the
+        agent loop runs forced compaction and continues the run. Carries whatever
+        partial assistant content/tool results the turn has accumulated.
+        """
+        stop_reason = StopReason.INTERRUPTED if self._is_cancelled() else StopReason.STOP
+        events: list[StreamEvent] = []
+        if stop_reason == StopReason.INTERRUPTED:
+            events.append(InterruptedEvent(message="Interrupted by user"))
+        assistant_message = (
+            AssistantMessage(content=self._content, usage=None, stop_reason=stop_reason)
+            if self._content
+            else None
+        )
+        events.append(
+            TurnEndEvent(
+                turn=self._turn,
+                assistant_message=assistant_message,
+                tool_results=list(self._tool_results),
+                stop_reason=stop_reason,
+                tool_call_count=self._tool_call_count,
+                compact_requested=True,
+            )
+        )
+        return events
 
 
 async def run_single_turn(

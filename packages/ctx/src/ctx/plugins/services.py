@@ -13,11 +13,15 @@ under any key.
 from __future__ import annotations
 
 import builtins
+import contextlib
+import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, ClassVar
 
 from ctx.plugins.errors import ServiceMissingError
+
+log = logging.getLogger("ctx.plugins.services")
 
 # --------------------------------------------------------------------------
 # ctx.tools
@@ -217,16 +221,39 @@ class PermissionService:
     The base decision comes from :func:`ctx.core.permissions.check_permission`.
     Plugins contribute rules that can only ever *tighten* the decision: a rule
     returning ``"prompt"`` or ``"deny"`` escalates, and nothing downgrades to
-    ``allow`` below the base decision.
+    ``allow`` below the base decision. :meth:`guard` adds owner-policy
+    callbacks with the same tighten-only guarantee (the dsh ``tools.guard()``
+    pattern): the most restrictive verdict across base, rules, and guards wins.
     """
+
+    #: Restrictiveness order for combining verdicts; higher wins.
+    _SEVERITY: ClassVar[dict[str, int]] = {"allow": 0, "prompt": 1, "deny": 2}
 
     def __init__(self) -> None:
         self._rules: list[Callable[[str, dict[str, Any]], str | None]] = []
+        self._guards: list[Callable[[Any, dict[str, Any]], str | None]] = []
 
     def add_rule(self, rule: Callable[[str, dict[str, Any]], str | None]) -> Callable[..., Any]:
         """Contribute a ``(tool_name, arguments) -> "allow" | "prompt" | "deny" | None`` rule."""
         self._rules.append(rule)
         return rule
+
+    def guard(self, fn: Callable[[Any, dict[str, Any]], str | None]) -> Callable[..., Any]:
+        """Register an owner-policy guard ``(tool, arguments) -> verdict | None``.
+
+        Guards see the tool object (not just its name) and run after the rules
+        inside :meth:`decide`. Like rules they can only tighten: ``"allow"``
+        from a guard never downgrades a stricter base or rule verdict, while
+        ``"prompt"``/``"deny"`` escalate. The most restrictive non-None verdict
+        across guards wins.
+        """
+        self._guards.append(fn)
+        return fn
+
+    def unguard(self, fn: Callable[[Any, dict[str, Any]], str | None]) -> None:
+        """Remove a guard previously passed to :meth:`guard` (no-op if absent)."""
+        with contextlib.suppress(ValueError):
+            self._guards.remove(fn)
 
     def decide(self, tool: Any, arguments: dict[str, Any], config: Any = None) -> str:
         from ctx.core.permissions import PermissionDecision, check_permission
@@ -235,13 +262,25 @@ class PermissionService:
         outcome = "allow" if base is PermissionDecision.ALLOW else "prompt"
         for rule in self._rules:
             verdict = rule(getattr(tool, "name", ""), arguments)
-            if verdict is None:
-                continue
-            if verdict == "allow":
+            if verdict is None or verdict == "allow":
                 continue
             if verdict == "deny":
                 return "deny"
             outcome = "prompt"
+        for guard_fn in self._guards:
+            try:
+                verdict = guard_fn(tool, arguments)
+            except Exception:
+                # A broken guard fails closed-ish: it can only tighten, and a
+                # raise must not silently approve — treat as prompt.
+                log.warning("permission guard %r raised; treating as prompt", guard_fn)
+                verdict = "prompt"
+            if verdict is None:
+                continue
+            if self._SEVERITY.get(verdict, 0) > self._SEVERITY.get(outcome, 0):
+                outcome = verdict
+                if outcome == "deny":
+                    return "deny"
         return outcome
 
 

@@ -3,8 +3,7 @@
 Provides the :class:`BaseTool` contract, schema shaping for LLM tool
 definitions, and the dynamic tool registry. The harness ships **no tools** —
 every concrete tool is implemented by a product package and mounted through
-the plugin composition; see :mod:`ctx.plugins`. Sub-agent *dispatch machinery*
-(not a tool) lives in :mod:`ctx.agent.subagent`.
+the plugin composition; see :mod:`ctx.plugins`.
 """
 
 from __future__ import annotations

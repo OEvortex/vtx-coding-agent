@@ -71,6 +71,18 @@ class BaseTool[T: BaseModel](ABC):
         self, params: T, cancel_event: asyncio.Event | None = None
     ) -> ToolResult: ...
 
+    async def finalize_content(self, result: Any) -> Any | None:
+        """Tool-owned result finalization (the dsh ``finalizeContent`` stage).
+
+        Called by the turn runner after the tool produces its result and
+        before the post-execute stage. Return a replacement result object to
+        rewrite what the model sees, or ``None`` to keep the original. The
+        default is a no-op; override only when the tool owns result shaping
+        (e.g. pruning, redaction, truncation). May be sync or async — the
+        runner awaits awaitables.
+        """
+        return None
+
     def format_call(self, params: T) -> str:
         data = params.model_dump(exclude_none=True)
         if not data:

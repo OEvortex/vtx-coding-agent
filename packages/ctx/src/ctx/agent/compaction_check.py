@@ -50,6 +50,7 @@ async def check_overflow(
     context_window: int | None,
     cancel_event: asyncio.Event | None,
     extensions: EventBus | None,
+    force: bool = False,
 ) -> AsyncIterator[CompactionStartEvent | CompactionProgressEvent | CompactionEndEvent]:
     """Compact the session if the last assistant turn overflowed the window.
 
@@ -57,6 +58,10 @@ async def check_overflow(
     ``provider`` the LLM provider used to write the summary;
     ``context_window`` the model's window (``None`` falls back to the harness
     default). Yields nothing when no compaction is needed.
+
+    ``force=True`` skips the overflow and usage early-returns (extension hooks
+    like ``agent_pre_step``'s ``"compact"`` or a turn's
+    ``compact_requested`` ask for compaction regardless of window pressure).
     """
     # Get the latest assistant message that has usage.
     # The most recent assistant entry can be interrupted/error and have no usage.
@@ -75,14 +80,18 @@ async def check_overflow(
             last_usage = usage
             break
 
-    if last_usage is None:
+    if last_usage is None and not force:
         return
 
     harness_cfg = get_harness_config()
     context_window = context_window or harness_cfg.default_context_window
     threshold_percent = harness_cfg.compaction_threshold_percent
 
-    if not is_overflow(last_usage, context_window, threshold_percent):
+    if (
+        not force
+        and last_usage is not None
+        and not is_overflow(last_usage, context_window, threshold_percent)
+    ):
         return
 
     if cancel_event and cancel_event.is_set():
@@ -112,7 +121,9 @@ async def check_overflow(
 
     # Yield start event immediately so UI can show status
     yield CompactionStartEvent(
-        tokens_before=tokens_before, context_window=context_window, trigger="overflow"
+        tokens_before=tokens_before,
+        context_window=context_window,
+        trigger="compact" if force else "overflow",
     )
 
     if extensions is not None:
