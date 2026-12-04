@@ -150,7 +150,9 @@ async def test_tools_post_execute_replaces_the_result_the_model_sees():
     events = await run_turn(EchoToolProvider(), [make_echo_tool(calls)], bus)
 
     result = last_turn_end(events).tool_results[0]
-    assert result.content[0].text == "REWRITTEN BY EXTENSION"
+    first = result.content[0]
+    assert isinstance(first, TextContent)
+    assert first.text == "REWRITTEN BY EXTENSION"
     assert len(tools_result_seen) == 1
     assert tools_result_seen[0]["tool_name"] == "echo"
 

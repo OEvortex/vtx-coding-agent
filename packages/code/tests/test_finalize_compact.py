@@ -99,7 +99,9 @@ async def test_tool_finalize_content_rewrites_the_result():
     events = await run_turn(EchoToolProvider(), [tool])
 
     result = last_turn_end(events).tool_results[0]
-    assert result.content[0].text == "FINALIZED BY TOOL"
+    first = result.content[0]
+    assert isinstance(first, TextContent)
+    assert first.text == "FINALIZED BY TOOL"
 
 
 @pytest.mark.asyncio

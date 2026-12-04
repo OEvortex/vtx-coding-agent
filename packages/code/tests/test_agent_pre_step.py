@@ -14,7 +14,7 @@ from ctx.ai.providers.mock import MockProvider
 from ctx.core import AgentEndEvent
 from ctx.plugins.bus import ExtensionBus
 from ctx.plugins.event_contract import AGENT_PRE_STEP, AGENT_TURN_STOPPING
-from ctx.protocol.types import StopReason, UserMessage
+from ctx.protocol.types import StopReason, TextContent, UserMessage
 
 
 class RecordingProvider(MockProvider):
@@ -100,7 +100,7 @@ async def test_inject_appends_user_messages_to_the_session(tmp_path):
     [event async for event in agent.run("hello")]
 
     texts = [
-        "".join(c.text for c in m.content if hasattr(c, "text"))
+        "".join(c.text for c in m.content if isinstance(c, TextContent))
         if isinstance(m.content, list)
         else str(m.content)
         for m in agent.session.messages
