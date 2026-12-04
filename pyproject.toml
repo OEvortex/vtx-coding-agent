@@ -2,9 +2,6 @@
 members = ["packages/*"]
 
 [tool.uv]
-override-dependencies = [
-    "aiofiles>=25.1.0",
-]
 
 [tool.uv.sources]
 ctx-sdk = { workspace = true }

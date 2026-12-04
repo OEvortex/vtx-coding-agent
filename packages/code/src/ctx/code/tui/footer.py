@@ -12,12 +12,15 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from ctx.term import ansi
+from ctx.term import ansi, chrome
 from ctx.term import theme as _theme
+from ctx.term.menu import MENU_LABEL_GAP, MENU_MAX_ROWS, MenuItem
+from ctx.term.menu import header as menu_header
+from ctx.term.menu import hint as menu_hint
+from ctx.term.menu import picker_columns as _picker_columns
+from ctx.term.menu import window as menu_window
 
-PROMPT = "❯ "
 SEARCH_PROMPT = "⌕ "
-CONTINUATION = "  "
 SEPARATOR = " · "
 
 #: Cells in the context meter. Ten is the fewest that shows a 5% step, and it
@@ -70,114 +73,15 @@ def _token_count(used: int) -> str:
 SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 
 
-def rule(cols: int) -> str:
-    t = _theme.current()
-    return f"{t.divider_style}{ansi.repeat('─', max(1, cols))}{ansi.RESET}"
-
-
 #: OSC 8 target for the jump pill. VxApp handles this itself; it is not a URL.
 JUMP_TO_LATEST_URI = "vx:latest"
 
 
 def jump_to_latest_pill(cols: int) -> str:
     """The centred, clickable tooltip shown while the reader is behind the tail."""
-    t = _theme.current()
-    label = ansi.clip_ellipsis("↓ Jump to latest message Ctrl+End", max(1, cols - 2))
-    text = f" {label} "
-    left = max(0, (cols - ansi.width(text)) // 2)
-    right = max(0, cols - ansi.width(text) - left)
-    pill = ansi.osc8(JUMP_TO_LATEST_URI, f"{t.tooltip_style}{text}{ansi.RESET}")
-    return " " * left + pill + " " * right
-
-
-# -- composer ----------------------------------------------------------------
-
-
-def wrap_input(text: str, cols: int) -> list[tuple[int, int]]:
-    """Split input into visual rows; each row is a (start, end) char range."""
-    usable = max(1, cols - 2)
-    rows: list[tuple[int, int]] = []
-    start = 0
-    used = 0
-    i = 0
-    for ch in text:
-        if ch == "\n":
-            rows.append((start, i))
-            i += 1
-            start = i
-            used = 0
-            continue
-        cw = ansi.char_width(ch)
-        if cw and used + cw > usable:
-            rows.append((start, i))
-            start = i
-            used = 0
-        used += cw
-        i += 1
-    rows.append((start, i))
-    return rows
-
-
-def cursor_visual(text: str, cursor: int, cols: int) -> tuple[int, int]:
-    """(visual row index, terminal column 0-based) of the caret."""
-    rows = wrap_input(text, cols)
-    for index, (start, end) in enumerate(rows):
-        if cursor <= end:
-            prefix = text[start:cursor]
-            return index, 2 + ansi.width(prefix)
-    last_start = rows[-1][0]
-    return len(rows) - 1, 2 + ansi.width(text[last_start:cursor])
-
-
-def composer_window(text: str, cursor: int, cols: int, max_rows: int) -> tuple[int, int, int]:
-    """``(total rows, caret row, first row that keeps the caret visible)``.
-
-    The composer can hold more lines than it shows, so paging inside it needs
-    the same numbers the drawing code uses.
-    """
-    rows = wrap_input(text, cols)
-    caret_row, _ = cursor_visual(text, cursor, cols)
-    visible = max(1, max_rows)
-    total = len(rows)
-    if total <= visible:
-        return total, caret_row, 0
-    return total, caret_row, max(0, min(caret_row - visible + 1, total - visible))
-
-
-def composer_rows(
-    text: str,
-    cursor: int,
-    cols: int,
-    max_rows: int,
-    *,
-    secret: bool = False,
-    scroll: int | None = None,
-    prompt: str = PROMPT,
-) -> tuple[list[str], int, int]:
-    """Styled composer rows plus the caret's (row, column) inside them.
-
-    ``scroll`` pins the first visible row; ``None`` follows the caret. When the
-    pinned window does not contain the caret its row comes back negative, which
-    the caller reads as "hide the cursor".
-    """
-    if secret:
-        # A pasted API key must not echo; the caret still sits after the mask.
-        text = "•" * len(text)
-    visible = max(1, max_rows)
-    total, cur_row, follow = composer_window(text, cursor, cols, max_rows)
-    _, cur_col = cursor_visual(text, cursor, cols)
-    first = follow
-    if scroll is not None and total > visible:
-        first = max(0, min(scroll, total - visible))
-    rows = wrap_input(text, cols)
-    window = rows[first : first + visible]
-    out: list[str] = []
-    for index, (start, end) in enumerate(window):
-        prefix = prompt if first + index == 0 else CONTINUATION
-        out.append(prefix + text[start:end])
-    while len(out) < visible:
-        out.append("")
-    return out, cur_row - first, cur_col
+    return chrome.centered_pill(
+        "↓ Jump to latest message Ctrl+End", cols=cols, uri=JUMP_TO_LATEST_URI
+    )
 
 
 # -- hint row ----------------------------------------------------------------
@@ -216,7 +120,6 @@ def hint_row(
     branch: str | None = None,
     right: str = "",
 ) -> str:
-    t = _theme.current()
     segments: list[str] = []
     if permission:
         segments.append(permission_label(permission))
@@ -236,15 +139,7 @@ def hint_row(
         if room >= 4:
             identity = _fit_identity(workspace, branch, room)
             left = f"{left}{SEPARATOR}{identity}" if left else identity
-    left_text = ansi.clip_ellipsis(left, max(0, left_budget))
-    row = f"{t.statusline_style}{left_text}{ansi.RESET}"
-    if right:
-        pad = cols - ansi.width(left_text) - right_width
-        if pad > 0:
-            row += " " * pad + f"{t.dim_style}{right}{ansi.RESET}"
-        else:
-            row = f"{t.statusline_style}{ansi.clip_ellipsis(left, cols)}{ansi.RESET}"
-    return ansi.pad(row, cols) if ansi.width(row) < cols else ansi.clip(row, cols)
+    return chrome.status_line(cols=cols, left=left, right=right)
 
 
 def _fit_identity(workspace: str, branch: str | None, room: int) -> str:
@@ -307,131 +202,16 @@ def attachment_row(attachments: Sequence[Any], cols: int) -> str:
     fx shows an attachment as a dim chip with its size, plus how to drop it, so
     a pasted screenshot is visible before it is sent.
     """
-    t = _theme.current()
     chips: list[str] = []
     for item in attachments:
         label = str(getattr(item, "label", "") or "image")
         size = str(getattr(item, "size_label", "") or "")
         chips.append(f"{label} {size}".strip())
-    text = "  ".join(f"⧉ {chip}" for chip in chips)
     hint = "ctrl+x to drop" if len(chips) == 1 else "ctrl+x drops the last"
-    body = f"{text}   {ansi.DIM_OFF}{hint}" if text else hint
-    return ansi.clip_ellipsis(f"  {t.tag_style}{body}{ansi.RESET}", cols)
+    return chrome.chip_row(chips, cols=cols, hint=hint)
 
 
 # -- pickers (slash menu, model menu, help) ----------------------------------
-
-
-@dataclass
-class MenuItem:
-    """One picker row: label, description, and the metadata column label."""
-
-    label: str
-    detail: str = ""
-    metadata: str = ""
-    #: What a picker callback sees; defaults to the label when unset.
-    value: str = ""
-
-
-#: fx shows at most six inline picker rows (``list_window.default_max_picker_rows``).
-MENU_MAX_ROWS = 6
-MENU_LABEL_GAP = 3
-MENU_MIN_DESCRIPTION = 24
-
-
-def menu_window(count: int, selected: int, max_rows: int) -> tuple[int, int]:
-    """(start, end) of the visible window, scrolled in fx's edge style."""
-    rows = max(1, min(max_rows, count))
-    start = max(0, min(selected - rows + 1, count - rows))
-    return start, start + rows
-
-
-def menu_header(
-    *, noun: str, count: int, start: int, end: int, cols: int, type_hint: bool = False
-) -> str:
-    """fx's ``Results N`` header with the window range pushed right."""
-    t = _theme.current()
-    content_width = max(1, cols - 1)
-    left = f"{noun} {count}"
-    if type_hint:
-        left += " · type to filter"
-    right = f"{start + 1}\u2013{end}" if end - start < count else ""
-    right_width = ansi.width(right)
-    if right_width and content_width > right_width + 2:
-        left_budget = content_width - right_width - 2
-        row = ansi.pad(
-            f"{t.dim_style}{ansi.clip_ellipsis(left, left_budget)}{ansi.RESET}",
-            content_width - right_width,
-        )
-        return row + f"{t.dim_style}{right}{ansi.RESET}"
-    return f"{t.dim_style}{ansi.clip_ellipsis(left, content_width)}{ansi.RESET}"
-
-
-def menu_rows(
-    *,
-    cols: int,
-    items: list[MenuItem],
-    selected: int,
-    noun: str = "Commands",
-    type_hint: bool = False,
-    max_rows: int = MENU_MAX_ROWS,
-) -> list[str]:
-    """fx's three-column picker: label, description, metadata at the right edge.
-
-    The selection is brightness only (no caret), the label column is as wide as
-    its widest row plus three, and the metadata column is left-aligned at
-    ``width - 1 - metadata_width`` so every row lines up.
-    """
-    t = _theme.current()
-    if not items or cols <= 0:
-        return []
-    selected = max(0, min(selected, len(items) - 1))
-    start, end = menu_window(len(items), selected, max_rows)
-    shown = items[start:end]
-
-    content_width = max(1, cols - 1)
-    indent = 2
-    label_col = max((ansi.width(item.label) for item in shown), default=0)
-    metadata_col = max((ansi.width(item.metadata) for item in shown), default=0)
-    description_start = min(content_width, indent + label_col + MENU_LABEL_GAP)
-    metadata_start = content_width - metadata_col
-
-    rows = [
-        menu_header(
-            noun=noun, count=len(items), start=start, end=end, cols=cols, type_hint=type_hint
-        ),
-        "",
-    ]
-    for index, item in enumerate(shown):
-        is_selected = start + index == selected
-        style = t.selected_completion_style if is_selected else t.dim_style
-        row = f"{style}{' ' * indent}"
-        row += ansi.clip_ellipsis(item.label, max(1, content_width - indent))
-        label_width = ansi.width(item.label)
-        gap = max(description_start, indent + max(label_col, label_width) + MENU_LABEL_GAP)
-
-        metadata_fits = (
-            metadata_col > 0
-            and item.metadata != ""
-            and metadata_col <= content_width
-            and metadata_start >= gap + MENU_LABEL_GAP
-        )
-        show_metadata = metadata_fits and (
-            metadata_start >= gap + MENU_MIN_DESCRIPTION + MENU_LABEL_GAP
-            if item.detail
-            else metadata_start >= gap + MENU_LABEL_GAP
-        )
-        description_width = (
-            metadata_start - gap - MENU_LABEL_GAP if show_metadata else content_width - gap
-        )
-        row = ansi.pad(row, min(content_width, description_start))
-        if item.detail and description_width > 0:
-            row += f"{t.dim_style}{ansi.clip_ellipsis(item.detail, description_width)}{ansi.RESET}"
-        if show_metadata:
-            row = ansi.pad(row, metadata_start)
-            row += f"{t.dim_style}{item.metadata}{ansi.RESET}"
-        rows.append(row)
-    return [ansi.clip(row, cols) if row else "" for row in rows]
 
 
 PROMPT_HINT_VARIANTS: tuple[str, ...] = (
@@ -481,26 +261,6 @@ def effort_cluster(levels: Sequence[str], current: str | None) -> str:
     # row says which keys move it, in two cells instead of a legend.
     arrow = f"{t.dim_style}\u2190{ansi.RESET}"
     return f"{arrow} {squares} {t.dim_style}\u2192 {label}{ansi.RESET}"
-
-
-def _picker_columns(
-    available: int, max_label: int, max_meta: int, reserved: int
-) -> tuple[int, int]:
-    """Label and metadata column widths for ``available`` cells.
-
-    The name goes first: it may take every cell it needs, the facts keep at most
-    a third, and when both cannot fit whole the name keeps ``MIN_LABEL`` cells
-    before the facts get the rest. ``reserved`` is the effort cluster's slot.
-    """
-    columns = available - reserved - 2 * MENU_LABEL_GAP
-    metadata_col = min(max_meta, max(0, columns // 3))
-    label_col = min(max_label, max(MIN_LABEL, columns - metadata_col))
-    metadata_col = min(max_meta, max(0, columns - label_col))
-    return max(1, label_col), metadata_col
-
-
-#: Cells the model name keeps before the effort cluster may take the rest.
-MIN_LABEL = 14
 
 
 def model_panel(
@@ -594,12 +354,6 @@ def model_panel(
     return rows
 
 
-def prompt_row(label: str, cols: int) -> str:
-    """The question above a one-line text prompt, as fx prints it."""
-    t = _theme.current()
-    return f"  {t.dim_style}{ansi.clip_ellipsis(label, max(1, cols - 2))}{ansi.RESET}"
-
-
 MENU_HINT_VARIANTS: tuple[str, ...] = (
     "\u2191\u2193 navigate     enter use     esc close",
     "\u2191\u2193 navigate  enter use  esc close",
@@ -624,17 +378,6 @@ CATALOG_HINT_VARIANTS: tuple[str, ...] = (
     "enter use  esc close",
     "enter esc",
 )
-
-
-def menu_hint(*, cols: int, variants: tuple[str, ...] = MENU_HINT_VARIANTS) -> str:
-    """fx's picker hint line: the widest variant that fits, else the shortest."""
-    t = _theme.current()
-    hint = variants[-1]
-    for candidate in variants:
-        if ansi.width(candidate) <= cols:
-            hint = candidate
-            break
-    return f"{t.dim_style}{ansi.clip(hint, cols)}{ansi.RESET}"
 
 
 def search_hint(*, cols: int, index: int, count: int) -> str:

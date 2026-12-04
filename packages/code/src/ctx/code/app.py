@@ -25,9 +25,11 @@ from ctx.code.brand import VERSION
 from ctx.code.permissions import BUILTIN_MODES, PermissionRuntime
 from ctx.code.tui import blocks, footer, panels, sidebar
 from ctx.code.tui.viewport import Viewport
-from ctx.term import ansi, theme
+from ctx.term import ansi, chrome, theme
 from ctx.term.canvas import Painter
+from ctx.term.composer import composer_rows, composer_window, cursor_visual, prompt_row, wrap_input
 from ctx.term.keys import KeyDecoder
+from ctx.term.menu import rows as menu_rows
 from ctx.term.terminal import Terminal
 
 if TYPE_CHECKING:
@@ -1283,7 +1285,7 @@ class VxApp(_CommandBase):
     def _input_window(self) -> tuple[int, int, int] | None:
         """``(first row, visible rows, total rows)`` when the composer overflows."""
         _, cols = self.term.size()
-        total, _, follow = footer.composer_window(self._input, self._cursor, cols, MAX_INPUT_LINES)
+        total, _, follow = composer_window(self._input, self._cursor, cols, MAX_INPUT_LINES)
         if total <= MAX_INPUT_LINES:
             return None
         pinned = self._input_scroll
@@ -1300,8 +1302,8 @@ class VxApp(_CommandBase):
         if "\n" not in self._input:
             return False
         _, cols = self.term.size()
-        rows = footer.wrap_input(self._input, cols)
-        row, col = footer.cursor_visual(self._input, self._cursor, cols)
+        rows = wrap_input(self._input, cols)
+        row, col = cursor_visual(self._input, self._cursor, cols)
         target = row + delta
         if target < 0 or target >= len(rows):
             return False
@@ -1318,7 +1320,7 @@ class VxApp(_CommandBase):
         """
         rows, cols = self.term.size()
         del rows
-        total, _, follow = footer.composer_window(self._input, self._cursor, cols, MAX_INPUT_LINES)
+        total, _, follow = composer_window(self._input, self._cursor, cols, MAX_INPUT_LINES)
         visible = max(1, min(MAX_INPUT_LINES, total))
         if total <= visible:
             return False
@@ -2990,17 +2992,17 @@ class VxApp(_CommandBase):
                 choices=["1. Yes", "2. Yes, and don't ask again", "3. No"],
                 selected=ap["selected"],
             )
-            return [footer.rule(cols), *view.panel(cols)[:7], view.hint(cols)], None
+            return [chrome.rule(cols), *view.panel(cols)[:7], view.hint(cols)], None
 
         if self._searching:
-            search_rows, caret_row, caret_col = footer.composer_rows(
+            search_rows, caret_row, caret_col = composer_rows(
                 self._search, self._search_cursor, cols, 1, prompt=footer.SEARCH_PROMPT
             )
             caret = (1 + caret_row, caret_col) if 0 <= caret_row < len(search_rows) else None
             return [
-                footer.rule(cols),
+                chrome.rule(cols),
                 *search_rows,
-                footer.rule(cols),
+                chrome.rule(cols),
                 footer.search_hint(
                     cols=cols,
                     index=self.viewport.search_index,
@@ -3009,18 +3011,18 @@ class VxApp(_CommandBase):
             ], caret
 
         prompt = self._prompt
-        input_rows = max(1, min(MAX_INPUT_LINES, len(footer.wrap_input(self._input, cols))))
+        input_rows = max(1, min(MAX_INPUT_LINES, len(wrap_input(self._input, cols))))
         pinned = self._input_scroll
         scroll = pinned[0] if pinned is not None and pinned[1] == self._cursor else None
-        composer, caret_row, caret_col = footer.composer_rows(
+        composer, caret_row, caret_col = composer_rows(
             self._input, self._cursor, cols, input_rows, secret=prompt is not None, scroll=scroll
         )
         rows: list[str] = []
         if prompt is not None:
-            rows.append(footer.rule(cols))
-            rows.append(footer.prompt_row(str(prompt.get("label") or ""), cols))
+            rows.append(chrome.rule(cols))
+            rows.append(prompt_row(str(prompt.get("label") or ""), cols))
         else:
-            rows.append(footer.rule(cols))
+            rows.append(chrome.rule(cols))
         composer_at = len(rows)
         if self._attachments:
             rows.append(footer.attachment_row(self._attachments, cols))
@@ -3035,7 +3037,7 @@ class VxApp(_CommandBase):
         )
 
         if prompt is not None:
-            rows.append(footer.rule(cols))
+            rows.append(chrome.rule(cols))
             rows.append(footer.menu_hint(cols=cols, variants=footer.PROMPT_HINT_VARIANTS))
             return rows, caret
 
@@ -3049,9 +3051,9 @@ class VxApp(_CommandBase):
                     mode_view.selected = menu["selected"]
                     panel = mode_view.panel(cols)
                     return [
-                        footer.rule(cols),
+                        chrome.rule(cols),
                         *panel,
-                        footer.rule(cols),
+                        chrome.rule(cols),
                         mode_view.hint(cols),
                     ], None
                 return rows, caret
@@ -3062,9 +3064,9 @@ class VxApp(_CommandBase):
                     panel = view.panel(cols, panel_height)
                     panel = panel[self._permissions_panel_scroll :]
                     return [
-                        footer.rule(cols),
+                        chrome.rule(cols),
                         *panel[:panel_height],
-                        footer.rule(cols),
+                        chrome.rule(cols),
                         view.hint(cols),
                     ], None
             view = self._menu_view()
@@ -3082,7 +3084,7 @@ class VxApp(_CommandBase):
                         effort_levels, effort_level = levels, level
                     else:
                         effort_note = self._model_effort_note(menu, selected_item)
-                rows.append(footer.rule(cols))
+                rows.append(chrome.rule(cols))
                 rows.extend(
                     footer.model_panel(
                         cols=cols,
@@ -3095,16 +3097,16 @@ class VxApp(_CommandBase):
                         effort_note=effort_note,
                     )
                 )
-                rows.append(footer.rule(cols))
+                rows.append(chrome.rule(cols))
                 rows.append(footer.menu_hint(cols=cols, variants=footer.MODEL_HINT_VARIANTS))
                 return rows, caret
             # fx's budget: 5 fixed footer rows plus the composer, then leave
             # five transcript rows on screen, capped at six picker rows.
             menu_window = max(1, min(footer.MENU_MAX_ROWS, height - 10 - input_rows))
-            rows.append(footer.rule(cols))
+            rows.append(chrome.rule(cols))
             query = str(menu.get("query") or "")
             rows.extend(
-                footer.menu_rows(
+                menu_rows(
                     cols=cols,
                     items=view,
                     selected=menu["selected"],
@@ -3114,7 +3116,7 @@ class VxApp(_CommandBase):
                     max_rows=menu_window,
                 )
             )
-            rows.append(footer.rule(cols))
+            rows.append(chrome.rule(cols))
             # fx replaces the statusline with the picker's own key hints.
             rows.append(
                 footer.menu_hint(
@@ -3122,7 +3124,7 @@ class VxApp(_CommandBase):
                 )
             )
             return rows, caret
-        rows.append(footer.rule(cols))
+        rows.append(chrome.rule(cols))
         rows.append(self._hint(cols))
         return rows, caret
 

@@ -19,6 +19,7 @@ repository = "https://github.com/OEvortex/ctx-coding-agent"
 requires-python = ">=3.12"
 keywords = ["coding-agent", "tui", "cli", "llm"]
 dependencies = [
+    "aiofiles>=25.1.0",
     "ctx-sdk>=0.1.0",
     "ctx-term>=0.1.0",
 ]

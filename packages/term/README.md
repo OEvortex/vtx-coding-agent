@@ -6,10 +6,12 @@ The product-neutral terminal-UI toolkit behind `ctx-agent`'s TUI.
 product: raw-mode input and key decoding, cell widths and wrapping, an
 absolute-row canvas with a changed-row diff, an invalidation cache, fx's two
 colour palettes, and the markdown / HTML / LaTeX / image renderers that turn
-source text into styled rows.
+source text into styled rows. On top of those it ships neutral widgets — a
+text composer, a filterable picker, a block viewport, and the chrome (rules,
+status lines, chips, pills and boot frames) a terminal UI is assembled from.
 
 ```python
-from ctx.term import ansi, canvas, keys, terminal, theme
+from ctx.term import ansi, canvas, composer, keys, menu, terminal, theme
 
 term = terminal.Terminal()
 with term:
@@ -17,6 +19,13 @@ with term:
     painter.clear()
     painter.write(0, 0, f'{theme.current().hint_style}hello{ansi.RESET}')
     painter.flush()
+
+# A composer and a picker are plain state, painted by the same canvas.
+box = composer.Composer()
+rows, caret_row, caret_col = composer.composer_rows(box.text, box.cursor, 80, 3)
+items = [menu.MenuItem("model-a"), menu.MenuItem("model-b")]
+conversation = menu.Menu(items=items)
+conversation.render(80)
 ```
 
 `ctx-agent`'s `ctx.code.tui` package builds vx's transcript, composer, sidebar
@@ -38,6 +47,10 @@ CLI, or an application's config.
 | `html` | an HTML + small CSS subset, rendered to rows |
 | `latex` | TeX math converted and laid out as a grid |
 | `graphics` | half-block, quadrant and braille image cells |
+| `composer` | text wrapping, caret placement, paged window, editable `Composer` |
+| `menu` | picker item/window/rows, fuzzy-filterable `Menu` |
+| `viewport` | block row cache, scroll anchor, search and the visible window |
+| `chrome` | rules, status line, chips, centred pill, composer block, boot frame |
 | `fuzzy` | subsequence matching for completions and pickers |
 | `clipboard` | OSC 52 and platform-native copy |
 | `formatting` | token and text formatting helpers |

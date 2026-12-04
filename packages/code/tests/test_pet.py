@@ -166,7 +166,9 @@ def test_gif_pet_plays_recorded_delays_and_caches_rows():
     assert not player.advance(player.started + 0.05)
     assert player.advance(player.started + 0.1)
     assert player.index == 1
-    assert player.advance(player.started + 0.3)
+    # 0.1 + 0.2 is not 0.3 in binary floating point; step just past the
+    # recorded 200 ms so the assertion tests the clock, not an ULP.
+    assert player.advance(player.started + 0.31)
     assert player.index == 0
     first = player.rows(4, 4)
     assert player.rows(4, 4) is first

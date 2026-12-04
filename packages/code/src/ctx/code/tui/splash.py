@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from ctx.code.brand import ITALIC_BRAND, VERSION
 from ctx.code.tui import footer
-from ctx.term import ansi, theme
+from ctx.term import ansi, chrome, theme
 from ctx.term.canvas import Painter
 from ctx.term.terminal import Terminal
 
@@ -38,7 +38,7 @@ def paint(term: Terminal, *, cwd: str, note: str = "starting") -> Painter:
     cols = max(20, cols)
     rows = max(4, rows)
 
-    composer, _caret_row, _caret_col = footer.composer_rows("", 0, cols, 1)
+    composer, _caret = chrome.composer_block("", 0, cols=cols, max_rows=1)
     hint = footer.hint_row(
         cols=cols,
         permission="",
@@ -50,13 +50,6 @@ def paint(term: Terminal, *, cwd: str, note: str = "starting") -> Painter:
         branch=None,
         right=note,
     )
-    foot = [footer.rule(cols), *composer, footer.rule(cols), hint]
-    area = max(1, rows - len(foot))
-
-    welcome = _welcome_rows(cols)
-    transcript = welcome + [""] * (area - len(welcome))
-
-    frame = transcript + foot
-    frame = frame[:rows] if len(frame) > rows else frame + [""] * (rows - len(frame))
-    term.write(painter.paint(frame, cols, None))
+    foot = [*composer, chrome.rule(cols), hint]
+    term.write(painter.paint(chrome.frame(_welcome_rows(cols), foot, rows=rows), cols, None))
     return painter

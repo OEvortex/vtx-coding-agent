@@ -1,10 +1,11 @@
-"""vx's own terminal UI: the transcript, composer and panels for ctx-agent.
+"""vx's own terminal UI: the agent transcript and session chrome for ctx-agent.
 
-The product-neutral primitives — raw input, widths, the diffing canvas, fx
-themes and the markdown/HTML/LaTeX/image renderers — live in :mod:`ctx.term`.
-This package keeps the parts that are about *this* agent: transcript blocks,
-the composer footer, the sidebar, the swarm board, and the theme bridge that
-teaches ``ctx.term`` about ctx's own theme registry.
+The product-neutral toolkit — raw input, widths, the diffing canvas, fx
+themes and the markdown/HTML/LaTeX/image renderers — lives in :mod:`ctx.term`.
+This package builds vx's own UI on that skeleton: transcript blocks, the
+composer footer, the sidebar, the job drawer, the swarm board, the splash and
+usage views, the transcript viewport, and the theme bridge that teaches
+``ctx.term`` about ctx's own theme registry.
 """
 
 from __future__ import annotations
