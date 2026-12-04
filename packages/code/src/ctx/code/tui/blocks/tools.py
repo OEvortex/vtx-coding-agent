@@ -677,10 +677,11 @@ class SearchToolStatus(ToolRow):
 @dataclass
 @dataclass
 class SearchResults(Block):
-    """A search's hits, drawn only when ctrl+o asks for them.
+    """A search's detail block: the counts line, and hits when ctrl+o asks.
 
-    The search row already says how much was found, so the transcript stays
-    concise by default. ctrl+o is the pager, and then a hit reads like a line
+    The counts line says which alternative found nothing -- the one thing a
+    search row cannot. The hits stay hidden until ctrl+o, because a preview
+    of them pushes the conversation off the screen; a hit reads like a line
     out of a file -- the file's own gutter width, its own code.
     """
 
@@ -693,6 +694,13 @@ class SearchResults(Block):
     def rows(self, width: int) -> list[str]:
         t = _theme.current()
         out: list[str] = []
+        if len(self.counts) > 1:
+            # The one thing a row cannot say: which alternative found nothing.
+            parts = []
+            for name, count in self.counts:
+                label = f"{_short(name, 20)} {count}"
+                parts.append(label if count else f"{t.dim_style}{label}{ansi.RESET}")
+            out.append(f"  {' · '.join(parts)}")
         if expanded():
             out.extend(self._hits(width, t))
         return [ansi.clip_ellipsis(row, width) for row in out]

@@ -3361,10 +3361,10 @@ def _search_error(block: blocks.SearchToolStatus, result: Any) -> None:
 
 
 def _search_results(ui_data: Any) -> blocks.SearchResults | None:
-    """A search's detail block: the counts, and the hits when ctrl+o asks.
+    """A search's detail block: the counts line, and the hits when ctrl+o asks.
 
     Placed after every search, because ctrl+o has to have something to open;
-    the block itself draws only the counts line until it is asked.
+    the counts line always shows, the hits only when asked.
     """
     if not isinstance(ui_data, dict):
         return None
@@ -3397,23 +3397,6 @@ def _search_results(ui_data: Any) -> blocks.SearchResults | None:
         files=files,
         more=max(0, total - shown),
     )
-
-
-def _search_error(block: blocks.SearchToolStatus, result: Any) -> None:
-    """A failed call's reason: the tool's own, or what the harness said.
-
-    A call can fail before the tool sees it -- a cut-off argument stream is a
-    JSON error, with no ``ui_data`` at all -- and the row has that message to
-    show. Without it the row says "no results", which is a lie about a parse
-    error and hides the one thing worth reading.
-    """
-    if block.error or not getattr(result, "is_error", False):
-        return
-    for line in _result_lines(result):
-        reason = line.strip()
-        if reason and reason not in _OUTPUT_MARKERS:
-            block.error = _short(reason, 48)
-            return
 
 
 def _apply_exit_status(block: blocks.BashToolStatus, result: Any) -> None:

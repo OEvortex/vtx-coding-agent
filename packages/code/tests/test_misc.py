@@ -7,7 +7,7 @@ from ctx.code import brand
 
 class TestBrand:
     def test_program_name(self):
-        assert brand.PROGRAM_NAME == "vx"
+        assert brand.PROGRAM_NAME == "ctx-agent"
 
     def test_version_matches_pyproject(self):
         # Keep in sync with packages/code/pyproject.toml.

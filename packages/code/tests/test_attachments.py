@@ -81,9 +81,9 @@ class TestFromPath:
 class TestClipboard:
     def test_from_clipboard_no_module(self, monkeypatch):
         # Force the import to fail.
-        monkeypatch.setitem(sys.modules, "ctx.term.clipboard", None)
+        monkeypatch.setitem(sys.modules, "ctx.code.tui.clipboard", None)
         assert attachments.from_clipboard() is None
 
     def test_clipboard_text_no_tools(self, monkeypatch):
-        monkeypatch.setitem(sys.modules, "ctx.term.clipboard", None)
+        monkeypatch.setitem(sys.modules, "ctx.code.tui.clipboard", None)
         assert attachments.clipboard_text() == ""

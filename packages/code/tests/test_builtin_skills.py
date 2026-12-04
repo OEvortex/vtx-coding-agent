@@ -15,7 +15,7 @@ from ctx.agent.context.skills import (
 
 def builtin_root() -> Path:
     """The skill tree inside the installed package, wherever it is."""
-    with resources.as_file(resources.files("vx").joinpath("builtin_skills")) as root:
+    with resources.as_file(resources.files("ctx.code").joinpath("builtin_skills")) as root:
         return Path(root)
 
 
@@ -23,7 +23,7 @@ def test_vx_registers_its_skills_package_at_import():
     """The registration is the whole mechanism: no register, no skills."""
     import ctx.code  # noqa: F401  -- importing the package is the registration
 
-    assert "vx" in get_registered_skills_packages()
+    assert "ctx.code" in get_registered_skills_packages()
 
 
 @pytest.mark.parametrize("relative", ["meta/swarm/SKILL.md"])
@@ -32,7 +32,7 @@ def test_the_skill_files_are_in_the_package(relative: str):
 
 
 def test_the_swarm_skill_loads_as_a_command():
-    skill = next(s for s in load_builtin_cmd_skills("vx").skills if s.name == "swarm")
+    skill = next(s for s in load_builtin_cmd_skills("ctx.code").skills if s.name == "swarm")
     assert skill.bundled
     assert skill.register_cmd
     assert skill.category == "meta"
@@ -56,20 +56,20 @@ def test_the_body_is_a_playbook_not_a_stub():
 def test_sync_copies_the_skill_where_the_model_can_read_it(tmp_path, monkeypatch):
     """``sync_builtin_skills`` is what makes ``~/.ctx/skills/swarm`` exist."""
     monkeypatch.setattr(skills_mod, "get_ctx_config_dir", lambda: tmp_path)
-    sync_builtin_skills("vx")
+    sync_builtin_skills("ctx.code")
     copied = tmp_path / "skills" / "swarm" / "SKILL.md"
     assert copied.is_file()
     assert "swarm coordinator" in copied.read_text(encoding="utf-8")
     # A second sync is a no-op, not a rewrite: this runs on every startup.
     before = copied.stat().st_mtime_ns
-    sync_builtin_skills("vx")
+    sync_builtin_skills("ctx.code")
     assert copied.stat().st_mtime_ns == before
 
 
 def test_the_skill_is_discoverable_from_an_unrelated_directory(tmp_path, monkeypatch):
     monkeypatch.setattr(skills_mod, "get_ctx_config_dir", lambda: tmp_path / "config")
     monkeypatch.setattr(skills_mod, "get_user_skills_dir", lambda: tmp_path / "user")
-    sync_builtin_skills("vx")
+    sync_builtin_skills("ctx.code")
     names = {skill.name for skill in load_skills(str(tmp_path)).skills}
     assert "swarm" in names
 
@@ -79,7 +79,7 @@ def test_the_skill_tool_can_load_it(tmp_path, monkeypatch):
     from ctx.code.tools.skill import find_skill
 
     monkeypatch.setattr(skills_mod, "get_ctx_config_dir", lambda: tmp_path / "config")
-    sync_builtin_skills("vx")
+    sync_builtin_skills("ctx.code")
     found = find_skill("swarm", str(tmp_path))
     assert found is not None
     assert found.bundled
@@ -90,7 +90,7 @@ def test_a_project_skill_shadows_the_bundled_one(tmp_path, monkeypatch):
     """The rule the harness documents, checked against the skill vx ships."""
     monkeypatch.setattr(skills_mod, "get_ctx_config_dir", lambda: tmp_path / "config")
     monkeypatch.setattr(skills_mod, "get_user_skills_dir", lambda: tmp_path / "user")
-    sync_builtin_skills("vx")
+    sync_builtin_skills("ctx.code")
     local = tmp_path / ".agents" / "skills" / "swarm"
     local.mkdir(parents=True)
     (local / "SKILL.md").write_text(
@@ -127,7 +127,7 @@ def test_the_skill_is_reachable_as_a_slash_command(tmp_path, monkeypatch):
     app._ready = __import__("asyncio").Event()
     app._ready.set()
     app._draw = lambda *args, **kwargs: None  # type: ignore[method-assign]
-    shipped = load_builtin_cmd_skills("vx").skills
+    shipped = load_builtin_cmd_skills("ctx.code").skills
     app.runtime = cast(Any, SimpleNamespace(context=SimpleNamespace(skills=shipped)))
     sent: list[str] = []
     app._enqueue_or_run = lambda prompt, images=None: sent.append(prompt)

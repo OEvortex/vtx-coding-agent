@@ -135,10 +135,10 @@ class TestResults:
         assert block is not None  # placed, so ctrl+o has something to open
         assert block.rows(80) == []
 
-    def test_counts_are_not_drawn_below_the_search_row(self):
+    def test_counts_are_drawn_below_the_search_row(self):
         block = app._search_results({"counts": [["needle", 3], ["absent", 0]]})
         assert block is not None
-        assert block.rows(80) == []
+        assert [plain(r) for r in block.rows(80)] == ["  needle 3 · absent 0"]
 
     def test_hits_come_back_only_when_expanded(self):
         ui = {
@@ -176,7 +176,7 @@ class TestGrouping:
         assert rows[1].startswith("├ Searched a")
         assert rows[2].startswith("└ Searched b")
 
-    def test_grouped_searches_show_only_their_search_rows(self):
+    def test_grouped_searches_show_counts_under_their_own_row(self):
         class StubTerminal:
             _fd = -1
 
@@ -205,10 +205,11 @@ class TestGrouping:
         app._place_detail("alpha", blocks.SearchResults(counts=(("alpha", 2), ("absent", 0))))
 
         rows = [plain(line) for line in group.rows(100)]
-        assert len(rows) == 3
+        assert len(rows) == 5
         assert rows[1].startswith("├ Searched alpha")
-        assert rows[2].startswith("└ Searched beta")
-        assert all("absent" not in line for line in rows)
+        assert "alpha 2 · absent 0" in rows[2]
+        assert rows[3].startswith("└ Searched beta")
+        assert "beta 1 · absent 0" in rows[4]
 
 
 class TestFailedRow:

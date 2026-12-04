@@ -244,8 +244,9 @@ class TestWidthProbe:
         thread = threading.Thread(target=serve, daemon=True)
         thread.start()
         try:
+            result = term.probe_ambiguous_width(timeout=timeout)
             out = cast("io.StringIO", term.stdout).getvalue()
-            return term.probe_ambiguous_width(timeout=timeout), out
+            return result, out
         finally:
             thread.join(timeout=1)
             os.close(master)
