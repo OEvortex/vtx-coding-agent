@@ -33,7 +33,7 @@ _TOOL_VERBS = {
     "ask_user": "Asked",
 }
 
-#: fx's verb for what a failed call tried to do (failedVerb).
+#: vx's verb for what a failed call tried to do (failedVerb).
 _FAILED_VERBS = {
     "read": "read",
     "write": "write",
@@ -49,7 +49,7 @@ _FAILED_VERBS = {
     "skill": "load",
 }
 
-#: fx's activity kinds per tool, which decide how a group's header names the
+#: vx's activity kinds per tool, which decide how a group's header names the
 #: work it did (src/ui/transcript/tool_group_projection.zig, categoryIndex).
 _TOOL_CATEGORIES = {
     "read": "read",
@@ -71,7 +71,7 @@ _TOOL_CATEGORIES = {
 }
 
 #: Kinds of work a group header names, in the order a tie breaks. Edits lead,
-#: since they are the change the group made (fx's WorkKind order).
+#: since they are the change the group made (vx's WorkKind order).
 _GROUP_KINDS = (
     "edits",
     "subagents",
@@ -102,7 +102,7 @@ HEADER_MAX_PARTS = 3
 
 @dataclass
 class ToolRow(Block):
-    """One tool call's row, drawn as fx draws a group's calls.
+    """One tool call's row, drawn as vx draws a group's calls.
 
     A call alone reads ``● Read src/app.py ✓``; inside a group it reads
     ``├ Read src/app.py``, and the last call of a group uses ``└``.
@@ -135,7 +135,7 @@ class ToolRow(Block):
         if self.status == "ok":
             return f" {t.task_completed_open}✓{ansi.RESET}"
         # A failed call says how it ended in its own phrase ("Exited 2 …",
-        # "Couldn't read …"), so fx gives it no ✗ as well.
+        # "Couldn't read …"), so vx gives it no ✗ as well.
         if self.status == "cancelled":
             return f" {t.dim_style}⊘{ansi.RESET}"
         return ""
@@ -147,13 +147,13 @@ class ToolRow(Block):
     def child_row(self, width: int, last: bool = False) -> str:
         t = _theme.current()
         lead = "└" if last else "├"
-        # fx's tree rows carry no result mark: the phrase itself says how the
+        # vx's tree rows carry no result mark: the phrase itself says how the
         # call went ("Exited 2 …", "Couldn't read …"), and the header's mark
         # already reports the group.
         return ansi.clip_ellipsis(f"{t.dim_style}{lead}{ansi.RESET} {self.body()}", width)
 
     def couldnt(self, verb: str, target: str = "") -> str:
-        """fx's phrase for a failed call that is not a command: "Couldn't read x"."""
+        """vx's phrase for a failed call that is not a command: "Couldn't read x"."""
         t = _theme.current()
         rest = f" {target}" if target else ""
         return f"{t.red_style}Couldn't {verb}{rest}{ansi.RESET}"
@@ -161,7 +161,7 @@ class ToolRow(Block):
 
 @dataclass
 class ToolStatus(ToolRow):
-    """``● Ran zig build ✓``: one row per call, fx's transcript activity."""
+    """``● Ran zig build ✓``: one row per call, vx's transcript activity."""
 
     name: str = ""
     target: str = ""
@@ -191,7 +191,7 @@ class ToolStatus(ToolRow):
 
 
 def _display_path(path: str) -> str:
-    """A path as fx names it in a row: relative to the folder vx runs in."""
+    """A path as vx names it in a row: relative to the folder vx runs in."""
     if not path:
         return path
     with suppress(Exception):
@@ -227,7 +227,7 @@ def _kind_groups(calls: list[ToolRow]) -> dict[str, list[ToolRow]]:
 
 
 def _kind_phrase(kind: str, calls: list[ToolRow]) -> str:
-    """What the group did of ``kind``, such as "ran commands" (fx's
+    """What the group did of ``kind``, such as "ran commands" (vx's
     workPhrase): no counts, since the rows show how much."""
     one = len(calls) == 1
     running = any(_status_of(call) == "running" for call in calls)
@@ -268,7 +268,7 @@ def _group_parts(calls: list[ToolRow]) -> list[str]:
 
 
 def _group_mark(calls: list[ToolRow]) -> str:
-    """Where the group's commands ended, as fx reports it.
+    """Where the group's commands ended, as vx reports it.
 
     The mark speaks for the last command only: ✗ when it failed, ✓ once
     nothing in the group runs. A group with no commands has no mark for them
@@ -305,7 +305,7 @@ def _group_states(calls: list[ToolRow]) -> str:
 
 
 def _group_header(calls: list[ToolRow], width: int) -> str:
-    """The group's one-line header, clipped like fx: parts that do not fit
+    """The group's one-line header, clipped like vx: parts that do not fit
     drop from the end, and " …" says the header goes on."""
     t = _theme.current()
     parts = _group_parts(calls) or [f"{len(calls)} tool calls"]
@@ -332,7 +332,7 @@ def _group_header(calls: list[ToolRow], width: int) -> str:
 
 @dataclass
 class ToolGroup(Block):
-    """A run of tool calls, drawn as fx draws a group.
+    """A run of tool calls, drawn as vx draws a group.
 
     A group of one call is that call's own row, so nothing is said twice. A
     group of several gets a header naming what it did, then its calls as a
@@ -366,7 +366,7 @@ class ToolGroup(Block):
 
 
 def _story_rows(calls: list[ToolRow]) -> list[ToolRow]:
-    """fx's rows for a group's calls: one row each, failures first.
+    """vx's rows for a group's calls: one row each, failures first.
 
     Nothing is combined. A merged row says what ran but not which command
     failed or how long each took, so every call keeps its own row and a
@@ -379,7 +379,7 @@ def _story_rows(calls: list[ToolRow]) -> list[ToolRow]:
 
 @dataclass
 class TurnSummary(Block):
-    """fx's recap under a turn: ``Ran 2 commands · 7s``.
+    """vx's recap under a turn: ``Ran 2 commands · 7s``.
 
     No usage on the line: a turn's size belongs in the reply that paid for it,
     and a pair of counts under every turn was noise next to the recap's prose.
@@ -437,7 +437,7 @@ class ReadToolStatus(ToolRow):
 
 @dataclass
 class BashToolStatus(ToolRow):
-    """Bash tool: ``● Ran zig build`` / ``● Exited 2 ls /nope`` (fx's row)."""
+    """Bash tool: ``● Ran zig build`` / ``● Exited 2 ls /nope`` (vx's row)."""
 
     name: str = "bash"
     command: str = ""
@@ -453,7 +453,7 @@ class BashToolStatus(ToolRow):
         elif self.status == "cancelled":
             label = "Cancelled"
         elif self.status == "error":
-            # fx names how a command ended: "Exited 1" says more than "Ran".
+            # vx names how a command ended: "Exited 1" says more than "Ran".
             code = self.exit_code
             label = f"Exited {code}" if code else "Failed"
         else:
@@ -501,7 +501,7 @@ class ApplyPatchToolStatus(ToolRow):
         elif self.path:
             out += f" {t.tool_stdout_style}{_display_path(self.path)}{ansi.RESET}"
         if self.status not in ("running", "cancelled"):
-            # fx-style diff stats: +N / -M in dim
+            # vx-style diff stats: +N / -M in dim
             if self.added > 0 and self.removed > 0:
                 out += f" {t.dim_style}+{self.added}{ansi.RESET}"
                 out += f" {t.dim_style}/{ansi.RESET}"

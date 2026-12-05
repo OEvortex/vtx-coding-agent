@@ -8,7 +8,7 @@ packages = ["src/ctx"]
 [project]
 name = "ctx-term"
 version = "0.1.0"
-description = "Product-neutral terminal-UI toolkit: raw input, cell widths, a diffing canvas, fx themes, and markdown/html/latex/image renderers."
+description = "Product-neutral terminal-UI toolkit: raw input, cell widths, a diffing canvas, vx themes, and markdown/html/latex/image renderers."
 license = "Apache-2.0"
 authors = [
     { name = "OEvortex" },

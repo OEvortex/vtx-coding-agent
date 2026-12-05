@@ -41,7 +41,7 @@ class Fold(Protocol):
     dropped: int
 
 
-#: Blank rows fx leaves between two blocks, given the previous and next kind.
+#: Blank rows vx leaves between two blocks, given the previous and next kind.
 Spacing = Callable[[str | None, str], int]
 #: Whether a leading block is pinned above the scrolling tail.
 Pinned = Callable[[Any], bool]

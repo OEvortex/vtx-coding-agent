@@ -92,7 +92,7 @@ class TestMenuWindow:
 
 
 class TestModelPanel:
-    """The `/model` picker: fx's generic frame plus the effort cluster."""
+    """The `/model` picker: vx's generic frame plus the effort cluster."""
 
     @staticmethod
     def _items():

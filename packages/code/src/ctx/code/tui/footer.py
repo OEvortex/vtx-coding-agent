@@ -1,6 +1,6 @@
 """The vx footer: composer, hint row, pickers, approval and question panels.
 
-Every shape here mirrors fx: the prompt glyph on the first composer row,
+Every shape here mirrors vx: the prompt glyph on the first composer row,
 two-space continuations, rules above and below, and a statusline hint row
 with middle-dot separators plus a right-aligned activity note.
 """
@@ -143,7 +143,7 @@ def hint_row(
 
 
 def _fit_identity(workspace: str, branch: str | None, room: int) -> str:
-    """fx keeps the tail of a long path and the branch beside it."""
+    """vx keeps the tail of a long path and the branch beside it."""
     path = _short_home(workspace)
     tail = f" ({branch})" if branch else ""
     if ansi.width(path) + ansi.width(tail) <= room:
@@ -199,7 +199,7 @@ def activity_note(label: str, started: float, now: float, queued: int = 0) -> st
 def attachment_row(attachments: Sequence[Any], cols: int) -> str:
     """The chips above the composer: what the next prompt will carry.
 
-    fx shows an attachment as a dim chip with its size, plus how to drop it, so
+    vx shows an attachment as a dim chip with its size, plus how to drop it, so
     a pasted screenshot is visible before it is sent.
     """
     chips: list[str] = []
@@ -274,7 +274,7 @@ def model_panel(
     effort_level: str | None = None,
     effort_note: str = "",
 ) -> list[str]:
-    """The `/model` picker: fx's `Models N` header and rows, plus the effort.
+    """The `/model` picker: vx's `Models N` header and rows, plus the effort.
 
     Same frame as every other picker -- header, blank row, label then metadata
     at the right edge -- so `/model` does not look like a different product. The

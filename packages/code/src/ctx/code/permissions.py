@@ -1,4 +1,4 @@
-"""Permission modes and runtime for vx, inspired by fx's permission system.
+"""Permission modes and runtime for vx.
 
 Two modes control how tool calls are handled:
 - **ask** — every mutating tool call prompts the user for approval
@@ -88,7 +88,7 @@ class PermissionResult:
 class PermissionRuntime:
     """Manages the current permission mode, session grants, and tool admission.
 
-    Mirrors fx's ``app_permission_runtime.zig``: mode switching, persistence,
+    Mirrors vx's permission runtime: mode switching, persistence,
     grant tracking, and the core ``check()`` gate.
     """
 
@@ -151,7 +151,7 @@ class PermissionRuntime:
     def check(self, tool_name: str, target_path: str = "") -> PermissionResult:
         """Decide whether a tool call should proceed, be reviewed, or prompt.
 
-        Mirrors fx's ``decideOrdinary()`` in permission_gate.zig.
+        Mirrors vx's permission gate.
         """
         pm = self.permission_mode
 

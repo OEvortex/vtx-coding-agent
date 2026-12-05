@@ -13,11 +13,11 @@ from ctx.code.brand import ITALIC_BRAND
 from ctx.term import ansi, cache, markdown
 from ctx.term import theme as _theme
 
-#: fx's assistant gutter: two columns of breathing room on every reply row.
+#: vx's assistant gutter: two columns of breathing room on every reply row.
 GUTTER = 2
 #: The connected rail that marks a user prompt in the transcript.
 USER_RAIL = "┃"
-#: Row budget for a `!cmd`'s folded output, mirroring fx's compact transcript.
+#: Row budget for a `!cmd`'s folded output, mirroring vx's compact transcript.
 OUTPUT_PREVIEW_ROWS = 5
 #: Rows an option's preview may take while it is the banded choice.
 ASK_PREVIEW_ROWS = 3
@@ -36,7 +36,7 @@ _expanded = False
 
 
 def set_expanded(flag: bool) -> None:
-    """ctrl+o unfolds a `!cmd`'s output, fx's full-transcript view."""
+    """ctrl+o unfolds a `!cmd`'s output, vx's full-transcript view."""
     global _expanded
     if flag == _expanded:
         return
@@ -80,7 +80,7 @@ class Block(cache.Revisioned):
 
 @dataclass
 class Welcome(Block):
-    """fx's welcome line: bright brand, dim build label and hint."""
+    """vx's welcome line: bright brand, dim build label and hint."""
 
     version: str = ""
     kind: str = "welcome"
@@ -98,7 +98,7 @@ class Welcome(Block):
 
 @dataclass
 class UserTurn(Block):
-    """fx's prompt card: a connected rail, bold text, no background."""
+    """vx's prompt card: a connected rail, bold text, no background."""
 
     text: str = ""
     #: What the prompt carried besides its words, such as an image chip.
@@ -179,7 +179,7 @@ def _boundary_settled(text: str, at: int) -> bool:
 
 @dataclass
 class Assistant(Block):
-    """Streaming markdown reply, indented by fx's two-column gutter."""
+    """Streaming markdown reply, indented by vx's two-column gutter."""
 
     text: str = ""
     kind: str = "assistant"
@@ -353,7 +353,7 @@ class HistoryFold(Block):
 
 @dataclass
 class Notice(Block):
-    """``glyph topic: body`` with a dim detail row, as fx prints notices."""
+    """``glyph topic: body`` with a dim detail row, as vx prints notices."""
 
     topic: str = ""
     body: str = ""
@@ -405,7 +405,7 @@ def _elapsed_label(seconds: float) -> str:
 
 @dataclass
 class ShellRun(Block):
-    """A ``!cmd`` the user ran directly, echoed like fx echoes it."""
+    """A ``!cmd`` the user ran directly, echoed like vx echoes it."""
 
     command: str = ""
     output: str = ""
@@ -425,7 +425,7 @@ class ShellRun(Block):
             return out
         lines = [ln for ln in self.output.replace("\r", "").split("\n") if ln.strip()]
         if _expanded:
-            # Expanded: all lines with 4-space indent, no rail (matching fx)
+            # Expanded: all lines with 4-space indent, no rail (matching vx)
             for line in lines:
                 body = ansi.clip(line, max(1, width - 4))
                 out.append(f"    {t.tool_stdout_style}{body}{ansi.RESET}")
@@ -446,7 +446,7 @@ class ShellRun(Block):
         return out
 
 
-#: Heat levels, from a quiet day to the busiest, as fx's contribution grid draws
+#: Heat levels, from a quiet day to the busiest, as vx's contribution grid draws
 #: them: density rather than colour carries the intensity, so any palette works.
 HEAT_GLYPHS = ("░", "▒", "▓", "█")
 #: Weekday initials, Sunday first to match the columns the grid starts on.
@@ -457,7 +457,7 @@ DAY_LABELLED = (1, 3, 5)
 
 @dataclass
 class Sections(Block):
-    """A titled report: sections of ``label / detail`` rows, as fx prints them."""
+    """A titled report: sections of ``label / detail`` rows, as vx prints them."""
 
     title: str = ""
     sections: list[tuple[str, list[tuple[str, str]]]] = field(default_factory=list)
@@ -699,7 +699,7 @@ def _short(text: str, limit: int = 70) -> str:
 
 
 def spacing(previous: str | None, kind: str) -> int:
-    """Blank rows fx leaves between two transcript blocks.
+    """Blank rows vx leaves between two transcript blocks.
 
     Every block is its own thought, so each one gets a row of air above it —
     including a tool group, which would otherwise sit welded to the reply that

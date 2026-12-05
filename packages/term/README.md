@@ -4,7 +4,7 @@ The product-neutral terminal-UI toolkit behind `ctx-agent`'s TUI.
 
 `ctx-term` owns the parts of a terminal interface that are not about any one
 product: raw-mode input and key decoding, cell widths and wrapping, an
-absolute-row canvas with a changed-row diff, an invalidation cache, fx's two
+absolute-row canvas with a changed-row diff, an invalidation cache, vx's two
 colour palettes, and the markdown / HTML / LaTeX / image renderers that turn
 source text into styled rows. On top of those it ships neutral widgets — a
 text composer, a filterable picker, a block viewport, and the chrome (rules,
@@ -42,7 +42,7 @@ CLI, or an application's config.
 | `ansi` | widths, wrapping, clipping, SGR styles |
 | `canvas` | absolute-row painting, changed-row diff |
 | `cache` | paint generation and revisioning |
-| `theme` | fx-dark / fx-light and a host palette hook |
+| `theme` | vx-dark / vx-light and a host palette hook |
 | `markdown` | headings, lists, fences, quotes, tables, inline styles |
 | `html` | an HTML + small CSS subset, rendered to rows |
 | `latex` | TeX math converted and laid out as a grid |

@@ -35,7 +35,7 @@ Exit codes:
 | Variable | Effect |
 |---|---|
 | `VX_AGENT` | Active agent profile for headless runs (falls back to last selection / config default) |
-| `VX_THEME` / `FX_THEME` | Pin the TUI palette by name at startup |
+| `VX_THEME` | Pin the TUI palette by name at startup |
 | `VX_BOOT_TRACE` | Path to a file; each boot phase appends a timestamp for startup-latency measurement |
 | `VX_DEBUG_FRAME` | Path to a file; every rendered frame is appended as JSON for debugging the TUI |
 | `VX_AMBIGUOUS_WIDTH` | `wide`/`narrow`: how the terminal draws East-Asian-Ambiguous glyphs (`·`, `─`, `│`, `→`, `●`), which every rule and border vx prints is made of. Normally measured at startup by asking the terminal for its cursor position around one glyph, then remembered per terminal in `vx-prefs.json` (refreshed monthly), falling back to a CJK `LC_ALL`/`LC_CTYPE`/`LANG` signal. Set it to skip all of that |

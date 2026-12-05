@@ -5,7 +5,7 @@ from __future__ import annotations
 #: Program name.
 PROGRAM_NAME = "ctx-agent"
 
-#: Welcome mark, styled like fx's italic wordmark.
+#: Welcome mark, styled like vx's italic wordmark.
 ITALIC_BRAND = "𝒗x"
 
 #: Version string (updated in pyproject.toml; keep in sync).

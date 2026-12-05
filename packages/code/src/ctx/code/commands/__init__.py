@@ -28,7 +28,7 @@ from ctx.code.commands.settings import SettingsCommands
 from ctx.code.commands.system import SystemCommands
 from ctx.code.tui import blocks, footer
 
-#: name, description, presentation category. fx groups commands this way and
+#: name, description, presentation category. vx groups commands this way and
 #: vx shows the category in the picker's metadata column.
 SLASH_COMMANDS: list[tuple[str, str, str]] = [
     ("/help", "show commands and key bindings", "General"),

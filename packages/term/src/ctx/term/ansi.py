@@ -1,6 +1,6 @@
 """ANSI widths, wrapping and clipping for the vx TUI.
 
-Ported from fx's ``display_width`` / ``assistant_wrap`` / ``row_text``
+Ported from vx's ``display_width`` / ``assistant_wrap`` / ``row_text``
 helpers. Only the pieces the UI needs live here; everything is stdlib.
 """
 
@@ -215,7 +215,7 @@ def clip(text: str, limit: int) -> str:
 
 
 def clip_ellipsis(text: str, limit: int) -> str:
-    """fx's trailing ellipsis projection: ``abc…`` inside ``limit`` cells."""
+    """vx's trailing ellipsis projection: ``abc…`` inside ``limit`` cells."""
     if limit <= 0:
         return ""
     if width(text) <= limit:
@@ -340,7 +340,7 @@ def pad(text: str, target: int) -> str:
 def wrap(text: str, limit: int) -> list[str]:
     """Word-wrap styled text, keeping SGR state across continuation rows.
 
-    fx reflows prose at word breaks and never breaks a word that fits; a word
+    vx reflows prose at word breaks and never breaks a word that fits; a word
     longer than the row is hard-split on display-unit boundaries.
     """
     if limit <= 0:
@@ -508,8 +508,8 @@ _ATTRS = {"bold": 1, "dim": 2, "italic": 3, "underline": 4, "blink": 5, "reverse
 
 
 def _sgr_for_tag(name: str) -> str | None:
-    # fx's palette is monochrome: named colors from ctx markup collapse onto
-    # the theme's muted slots so tool output keeps fx's look.
+    # vx's palette is monochrome: named colors from ctx markup collapse onto
+    # the theme's muted slots so tool output keeps vx's look.
     if name == "term-code":
         return _t().inline_code_open.strip("\x1b[m").replace("38;5;", "38;5;")
     if name in _ATTRS:

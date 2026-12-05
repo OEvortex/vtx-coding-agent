@@ -1,6 +1,6 @@
 """``/settings``, ``/themes``, ``/permissions``, ``/mode``, ``/thinking``,
 ``/notifications`` — the settings surface, ported from ctx-code's settings
-mixin, plus the vx-native /mode command inspired by fx."""
+mixin, plus the vx-native /mode command."""
 
 from __future__ import annotations
 
@@ -300,9 +300,9 @@ class SettingsCommands(CommandSupport):
         except ValueError as exc:
             self._fail(str(exc))
             return
-        # fx's own palettes are not ctx themes, so only ctx ids are persisted
+        # vx's own palettes are not ctx themes, so only ctx ids are persisted
         # — otherwise the next ctx-code run would read a theme it never wrote.
-        if applied.name not in ("fx-dark", "fx-light"):
+        if applied.name not in ("vx-dark", "vx-light"):
             try:
                 set_theme(applied.name)
             except Exception as exc:

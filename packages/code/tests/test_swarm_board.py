@@ -585,10 +585,10 @@ def test_a_post_view_renders_its_channel_badge():
 
 def test_theme_is_read_at_render_time(monkeypatch):
     """A palette switch reaches the page as soon as it repaints."""
-    theme.apply_named("fx-dark")
+    theme.apply_named("vx-dark")
     board = live_board()
     dark = board.render(100, 24)
-    theme.apply_named("fx-light")
+    theme.apply_named("vx-light")
     light = board.render(100, 24)
     assert dark != light
 
@@ -700,11 +700,11 @@ class TestColour:
 
     def test_no_colour_strips_the_whole_board(self, monkeypatch):
         monkeypatch.setenv("NO_COLOR", "1")
-        theme.apply_theme(theme.FX_DARK)
+        theme.apply_theme(theme.VX_DARK)
         try:
             raw = "".join(active_board().render(120, 34))
             assert "38;5;" not in raw
             assert "\x1b[0m" in raw  # rows still reset, so layout is unchanged
         finally:
             monkeypatch.delenv("NO_COLOR", raising=False)
-            theme.apply_theme(theme.FX_DARK)
+            theme.apply_theme(theme.VX_DARK)

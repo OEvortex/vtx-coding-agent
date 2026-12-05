@@ -1,6 +1,6 @@
 """Frame painting: absolute row writes with a changed-row diff.
 
-fx rewrites only the rows that changed. Writing each row at an absolute
+vx rewrites only the rows that changed. Writing each row at an absolute
 position (never a newline) means the frame can never scroll the screen, which
 is what keeps the composer glued to the bottom row.
 

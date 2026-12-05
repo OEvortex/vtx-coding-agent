@@ -1,6 +1,6 @@
-"""fx's markdown rendering: headings, lists, fences, quotes, rules, tables.
+"""vx's markdown rendering: headings, lists, fences, quotes, rules, tables.
 
-The output rows carry no transcript gutter; the block layer adds fx's
+The output rows carry no transcript gutter; the block layer adds vx's
 two-column gutter and the ``│ `` command rail.
 """
 
@@ -303,7 +303,7 @@ def _quote_block(lines_in: list[str], cols: int) -> list[str]:
     return [f"{rail}{r}" if r else rail.rstrip() for r in inner]
 
 
-#: fx draws a horizontal rule narrower than the transcript
+#: vx draws a horizontal rule narrower than the transcript
 #: (ansi.horizontal_rule_width), so it reads as a break, not a divider.
 RULE_WIDTH = 60
 
@@ -625,7 +625,7 @@ def render(text: str, cols: int) -> list[str]:
             indent = min(len(bm.group(1)), 8)
             task = _TASK_RE.match(bm.group(3))
             if task:
-                # A task list reads as a checkbox, like fx's `- [x] done`.
+                # A task list reads as a checkbox, like vx's `- [x] done`.
                 done = task.group(1).lower() == "x"
                 mark = "☑" if done else "☐"
                 body = _inline(task.group(2))
@@ -663,7 +663,7 @@ def render(text: str, cols: int) -> list[str]:
 
 
 def code_panel(body: list[str], language: str, cols: int) -> list[str]:
-    """fx's transcript code panel: ``─ zig ─`` over the code and a rule below.
+    """vx's transcript code panel: ``─ zig ─`` over the code and a rule below.
 
     Mirrors ``renderCodeBlockForTranscript`` in
     src/ui/render_engine/transcript_blocks.zig: dim rules, no side rails, and
@@ -768,7 +768,7 @@ def highlight_line(line: str, t: Any | None = None) -> str:
 
 
 def _highlight(line: str, t) -> str:
-    """A quiet fx-style highlight: comments dim, strings and numbers lighter."""
+    """A quiet vx-style highlight: comments dim, strings and numbers lighter."""
     return _highlight_cached(line, t)
 
 

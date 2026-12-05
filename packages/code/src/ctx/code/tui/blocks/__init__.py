@@ -1,4 +1,4 @@
-"""Transcript blocks, drawn the way fx draws them."""
+"""Transcript blocks, drawn the way vx draws them."""
 
 from __future__ import annotations
 

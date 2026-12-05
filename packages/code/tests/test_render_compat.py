@@ -11,15 +11,7 @@ from ctx.term.terminal import Terminal
 
 
 def _clean_env(monkeypatch):
-    for var in (
-        "NO_COLOR",
-        "TERM",
-        "VX_THEME",
-        "FX_THEME",
-        "COLORFGBG",
-        "VX_REDUCED_MOTION",
-        "FX_REDUCED_MOTION",
-    ):
+    for var in ("NO_COLOR", "TERM", "VX_THEME", "COLORFGBG", "VX_REDUCED_MOTION"):
         monkeypatch.delenv(var, raising=False)
 
 
@@ -27,39 +19,39 @@ class TestColorFallback:
     def test_no_color_empties_every_style_slot(self, monkeypatch):
         _clean_env(monkeypatch)
         monkeypatch.setenv("NO_COLOR", "1")
-        theme.apply_theme(theme.FX_DARK)
+        theme.apply_theme(theme.VX_DARK)
         try:
             t = theme.current()
             assert t.divider_style == ""
             assert t.tag_style == ""
             assert t.syntax.keyword_style == ""
             assert t.inline_code_open == ""
-            # Identity fields survive: the pick is still fx-dark, just plain.
-            assert t.name == "fx-dark"
+            # Identity fields survive: the pick is still vx-dark, just plain.
+            assert t.name == "vx-dark"
         finally:
-            theme.apply_theme(theme.FX_DARK)
+            theme.apply_theme(theme.VX_DARK)
 
     def test_term_dumb_also_disables_color(self, monkeypatch):
         _clean_env(monkeypatch)
         monkeypatch.setenv("TERM", "dumb")
-        theme.apply_theme(theme.FX_LIGHT)
+        theme.apply_theme(theme.VX_LIGHT)
         try:
             assert theme.current().green_style == ""
             assert theme.current().syntax.string_style == ""
         finally:
-            theme.apply_theme(theme.FX_DARK)
+            theme.apply_theme(theme.VX_DARK)
 
     def test_markup_tags_are_consumed_not_printed(self, monkeypatch):
         _clean_env(monkeypatch)
         monkeypatch.setenv("NO_COLOR", "")
-        theme.apply_theme(theme.FX_DARK)
+        theme.apply_theme(theme.VX_DARK)
         try:
             out = ansi.markup_to_ansi("[dim]quiet[/dim] text")
             assert "[dim]" not in out
             assert "quiet" in out
             assert "\x1b[" in out  # colors on: dim still emits SGR
         finally:
-            theme.apply_theme(theme.FX_DARK)
+            theme.apply_theme(theme.VX_DARK)
 
     def test_colors_enabled_reports_the_env(self, monkeypatch):
         _clean_env(monkeypatch)
@@ -78,12 +70,9 @@ class TestReducedMotion:
         monkeypatch.setenv("VX_REDUCED_MOTION", "1")
         assert theme.motion_reduced()
         monkeypatch.setenv("VX_REDUCED_MOTION", "0")
-        monkeypatch.setenv("FX_REDUCED_MOTION", "true")
-        # The first var set wins, and an explicit "0" is an opt-out, not a
-        # request to fall through to the second name.
         assert not theme.motion_reduced()
         monkeypatch.delenv("VX_REDUCED_MOTION")
-        assert theme.motion_reduced()
+        assert not theme.motion_reduced()
 
     def test_activity_note_holds_the_spinner_still(self, monkeypatch):
         _clean_env(monkeypatch)

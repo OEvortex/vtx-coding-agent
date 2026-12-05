@@ -1,8 +1,8 @@
-"""fx color themes, ported from ``reff/src/core/shared/theme.zig``.
+"""vx color themes, ported from ``reff/src/core/shared/theme.zig``.
 
-Two built-ins ship: ``fx-dark`` (default) and ``fx-light``. Every visual
+Two built-ins ship: ``vx-dark`` (default) and ``vx-light``. Every visual
 value is an escape-slot name from the Zig theme so the Python UI can stay a
-one-to-one port of fx's look.
+one-to-one port of vx's look.
 """
 
 from __future__ import annotations
@@ -104,8 +104,8 @@ class Theme:
     swarm: SwarmPalette
 
 
-FX_DARK = Theme(
-    name="fx-dark",
+VX_DARK = Theme(
+    name="vx-dark",
     light=False,
     divider_style="\x1b[38;5;240m",
     hint_style="\x1b[38;5;255m",
@@ -166,8 +166,8 @@ FX_DARK = Theme(
     ),
 )
 
-FX_LIGHT = Theme(
-    name="fx-light",
+VX_LIGHT = Theme(
+    name="vx-light",
     light=True,
     divider_style="\x1b[38;5;250m",
     hint_style="\x1b[38;5;235m",
@@ -272,7 +272,7 @@ def _filled(color: str) -> str:
     return background + (_fg("#101010") if _luminance(color) > 0.5 else _fg("#ffffff"))
 
 
-#: Optional host hooks that supply extra named palettes. The toolkit ships fx's
+#: Optional host hooks that supply extra named palettes. The toolkit ships vx's
 #: two built-ins; an application can register its own theme registry so folio
 #: themes appear in ``/themes`` without this module importing that application.
 _theme_source: Callable[[str], dict[str, Any] | None] | None = None
@@ -285,7 +285,7 @@ def register_theme_source(
 ) -> None:
     """Teach the theme layer where named palettes live.
 
-    ``lookup`` maps a theme id to a ``colors`` mapping (the same slots fx uses);
+    ``lookup`` maps a theme id to a ``colors`` mapping (the same slots vx uses);
     ``listing`` returns ``(id, label)`` pairs for a picker. Both are optional so
     the toolkit keeps working with only its built-ins.
     """
@@ -295,10 +295,10 @@ def register_theme_source(
 
 
 def theme_from_colors(theme_id: str, colors: dict[str, Any]) -> Theme | None:
-    """Build an fx theme from a host palette, or ``None`` when it names nothing.
+    """Build a vx theme from a host palette, or ``None`` when it names nothing.
 
-    vx keeps fx's slot names (divider, dim, selected completion...), so a host
-    theme's colors map onto them by role. The result keeps fx's layout and swaps
+    vx keeps its slot names (divider, dim, selected completion...), so a host
+    theme's colors map onto them by role. The result keeps vx's layout and swaps
     the palette, which is what ``/themes`` switches.
     """
     if not colors:
@@ -387,8 +387,8 @@ def theme_from_colors(theme_id: str, colors: dict[str, Any]) -> Theme | None:
 
 
 def available_themes() -> list[tuple[str, str]]:
-    """fx's two palettes plus every host theme ``/themes`` can switch to."""
-    options: list[tuple[str, str]] = [(FX_DARK.name, "fx dark"), (FX_LIGHT.name, "fx light")]
+    """vx's two palettes plus every host theme ``/themes`` can switch to."""
+    options: list[tuple[str, str]] = [(VX_DARK.name, "vx dark"), (VX_LIGHT.name, "vx light")]
     if _theme_listing is not None:
         with contextlib.suppress(Exception):
             options.extend(_theme_listing())
@@ -396,12 +396,12 @@ def available_themes() -> list[tuple[str, str]]:
 
 
 def apply_named(name: str) -> Theme:
-    """Switch to ``fx-dark``, ``fx-light`` or a host-registered theme id."""
+    """Switch to ``vx-dark``, ``vx-light`` or a host-registered theme id."""
     lowered = (name or "").strip().lower()
-    if lowered in ("dark", "fx-dark", "default", ""):
-        return apply_theme(FX_DARK)
-    if lowered in ("light", "fx-light"):
-        return apply_theme(FX_LIGHT)
+    if lowered in ("dark", "vx-dark", "default", ""):
+        return apply_theme(VX_DARK)
+    if lowered in ("light", "vx-light"):
+        return apply_theme(VX_LIGHT)
     built: Theme | None = None
     if _theme_source is not None:
         with contextlib.suppress(Exception):
@@ -413,7 +413,7 @@ def apply_named(name: str) -> Theme:
     return apply_theme(built)
 
 
-_active: Theme = FX_DARK
+_active: Theme = VX_DARK
 
 
 def current() -> Theme:
@@ -435,13 +435,13 @@ def colors_enabled() -> bool:
 def motion_reduced() -> bool:
     """Whether animations should hold still.
 
-    ``VX_REDUCED_MOTION`` / ``FX_REDUCED_MOTION`` (any non-empty value but
+    ``VX_REDUCED_MOTION`` (any non-empty value but
     ``0``/``false``/``off``) freeze spinners and slow the repaint ticker.
     """
     value = next(
         (
             raw.strip().lower()
-            for raw in (os.environ.get("VX_REDUCED_MOTION"), os.environ.get("FX_REDUCED_MOTION"))
+            for raw in (os.environ.get("VX_REDUCED_MOTION"),)
             if raw and raw.strip()
         ),
         "",
@@ -450,28 +450,28 @@ def motion_reduced() -> bool:
 
 
 def selected_theme() -> Theme:
-    """Resolve the theme the way fx does: an explicit pin, then the terminal.
+    """Resolve the theme the way vx does: an explicit pin, then the terminal.
 
-    ``VX_THEME`` / ``FX_THEME`` accept ``light``/``dark`` (or a theme name whose
+    ``VX_THEME`` accepts ``light``/``dark`` (or a theme name whose
     substring says which). Without a pin we follow ``COLORFGBG``, which many
-    terminals export, and otherwise fall back to fx's dark default.
+    terminals export, and otherwise fall back to vx's dark default.
     ``NO_COLOR`` and ``TERM=dumb`` do not change the pick -- they suppress the
     color escapes at emission (see :func:`colors_enabled`).
     """
-    pin = (os.environ.get("VX_THEME") or os.environ.get("FX_THEME") or "").strip().lower()
+    pin = (os.environ.get("VX_THEME") or "").strip().lower()
     if pin:
-        if pin in ("light", "fx-light") or pin.endswith("-light"):
-            return FX_LIGHT
-        return FX_DARK
+        if pin in ("light", "vx-light") or pin.endswith("-light"):
+            return VX_LIGHT
+        return VX_DARK
     fgbg = os.environ.get("COLORFGBG", "")
     if fgbg:
         try:
             bg = int(fgbg.split(";")[-1])
         except ValueError:
-            return FX_DARK
+            return VX_DARK
         if bg >= 7:
-            return FX_LIGHT
-    return FX_DARK
+            return VX_LIGHT
+    return VX_DARK
 
 
 _STYLE_FIELDS = tuple(

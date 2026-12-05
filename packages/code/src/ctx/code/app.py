@@ -1,6 +1,6 @@
-"""The vx TUI: an fx-style terminal front end for the ctx agent runtime.
+"""The vx TUI: a terminal front end for the ctx agent runtime.
 
-The frame is built bottom-up the way fx builds it: transcript, ``─`` rule,
+The frame is built bottom-up: transcript, ``─`` rule,
 composer, ``─`` rule, hint row. Overlays (approval, questions, pickers) take
 the composer's place instead of printing into the transcript.
 """
@@ -207,7 +207,7 @@ class VxApp(_CommandBase):
         self._stream_diffs: dict[str, blocks.DiffOutput] = {}
         self._tool_started: dict[str, float] = {}
         self._tool_groups: dict[str, blocks.ToolGroup] = {}
-        #: The group the running turn is still adding calls to. fx groups a
+        #: The group the running turn is still adding calls to. vx groups a
         #: run of calls, so anything else in the transcript ends it.
         self._live_group: blocks.ToolGroup | None = None
         #: The calls the running turn ran and finished, which its recap sums up.
@@ -269,7 +269,7 @@ class VxApp(_CommandBase):
         self._boot_task: asyncio.Task | None = None
         self._ready: Any = None
 
-        # Permission runtime (vx-native, inspired by fx)
+        # Permission runtime (vx-native)
         self._permission_runtime = PermissionRuntime()
 
     # ==================================================================
@@ -550,7 +550,7 @@ class VxApp(_CommandBase):
     def _render_history_messages(self, msgs: list[Any]) -> None:
         """Replay a session's messages as the live transcript would draw them.
 
-        fx projects a whole session through the same grouping it uses while
+        vx projects a whole session through the same grouping it uses while
         running, so an old turn reads like a new one: a run of calls shares a
         header and its results, instead of each call standing alone.
         """
@@ -1531,9 +1531,9 @@ class VxApp(_CommandBase):
         }
 
     def _slash_matches(self, prefix: str) -> tuple[list[footer.MenuItem], list[footer.MenuItem]]:
-        """Commands and skills that match ``prefix``, ranked like fx.
+        """Commands and skills that match ``prefix``, ranked like vx.
 
-        fx puts name matches above prose matches: prefix, then substring, then
+        vx puts name matches above prose matches: prefix, then substring, then
         subsequence, and only then anything found in a skill's description,
         source or path. Commands and skills share the one ranked list.
         """
@@ -1755,7 +1755,7 @@ class VxApp(_CommandBase):
                 self._cursor = len(self._input)
                 self._submit()
             else:
-                # A skill completes as a plain name, as fx inserts it.
+                # A skill completes as a plain name, as vx inserts it.
                 self._input = ""
                 self._cursor = 0
                 self._insert(item.label + " ")
@@ -1876,7 +1876,7 @@ class VxApp(_CommandBase):
         self._input_scroll = None
         self._history_idx = None
         if text.startswith("/"):
-            # fx never echoes a command as a prompt; it acts on it.
+            # vx never echoes a command as a prompt; it acts on it.
             self._handle_slash(text)
             return
         if text.startswith("!"):
@@ -2596,7 +2596,7 @@ class VxApp(_CommandBase):
         self.viewport.touch()
 
     def _add_turn_summary(self) -> None:
-        """fx's recap under a turn: what it did, and how long it took."""
+        """vx's recap under a turn: what it did, and how long it took."""
         edits = [call for call in self._turn_calls if call.category in ("edit", "write")]
         self._session_files += len(edits)
         self._session_added += sum(getattr(call, "added", 0) for call in edits)
@@ -2615,7 +2615,7 @@ class VxApp(_CommandBase):
         return max(0.0, time.monotonic() - self._thinking_started)
 
     def _finish_live(self) -> None:
-        # A call still running when the turn ends was interrupted: fx marks it
+        # A call still running when the turn ends was interrupted: vx marks it
         # cancelled rather than letting it read as done.
         for block in self._tool_blocks.values():
             if block.status == "running":
@@ -3097,7 +3097,7 @@ class VxApp(_CommandBase):
                 rows.append(chrome.rule(cols))
                 rows.append(footer.menu_hint(cols=cols, variants=footer.MODEL_HINT_VARIANTS))
                 return rows, caret
-            # fx's budget: 5 fixed footer rows plus the composer, then leave
+            # vx's budget: 5 fixed footer rows plus the composer, then leave
             # five transcript rows on screen, capped at six picker rows.
             menu_window = max(1, min(footer.MENU_MAX_ROWS, height - 10 - input_rows))
             rows.append(chrome.rule(cols))
@@ -3114,7 +3114,7 @@ class VxApp(_CommandBase):
                 )
             )
             rows.append(chrome.rule(cols))
-            # fx replaces the statusline with the picker's own key hints.
+            # vx replaces the statusline with the picker's own key hints.
             rows.append(
                 footer.menu_hint(
                     cols=cols, variants=menu.get("variants", footer.MENU_HINT_VARIANTS)
@@ -3456,7 +3456,7 @@ def _apply_exit_status(block: blocks.BashToolStatus, result: Any) -> None:
     """Pull a command's exit code and failure reason out of its result.
 
     ctx reports the code in ``ui_summary`` ("Exit code 2") and the reason is
-    what the program wrote, which fx puts after a middle dot on the row.
+    what the program wrote, which vx puts after a middle dot on the row.
     """
     if result is None:
         return
@@ -3465,7 +3465,7 @@ def _apply_exit_status(block: blocks.BashToolStatus, result: Any) -> None:
     if match:
         block.exit_code = int(match.group(1))
     elif not result.is_error:
-        # fx says how every command ended, so a command that passed says 0.
+        # vx says how every command ended, so a command that passed says 0.
         block.exit_code = 0
     if not result.is_error:
         return
@@ -3518,7 +3518,7 @@ def _result_lines(result: Any) -> list[str]:
 
 
 def _turn_recap(calls: list[blocks.ToolStatusBlock]) -> str:
-    """fx's recap of a turn: files changed, then the commands it ran."""
+    """vx's recap of a turn: files changed, then the commands it ran."""
     edits = [call for call in calls if call.category in ("edit", "write")]
     commands = [call for call in calls if call.category == "command"]
     parts: list[str] = []
@@ -3714,7 +3714,7 @@ def _strip_markup(text: str) -> str:
 
 
 def _tool_target(name: str, args: Any) -> str:
-    """A short fx-style target: ``src/app.py``, ``zig build``, a pattern…"""
+    """A short vx-style target: ``src/app.py``, ``zig build``, a pattern…"""
     if isinstance(args, str):
         try:
             import json
@@ -3761,13 +3761,13 @@ def _name_rank(prefix: str, name: str) -> int | None:
 
 
 def _skill_source(path: str, cwd: str) -> str:
-    """fx labels a skill by where it was found (``global .agents``...)."""
+    """vx labels a skill by where it was found (``global .agents``...)."""
     if not path:
         return ""
     absolute = os.path.abspath(path)
     parts = absolute.split(os.sep)
     scope = "workspace" if absolute.startswith(os.path.abspath(cwd)) else "global"
-    for marker in (".agents", ".fx", ".claude", ".codex", ".opencode", ".ctx"):
+    for marker in (".agents", ".claude", ".codex", ".opencode", ".ctx"):
         if marker in parts:
             return f"{scope} {marker}"
     return f"{scope} skills/"

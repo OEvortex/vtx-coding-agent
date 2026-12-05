@@ -1,4 +1,4 @@
-"""Minimal @path completion helpers for vx, mirroring fx's file_picker_path."""
+"""Minimal @path completion helpers for vx, mirroring vx's file_picker_path."""
 
 from __future__ import annotations
 
@@ -47,7 +47,7 @@ def parse_at(text: str, cursor: int) -> tuple[int, int, str] | None:
 def list_candidates(cwd: str, query: str, limit: int = 40) -> list[str]:
     """Workspace paths matching ``query``, best first.
 
-    fx ranks by basename prefix, then substring, then path order; the same
+    vx ranks by basename prefix, then substring, then path order; the same
     ordering here keeps typing an @ token stable instead of reshuffling rows
     as the walk finds more files.
     """
