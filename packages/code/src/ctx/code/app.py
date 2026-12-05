@@ -7,6 +7,7 @@ the composer's place instead of printing into the transcript.
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import signal
@@ -280,6 +281,7 @@ class VxApp(_CommandBase):
 
         import asyncio
 
+        _silence_terminal_logging()
         self._events = asyncio.Queue()
         self._ready = asyncio.Event()
         loop = asyncio.get_running_loop()
@@ -3263,6 +3265,22 @@ class VxApp(_CommandBase):
 # -- helpers -----------------------------------------------------------------
 
 
+def _silence_terminal_logging() -> None:
+    """Keep log records off the terminal the painter owns.
+
+    With no logging configured anywhere, Python's last-resort handler sends
+    WARNING+ records (the SDKs' retry notices) to stderr, which lands on the
+    alternate screen at the cursor -- the composer row -- and the row-diff
+    painter never repaints that row, so the stray text sits in the input
+    box until the row next changes. A NullHandler on the root logger
+    retires the last-resort handler; failures still reach the user as
+    transcript notices.
+    """
+    root_logger = logging.getLogger()
+    if not any(isinstance(h, logging.NullHandler) for h in root_logger.handlers):
+        root_logger.addHandler(logging.NullHandler())
+
+
 def _coalesce_deltas(events: list[Any]) -> list[Any]:
     """Fold consecutive delta events into one event each, in place.
 
@@ -3281,7 +3299,11 @@ def _coalesce_deltas(events: list[Any]) -> list[Any]:
             if name == type(prev).__name__ and name in ("TextDeltaEvent", "ThinkingDeltaEvent"):
                 prev.delta += ev.delta
                 continue
-            if name == "ToolArgsDeltaEvent" and prev.tool_call_id == ev.tool_call_id:
+            if (
+                name == "ToolArgsDeltaEvent"
+                and type(prev).__name__ == "ToolArgsDeltaEvent"
+                and prev.tool_call_id == ev.tool_call_id
+            ):
                 snapshot = (
                     getattr(ev, "partial_arguments", None)
                     or getattr(ev, "snapshot", None)

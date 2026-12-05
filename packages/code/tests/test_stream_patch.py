@@ -1,11 +1,12 @@
 """A patch that is still arriving: rows, caret, and the handover to the tool."""
 
 import asyncio
+import logging
 from typing import cast
 
-from ctx.code.app import VxApp, _stream_patch_sections
+from ctx.code.app import VxApp, _coalesce_deltas, _silence_terminal_logging, _stream_patch_sections
 from ctx.code.tui import blocks
-from ctx.core.events import ToolArgsDeltaEvent, ToolResultEvent, ToolStartEvent
+from ctx.core.events import TextDeltaEvent, ToolArgsDeltaEvent, ToolResultEvent, ToolStartEvent
 from ctx.protocol.types import TextContent, ToolResultMessage
 from ctx.term import ansi
 from ctx.term.terminal import Terminal
@@ -151,3 +152,67 @@ def test_deltas_draw_a_growing_diff_and_the_result_replaces_it():
     assert diff not in app.viewport.blocks
     rendered = [ansi.strip_ansi(row) for block_ in app.viewport.blocks for row in block_.rows(100)]
     assert any("1 │+ one" in row for row in rendered)
+
+
+def test_coalescing_never_eats_a_tool_start():
+    # Regression: a snapshot-bearing args delta drained right behind its
+    # ToolStartEvent used to *replace* the start in the merged list (both
+    # carry tool_call_id), so the tool block was never created and the tool
+    # UI stayed blank for the whole call.
+    start = ToolStartEvent(tool_call_id="c1", tool_name="read")
+    first = ToolArgsDeltaEvent(
+        tool_call_id="c1", delta='{"path":', partial_arguments={"path": "x.py"}
+    )
+    second = ToolArgsDeltaEvent(
+        tool_call_id="c1", delta=' "x.py"}', partial_arguments={"path": "x.py", "end_line": 3}
+    )
+    merged = _coalesce_deltas([start, first, second])
+    assert merged[0] is start
+    assert merged[1] is second
+    assert len(merged) == 2
+
+
+def test_coalescing_a_text_delta_before_tool_args_is_safe():
+    # The merged neighbour may be any event type; folding must not assume
+    # the previous event has a tool_call_id (or a delta) of its own.
+    text = TextDeltaEvent(delta="hello ")
+    args = ToolArgsDeltaEvent(tool_call_id="c1", delta="{}", partial_arguments={})
+    merged = _coalesce_deltas([text, args])
+    assert merged == [text, args]
+
+
+def test_a_tool_call_drained_with_its_args_still_draws_its_row(monkeypatch):
+    import ctx.code.app as app_module
+
+    # The app imports asyncio lazily in run(); the drain path references it.
+    monkeypatch.setattr(app_module, "asyncio", asyncio, raising=False)
+    app = make_app()
+    app._events = asyncio.Queue()
+    app._events.put_nowait(ToolStartEvent(tool_call_id="c1", tool_name="read"))
+    app._events.put_nowait(
+        ToolArgsDeltaEvent(
+            tool_call_id="c1", delta='{"path": "x.py"}', partial_arguments={"path": "x.py"}
+        )
+    )
+    app._drain_events()
+    groups = [b for b in app.viewport.blocks if isinstance(b, blocks.ToolGroup)]
+    assert groups and groups[0].calls, "no tool row was created for the call"
+    rendered = [ansi.strip_ansi(row) for block_ in app.viewport.blocks for row in block_.rows(100)]
+    assert any("x.py" in row for row in rendered)
+
+
+def test_terminal_logging_is_silenced():
+    # Regression: with no NullHandler anywhere, Python's last-resort handler
+    # wrote SDK retry warnings to stderr -- onto the composer row, where the
+    # row-diff painter left them sitting in the input box.
+    root = logging.getLogger()
+    before = list(root.handlers)
+    _silence_terminal_logging()
+    try:
+        assert any(isinstance(h, logging.NullHandler) for h in root.handlers)
+        # Idempotent: a second run must not stack handlers.
+        count = len(root.handlers)
+        _silence_terminal_logging()
+        assert len(root.handlers) == count
+    finally:
+        root.handlers[:] = before

@@ -187,6 +187,7 @@ class Assistant(Block):
     #: a finished block always renders whole, so its rows are exact.
     streaming: bool = False
     _settled_text: str | None = field(default=None, repr=False, compare=False)
+    _settled_end: int = field(default=0, repr=False, compare=False)
     _settled_width: int = field(default=0, repr=False, compare=False)
     _settled_gen: int = field(default=-1, repr=False, compare=False)
     _settled_rows: list[str] = field(default_factory=list, repr=False, compare=False)
@@ -208,28 +209,40 @@ class Assistant(Block):
         O(reply) -- and the loop stalls, tokens back up, and the next frame
         costs more: the transcript froze for hundreds of milliseconds at a
         stretch in the middle of long replies while the SDK streamed on.
+        When the settled prefix grows, only the newly settled chunk renders
+        and its rows append to the cached ones, so each character is
+        rendered once as part of the prefix, not once per paragraph.
         """
-        boundary = _settled_boundary(self.text)
+        text = self.text
+        boundary = _settled_boundary(text)
         if boundary <= 0:
-            return markdown.render(self.text, body_width)
-        prefix = self.text[:boundary]
+            return markdown.render(text, body_width)
         generation = cache.generation()
+        settled = self._settled_rows
+        # Cache bookkeeping, not content: bypass the revision bump when
+        # storing, or the viewport's captured signature never matches again
+        # and the block re-renders every frame anyway.
         if (
-            prefix == self._settled_text
-            and body_width == self._settled_width
-            and generation == self._settled_gen
+            body_width != self._settled_width
+            or generation != self._settled_gen
+            or self._settled_text is None
+            or boundary < self._settled_end
+            or text[: self._settled_end] != self._settled_text
         ):
-            settled = self._settled_rows
-        else:
-            settled = markdown.render(prefix, body_width)
-            # Cache bookkeeping, not content: bypass the revision bump, or
-            # the viewport's captured signature never matches again and the
-            # block re-renders every frame anyway.
-            object.__setattr__(self, "_settled_text", prefix)
+            settled = markdown.render(text[:boundary], body_width)
+            object.__setattr__(self, "_settled_text", text[:boundary])
+            object.__setattr__(self, "_settled_end", boundary)
             object.__setattr__(self, "_settled_width", body_width)
             object.__setattr__(self, "_settled_gen", generation)
             object.__setattr__(self, "_settled_rows", settled)
-        tail = markdown.render(self.text[boundary:], body_width)
+        elif boundary > self._settled_end:
+            chunk = markdown.render(text[self._settled_end : boundary], body_width)
+            if chunk:
+                settled = [*settled, "", *chunk] if settled else chunk
+            object.__setattr__(self, "_settled_text", text[:boundary])
+            object.__setattr__(self, "_settled_end", boundary)
+            object.__setattr__(self, "_settled_rows", settled)
+        tail = markdown.render(text[boundary:], body_width)
         if settled and tail:
             return [*settled, "", *tail]
         return settled + tail
