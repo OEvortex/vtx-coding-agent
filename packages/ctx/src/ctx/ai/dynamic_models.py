@@ -360,6 +360,13 @@ def _write_cache(catalog: CachedCatalog) -> None:
         store.put_catalog(_cache_name(catalog.provider), catalog.to_dict())
     except Exception as exc:
         logger.warning("Failed to write catalog for %s: %s", catalog.provider, exc)
+    # The legacy fetcher memoizes per-provider lists (empty ones included);
+    # drop its memos or pickers keep serving the pre-refresh list all session.
+    with contextlib.suppress(Exception):
+        from ctx.ai import model_fetcher as _fetcher
+
+        for memo in (_fetcher._MODELS_CACHE, _fetcher._LITE_CACHE, _fetcher._IDS_CACHE):
+            memo.pop(catalog.provider, None)
 
 
 # =================================================================================================

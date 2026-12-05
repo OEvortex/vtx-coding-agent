@@ -97,6 +97,17 @@ def _read_cache(provider_slug: str, *, check_cooldown: bool = False) -> list[Fet
         data = store.get_catalog(f"fetch:{provider_slug}")
     except Exception:
         data = None
+    from_fallback = False
+    if data is None:
+        # Refreshes land in the dynamic: row first (the dynamic fetcher speaks
+        # gateways the legacy one cannot, e.g. kilo's banner headers). Its
+        # entries parse through the same shape below, so fall back to it
+        # before the legacy JSON files.
+        try:
+            data = store.get_catalog(f"dynamic:{provider_slug}")
+        except Exception:
+            data = None
+        from_fallback = data is not None
     if data is None:
         # One-time migration from the per-provider JSON files this used to
         # write; the row is the store now and the file is only a fallback.
@@ -104,6 +115,8 @@ def _read_cache(provider_slug: str, *, check_cooldown: bool = False) -> list[Fet
             data = json.loads(_cache_path(provider_slug).read_text(encoding="utf-8"))
         except (FileNotFoundError, json.JSONDecodeError, OSError):
             return None
+        from_fallback = True
+    if from_fallback:
         with suppress(Exception):
             store.put_catalog(f"fetch:{provider_slug}", data)
 
