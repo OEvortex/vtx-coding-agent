@@ -8,6 +8,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - No changes yet.
 
+## [2.0.3] - 2026-12-05
+
+### Fixed
+
+- **One config home: `~/.ctx`** — `get_config_dir()` no longer honours `XDG_CONFIG_HOME`. GUI terminals export it while shells do not, and the flip silently switched between `~/.ctx` and `~/.config/ctx` — different DB, config, and API keys depending on how ctx was launched (the "No API key found for kilo" pick failure with a stored key present). Keys written under the old XDG location are still read as a fallback. Only `ctx-sdk` changed.
+
 ## [2.0.2] - 2026-12-05
 
 ### Fixed
