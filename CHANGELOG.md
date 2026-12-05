@@ -8,6 +8,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - No changes yet.
 
+## [2.0.1] - 2026-12-05
+
+### Fixed
+
+- **Model picker now sees dynamically refreshed models** — `/model refresh <provider>` writes the dynamic cache, but the scoped picker read only the legacy `fetch:` cache, so providers whose legacy fetch fails (kilo's gateway wants the dynamic fetcher's banner headers) stayed empty after a successful refresh, with the empty list memoized for the rest of the session. The legacy reader now falls back to the dynamic snapshot, and dynamic writes clear the legacy memo. Only `ctx-sdk` changed; `ctx-agent` 2.0.0 picks this up via `ctx-sdk>=2.0.0`.
+
 ## [2.0.0] - 2026-12-05
 
 ### Added
