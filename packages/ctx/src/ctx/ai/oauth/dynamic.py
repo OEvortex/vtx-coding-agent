@@ -59,12 +59,16 @@ def get_dynamic_auth_path() -> Path:
     """Get the path to the API key storage file.
 
     Checks for a YAML key file first (config dir, then the legacy
-    ``~/ctx`` location), then falls back to the JSON file in the config
-    dir. ``get_config_dir()`` already honours ``XDG_CONFIG_HOME``, so no
-    separate XDG branch is needed.
+    ``~/ctx`` location), then the JSON file in the config dir, then --
+    for keys written while ``XDG_CONFIG_HOME`` still redirected the
+    config dir -- the JSON file under ``$XDG_CONFIG_HOME/ctx``.
     """
     config_dir = get_config_dir()
-    for candidate in (config_dir / "dynamic_auth.yml", _legacy_yml_path()):
+    candidates = [config_dir / "dynamic_auth.yml", _legacy_yml_path(), config_dir / AUTH_FILENAME]
+    xdg = os.environ.get("XDG_CONFIG_HOME")
+    if xdg and Path(xdg).is_absolute():
+        candidates.append(Path(xdg) / "ctx" / AUTH_FILENAME)
+    for candidate in candidates:
         if candidate.exists():
             return candidate
     return config_dir / AUTH_FILENAME

@@ -5,18 +5,17 @@ CONFIG_DIR_NAME = "ctx"
 
 
 def get_config_dir() -> Path:
+    # ~/.ctx is the one config home. XDG_CONFIG_HOME is deliberately not
+    # honoured: GUI terminals routinely export it while shell sessions do
+    # not, and the flip silently switched users between ~/.ctx and
+    # ~/.config/ctx -- different DB, config, and API keys, depending on
+    # how ctx happened to be launched.
+    #
     # Be robust when HOME is empty/unset (e.g. `env -i`, some `uv tool`
     # shims, or sudo without -H). Path.home() then returns `/` and
     # `/.ctx` is not writable -> `Failed to write model cache for ...:
     # Permission denied: '/.ctx'` and the user sees "not writing to
-    # ~/.ctx". Prefer explicit env vars, then HOME, then fallback.
-    xdg = os.environ.get("XDG_CONFIG_HOME")
-    if xdg:
-        # XDG specifies $XDG_CONFIG_HOME/ctx, but we keep ~/.ctx for
-        # backwards compat - only use XDG when explicitly set.
-        p = Path(xdg)
-        if p.is_absolute():
-            return p / CONFIG_DIR_NAME
+    # ~/.ctx". Prefer HOME, then fallbacks.
     home = os.environ.get("HOME")
     if home:
         p = Path(home)

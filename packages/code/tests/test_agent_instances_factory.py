@@ -20,7 +20,8 @@ from ctx.plugins import boot, reset
 @pytest.fixture
 def composition(tmp_path, monkeypatch):
     # Keep session persistence inside the test's tmp dir.
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     host = boot("headless")
     try:
         yield host

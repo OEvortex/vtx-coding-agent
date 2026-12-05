@@ -221,7 +221,8 @@ class TestDeepAI:
     ):
         from ctx.ai.oauth import deepai
 
-        monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+        monkeypatch.setenv("HOME", str(tmp_path))
+        monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
 
         def reload_creds():
             # A fresh credentials object per call, as every request used to get:

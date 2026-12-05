@@ -121,7 +121,7 @@ len(SUMMARY_SECTIONS)  # 12
 
 ## Paths, scratchpad, notifications
 
-`ctx.core.paths` gives `CONFIG_DIR_NAME = "ctx"` and three resolvers. `get_config_dir()` uses `$XDG_CONFIG_HOME/ctx` only when the variable is explicitly set *and* the result is absolute, otherwise `$HOME/.ctx`, otherwise a `pwd` database, otherwise `cwd/.ctx` - it never writes to `/.ctx`. `get_agents_dir()` is `~/.agents`, and `shorten_path(path)` trims a path for display.
+`ctx.core.paths` gives `CONFIG_DIR_NAME = "ctx"` and three resolvers. `get_config_dir()` is always `$HOME/.ctx` (then a `pwd` database, otherwise `cwd/.ctx`) - it never writes to `/.ctx`, and it deliberately ignores `$XDG_CONFIG_HOME`: GUI terminals export it while shells do not, and honouring it silently split users between `~/.ctx` and `~/.config/ctx` (different DB, config, and API keys depending on launch). `get_agents_dir()` is `~/.agents`, and `shorten_path(path)` trims a path for display.
 
 ```python
 from ctx.core import init_scratchpad, is_scratchpad_path

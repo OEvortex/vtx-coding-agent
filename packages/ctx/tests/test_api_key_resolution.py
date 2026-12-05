@@ -104,3 +104,25 @@ class TestAuthPath:
         dyn.save_api_key("kilo", "secret-key")
         assert dyn.load_api_key("kilo") == "secret-key"
         assert (cfg / "dynamic_auth.json").exists()
+
+    def test_xdg_stored_key_still_read(self, monkeypatch, tmp_path):
+        # Keys written while XDG_CONFIG_HOME redirected the config dir
+        # live under $XDG_CONFIG_HOME/ctx; canonical ~/.ctx is empty.
+        cfg = tmp_path / "cfg"
+        xdg = tmp_path / "xdg"
+        (xdg / "ctx").mkdir(parents=True)
+        (xdg / "ctx" / "dynamic_auth.json").write_text('{"kilo": "xdg-key"}')
+        monkeypatch.setattr(dyn, "get_config_dir", lambda: cfg)
+        monkeypatch.setattr(dyn, "_legacy_yml_path", lambda: tmp_path / "nope.yml")
+        monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg))
+        assert dyn.load_api_key("kilo") == "xdg-key"
+
+
+class TestConfigDir:
+    def test_home_wins_over_xdg(self, monkeypatch, tmp_path):
+        from ctx.core.paths import get_config_dir
+
+        home = tmp_path / "home"
+        monkeypatch.setenv("HOME", str(home))
+        monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+        assert get_config_dir() == home / ".ctx"
