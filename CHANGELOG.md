@@ -8,7 +8,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - No changes yet.
 
-## [0.2.0] - 2026-12-05
+## [2.0.0] - 2026-12-05
 
 ### Added
 
@@ -22,7 +22,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - **ctx-term is a stdlib-only toolkit now, not Textual widgets** — the old Textual-based modules (`blocks`, `chat`, `input`, `widgets`, `boxed`, `styles`, `tree`, `autocomplete`, `floating_list`) are gone, replaced by `terminal` (raw mode: POSIX termios and the Windows VT console), `keys`, `ansi`, the diffing `canvas`, the `cache` paint generation, `theme` (vx-dark/vx-light plus a host palette hook via `set_theme_source`), and the renderers above. `ctx.term` imports nothing from `ctx.code`, `ctx.core`, or the agent, so an app can depend on `ctx-term` alone. `ctx.code.tui` keeps the agent-facing layer (transcript blocks, footer, panels, sidebar, splash, swarm, usage stats, width policy) and builds on the toolkit; `ctx.code.tui.viewport` is a thin subclass binding the three host seams (spacing, pinned `Welcome`, `HistoryFold`) over `ctx.term.viewport`. The toolkit's tests live in `packages/term/tests`.
-- **ctx-term public names shortened (breaking)** — `strip_markdown_for_collapsed_text` → `plain_line`, `probe_ambiguous_width` → `probe_ambiguous`, `read_clipboard_image` → `read_image`, `composer_rows` → `render_rows`, `cursor_visual` → `caret_visual`, `register_theme_source` → `set_theme_source`, `set_ambiguous_wide` → `set_ambiguous`, and similar across the term API. Old names are gone, no aliases kept. `ctx-agent` and the `ctx-sdk` `term` extra now require `ctx-term>=0.2.0`.
+- **ctx-term public names shortened (breaking)** — `strip_markdown_for_collapsed_text` → `plain_line`, `probe_ambiguous_width` → `probe_ambiguous`, `read_clipboard_image` → `read_image`, `composer_rows` → `render_rows`, `cursor_visual` → `caret_visual`, `register_theme_source` → `set_theme_source`, `set_ambiguous_wide` → `set_ambiguous`, and similar across the term API. Old names are gone, no aliases kept. `ctx-agent` and the `ctx-sdk` `term` extra now require `ctx-term>=2.0.0`.
 - **Event contract and extension loading in `ctx-sdk`** — agent inbox, instances, and tool pipeline events reshaped, with tests pinning the new contract.
 - **Provider request error handling and retries** — failed requests get retry logic in the agent runtime; the DeepAI integration was refactored around it, including model fetching and effort display.
 - **Markdown/LaTeX streaming performance** — inline math handling and table/inline parsing reworked so streamed renders don't rescan finished paragraphs. Performance tests included.
