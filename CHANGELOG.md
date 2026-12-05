@@ -6,7 +6,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- No changes yet.
+
+## [0.2.0] - 2026-12-05
+
+### Added
+
+- **ctx-term gets a torch-style top level** — `import ctx.term as term`, then `term.markdown.render(...)`, `term.html.render(...)`, and a new `term.latex.render(...)` with the same text-in/rows-out shape. Submodules load lazily on first touch. Scrolling is namespaced the same way: `box.scroll.up()`, `box.scroll.page.down()`, `vp.scroll.bottom()`.
+
 ### Changed
+
+- **ctx-term public names shortened (breaking)** — `strip_markdown_for_collapsed_text` → `plain_line`, `probe_ambiguous_width` → `probe_ambiguous`, `read_clipboard_image` → `read_image`, `composer_rows` → `render_rows`, `register_theme_source` → `set_theme_source`, `set_ambiguous_wide` → `set_ambiguous`, and similar across the term API. Old names are gone, no aliases kept. `ctx-agent` and the `ctx-sdk` `term` extra now require `ctx-term>=0.2.0`.
 - **The terminal toolkit is its own package again: `ctx-term` owns `ctx.term`, and `ctx.code.tui` builds vx on top of it** — the product-neutral primitives moved out of `packages/code/src/ctx/code/tui` into `packages/term/src/ctx/term`: raw-mode `terminal`, `keys`, `ansi` widths/wrapping, the diffing `canvas`, the `cache` generation, vx's `theme` palettes, and the `markdown` / `html` / `latex` / `graphics` renderers, plus `fuzzy`, `clipboard` and `formatting` — the skeleton only. `ctx.term` imports nothing from `ctx.code`, `ctx.core` or the agent, so an application can depend on `ctx-term` alone and paint a terminal without the harness. The product layer keeps everything agent-facing — transcript `blocks`, `footer`, `panels`, `sidebar`, `splash`, `swarm`, `usage_stats`, `viewport`, `width_policy`, `styles` — and imports the toolkit as `from ctx.term import ansi, theme`, `from ctx.term.canvas import Painter`, and so on. `ctx-agent` now depends on `ctx-term` (workspace source), the `ctx-sdk` wheel no longer excludes a `src/ctx/term` that no longer exists, and the toolkit's own tests moved to `packages/term/tests`.
 
   `ctx.term` also ships neutral widgets so a host does not have to grow its own: `composer` (`wrap_input`, `cursor_visual`, `composer_window`, `composer_rows` and an editable `Composer` with insert/delete/word-move/history), `menu` (`MenuItem`, `window`, `header`, `rows`, `hint` and a fuzzy-filterable `Menu`), `viewport` (the block row cache, scroll anchor, search and visible window, typed against a `Block` protocol), and `chrome` (`rule`, `status_line`, `chip_row`, `centered_pill`, `composer_block`, `frame`). vx's `footer` now builds its composer and picker on them instead of keeping private copies, `ctx.code.tui.viewport` is a thin subclass that binds the three host seams — `blocks.spacing`, the pinned `Welcome`, and the `HistoryFold` marker — so the scroll and prune logic lives in `ctx.term.viewport`, and `splash` paints through `chrome.composer_block` + `chrome.frame`. app/command call sites import `ctx.term.composer`, `ctx.term.menu` and `ctx.term.chrome` directly.
