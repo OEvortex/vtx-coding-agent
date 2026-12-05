@@ -11,7 +11,7 @@ class TestBrand:
 
     def test_version_matches_pyproject(self):
         # Keep in sync with packages/code/pyproject.toml.
-        assert brand.VERSION == "0.2.0"
+        assert brand.VERSION == "2.0.0"
 
     def test_italic_brand(self):
         assert brand.ITALIC_BRAND == "𝒗x"

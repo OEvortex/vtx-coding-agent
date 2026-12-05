@@ -14,7 +14,7 @@ def _get_project_metadata() -> tuple[str, str]:
             return project["name"], project["version"]
         except Exception:
             pass
-    return "ctx-sdk", "0.2.0"
+    return "ctx-sdk", "2.0.0"
 
 
 PACKAGE_NAME, _FALLBACK_VERSION = _get_project_metadata()

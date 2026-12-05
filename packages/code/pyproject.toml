@@ -7,7 +7,7 @@ packages = ["src/ctx"]
 
 [project]
 name = "ctx-agent"
-version = "0.2.0"
+version = "2.0.0"
 description = "Minimal coding agent built on the ctx harness with its own terminal UI."
 license = "Apache-2.0"
 authors = [
@@ -20,8 +20,8 @@ requires-python = ">=3.12"
 keywords = ["coding-agent", "tui", "cli", "llm"]
 dependencies = [
     "aiofiles>=25.1.0",
-    "ctx-sdk>=0.2.0",
-    "ctx-term>=0.2.0",
+    "ctx-sdk>=2.0.0",
+    "ctx-term>=2.0.0",
 ]
 
 [project.scripts]
