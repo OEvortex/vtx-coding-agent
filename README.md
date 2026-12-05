@@ -75,41 +75,20 @@ explore a different approach, and revert a turn with snapshots.
 
 ## Documentation
 
-Full reference, generated from the source:
+Docs live with each package.
+
+**ctx-agent** (`packages/code/docs/`):
 
 | | |
 |---|---|
-| **[Quickstart](docs/quickstart.md)** | Install, connect a model, finish a first task |
-| **[How Ctx works](docs/how-ctx-works.md)** | The composition, the agent loop, how a tool reaches the model |
-| **[Tools](docs/tools.md)** | Every tool, its exact parameter schema, and worked examples |
-| **[CLI](docs/cli.md)** | Every flag, subcommand, and exit code |
-| **[Configuration](docs/configuration.md)** | The config file and every field |
-| **[Providers](docs/providers.md)** | The catalog, auth modes, OAuth, local and custom models |
+| [Slash commands](packages/code/docs/commands.md) | Every slash command, aliases, and the command router |
+| [Keybindings](packages/code/docs/keybindings.md) | The composer's full key map |
+| [Tools](packages/code/docs/tools.md) | The built-in tool surface |
+| [Permissions](packages/code/docs/permissions.md) | Ask/auto modes, grants, and gating |
+| [Skills](packages/code/docs/skills.md) | A directory of instructions the model loads on demand |
+| [Swarm](packages/code/docs/swarm.md) | Parallel agents on a shared board |
 
-**Using it**
-
-| | |
-|---|---|
-| [Slash commands](docs/slash-commands.md) | [Keybindings](docs/keybindings.md) | [Theming](docs/theming.md) |
-| [Sessions](docs/sessions.md) | [Permissions](docs/permissions.md) |
-| [Agents & sub-agents](docs/agents.md) | [Headless / CI](docs/headless.md) |
-
-**Extending it**
-
-| | |
-|---|---|
-| [Skills](docs/skills.md) | A directory of instructions the model loads on demand |
-| [Plugins](docs/plugins.md) | A row that can register a tool, command, hook, or replace a core service |
-| [Extensions](docs/extensions.md) | The `ExtensionAPI` surface, for providers and renderers |
-| [Codemode](docs/codemode.md) | The sandbox and its tool-exposure model |
-
-**Building on it**
-
-| | |
-|---|---|
-| [SDK](docs/sdk.md) | Run Ctx inside your own application |
-| [Development](docs/development.md) | Repo layout, the lint and test commands, how to add a tool or a row |
-| [Storage layout](docs/storage-layout.md) | Every path Ctx writes to on disk |
+**ctx-term** (`packages/term/docs/`): API reference for every public symbol — terminal, painting, text/layout, widgets, markdown, HTML, LaTeX, and graphics. Start at the [API reference index](packages/term/docs/api-reference.md).
 
 ## Packages
 
@@ -121,7 +100,6 @@ Full reference, generated from the source:
 | **[@ctx.git](packages/ctx/src/ctx/git)** | Git and GitHub integration: `gh` CLI wrapper, GitHub App auth |
 | **[@ctx.core](packages/ctx/src/ctx/core)** | Agent events, permission gate, compaction, config schema and paths, theme registry |
 | **[@ctx.ai](packages/ctx/src/ctx/ai)** | The LLM layer: provider catalog, OAuth, SDK adapters, model catalog, tool parsing |
-| **[@ctx.codemode](packages/code/src/ctx/codemode)** | The script worker and its tool-discovery layer |
 | **[@ctx.term](packages/term/src/ctx/term)** | Base terminal-UI toolkit: editing, fuzzy matching, overlays, block renderers |
 | **[@ctx.agent](packages/ctx/src/ctx/agent)** | Product-neutral harness: loop, turn engine, sessions, tool registry, prompts, hooks, goals, SDK |
 | **[@ctx.code](packages/code/src/ctx/code)** | Product layer: CLI entry point, headless runner, filesystem tools, the TUI app. Published as the `ctx-agent` distribution (`ctx` command) |
@@ -150,7 +128,6 @@ uv run python -m pytest path/to/test_file.py    # one file, not the full suite
 ```
 
 Run a single file's tests rather than the full suite; it is slow and resource intensive.
-See [docs/development.md](docs/development.md).
 
 ## License
 
