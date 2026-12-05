@@ -14,6 +14,7 @@ import time
 
 import pytest
 from ctx.ai import dynamic_models, model_fetcher
+from ctx.ai import models as models_mod
 from ctx.ai.model_fetcher import get_fetched_models
 from ctx.ai.provider_catalog import get as get_provider
 from ctx.ai.provider_catalog import get_catalog_models_for
@@ -63,3 +64,15 @@ class TestDynamicFallback:
         assert get_fetched_models(provider, enrich=False) == []
         _dynamic_write()
         assert [m.id for m in get_fetched_models(provider, enrich=False)] == ["kilo-model"]
+
+    def test_writes_invalidate_all_models_memo(self, fake_store, monkeypatch):
+        sentinel = []
+        monkeypatch.setattr(models_mod, "_ALL_MODELS_CACHE", sentinel)
+        monkeypatch.setattr(models_mod, "_ALL_MODELS_LITE_CACHE", sentinel)
+        _dynamic_write()
+        assert models_mod._ALL_MODELS_CACHE is None
+        assert models_mod._ALL_MODELS_LITE_CACHE is None
+
+        monkeypatch.setattr(models_mod, "_ALL_MODELS_CACHE", sentinel)
+        model_fetcher._write_cache("kilo", [], 60)
+        assert models_mod._ALL_MODELS_CACHE is None

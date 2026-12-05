@@ -367,6 +367,12 @@ def _write_cache(catalog: CachedCatalog) -> None:
 
         for memo in (_fetcher._MODELS_CACHE, _fetcher._LITE_CACHE, _fetcher._IDS_CACHE):
             memo.pop(catalog.provider, None)
+    # Same for the whole-catalog memo in ctx.ai.models: a TTL fetch that
+    # lands here (not via an explicit refresh) must not leave it stale.
+    with contextlib.suppress(Exception):
+        from ctx.ai.models import invalidate_all_models_cache
+
+        invalidate_all_models_cache()
 
 
 # =================================================================================================

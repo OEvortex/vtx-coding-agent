@@ -28,7 +28,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from ctx.ai.models import ApiType, Model
+from ctx.ai.models import ApiType, Model, invalidate_all_models_cache
 
 logger = logging.getLogger(__name__)
 
@@ -162,6 +162,9 @@ def _write_cache(provider_slug: str, models: list[FetchedModel], cooldown_minute
     _MODELS_CACHE.pop(provider_slug, None)
     _LITE_CACHE.pop(provider_slug, None)
     _IDS_CACHE.pop(provider_slug, None)
+    # A fetch landing here (devin/junie/sync paths) must not leave the
+    # whole-catalog memo in ctx.ai.models serving the pre-fetch list.
+    invalidate_all_models_cache()
     try:
         store.put_catalog(
             f"fetch:{provider_slug}",
