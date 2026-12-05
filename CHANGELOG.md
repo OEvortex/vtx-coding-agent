@@ -8,6 +8,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - No changes yet.
 
+## [2.0.2] - 2026-12-05
+
+### Fixed
+
+- **Whole-catalog memo invalidated on cache writes** — follow-up to 2.0.1: the memoized model catalog in `ctx.ai.models` was only cleared by explicit refresh calls, so a catalog landing via a TTL fetch (dynamic or legacy) left `/model` serving the pre-fetch list until restart. Both cache writers now invalidate it. Only `ctx-sdk` changed.
+
 ## [2.0.1] - 2026-12-05
 
 ### Fixed
