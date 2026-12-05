@@ -10,8 +10,8 @@ from .environments import (
     _ANY_ENV_RE,
     _convert_arrays,
     _convert_cases,
-    _generic_envs,
     _convert_matrices,
+    _generic_envs,
 )
 from .symbols import (
     _ACCENT_MARK,

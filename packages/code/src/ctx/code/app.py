@@ -28,7 +28,7 @@ from ctx.code.tui import blocks, footer, panels, sidebar
 from ctx.code.tui.viewport import Viewport
 from ctx.term import ansi, chrome, theme
 from ctx.term.canvas import Painter
-from ctx.term.composer import render_rows, caret_window, caret_visual, prompt_row, wrap_input
+from ctx.term.composer import caret_visual, caret_window, prompt_row, render_rows, wrap_input
 from ctx.term.keys import KeyDecoder
 from ctx.term.menu import rows as menu_rows
 from ctx.term.terminal import Terminal
@@ -668,7 +668,7 @@ class VxApp(_CommandBase):
                 self.viewport.touch()
                 self._draw()
                 return
-            self.viewport.scroll_by(step, *self._size())
+            self.viewport.scroll.by(step, *self._size())
             self._draw()
             return
         if action in ("left", "click") and len(parts) >= 4:
@@ -679,7 +679,7 @@ class VxApp(_CommandBase):
                 if 1 <= y <= len(self._frame):
                     uri = ansi.link_at(self._frame[y - 1], x - 1)
                     if uri == footer.JUMP_TO_LATEST_URI:
-                        self.viewport.bottom()
+                        self.viewport.scroll.bottom()
                         self._draw()
                     elif uri:
                         self._open_link(uri)
@@ -1025,10 +1025,13 @@ class VxApp(_CommandBase):
             step = -1 if base_key == "pageup" or key == "ctrl+up" else 1
             # A composer taller than its window takes the page keys first.
             if not self._page_input(step):
-                self.viewport.page(-step, *self._size())
+                if step < 0:
+                    self.viewport.scroll.page.up(*self._size())
+                else:
+                    self.viewport.scroll.page.down(*self._size())
             return
         if key in ("end", "ctrl+end", "shift+end"):
-            self.viewport.bottom()
+            self.viewport.scroll.bottom()
             return
         if key == "enter":
             self._submit()
@@ -1126,7 +1129,7 @@ class VxApp(_CommandBase):
                 # A line at a time, like the wheel: paging the whole screen on
                 # an arrow key is what made reading back during a run feel like
                 # a series of shoves. pgup still pages.
-                self.viewport.scroll_by(SCROLL_STEP, *self._size())
+                self.viewport.scroll.by(SCROLL_STEP, *self._size())
                 self._draw()
             return
         if key == "down":
@@ -1135,7 +1138,7 @@ class VxApp(_CommandBase):
             if self._history_idx is not None:
                 self._history_move(1)
             else:
-                self.viewport.scroll_by(-SCROLL_STEP, *self._size())
+                self.viewport.scroll.by(-SCROLL_STEP, *self._size())
                 self._draw()
             return
         if key == "tab":
@@ -1184,12 +1187,14 @@ class VxApp(_CommandBase):
             self._draw()
             return
         if key in ("ctrl+end", "shift+end"):
-            self.viewport.bottom()
+            self.viewport.scroll.bottom()
             self._draw()
             return
         if key in ("pageup", "pagedown", "ctrl+up", "ctrl+down"):
-            direction = 1 if key in ("pageup", "ctrl+up") else -1
-            self.viewport.page(direction, *self._size())
+            if key in ("pageup", "ctrl+up"):
+                self.viewport.scroll.page.up(*self._size())
+            else:
+                self.viewport.scroll.page.down(*self._size())
             self._draw()
             return
         text, cursor = self._search, self._search_cursor
@@ -1871,7 +1876,7 @@ class VxApp(_CommandBase):
             return
         self._break_group()
         # Sending a prompt means "show me the answer", so jump to the tail.
-        self.viewport.bottom()
+        self.viewport.scroll.bottom()
         self.viewport.add(blocks.UserTurn(text=text, attachments=attached))
         from ctx.code.cli import trace
 

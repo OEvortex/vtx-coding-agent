@@ -15,9 +15,9 @@ from typing import Any
 from ctx.term import ansi, chrome
 from ctx.term import theme as _theme
 from ctx.term.menu import MENU_LABEL_GAP, MENU_MAX_ROWS, MenuItem
+from ctx.term.menu import column_widths as _picker_columns
 from ctx.term.menu import header as menu_header
 from ctx.term.menu import hint as menu_hint
-from ctx.term.menu import column_widths as _picker_columns
 from ctx.term.menu import window as menu_window
 
 SEARCH_PROMPT = "⌕ "

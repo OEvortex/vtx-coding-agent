@@ -85,7 +85,7 @@ def test_ctrl_end_jumps_to_latest_and_clears_unseen():
     for i in range(40):
         app.viewport.add(StubBlock(text=f"row{i}"))
     app.viewport.visible(80, 24)
-    app.viewport.scroll_by(5, 80, 24)
+    app.viewport.scroll.by(5, 80, 24)
     app.viewport.add(StubBlock(text="late"))
     app.viewport.visible(80, 24)
     assert app.viewport.unseen > 0
@@ -101,7 +101,7 @@ def test_clicking_pill_jumps_to_latest():
     for i in range(40):
         app.viewport.add(StubBlock(text=f"row{i}"))
     app.viewport.visible(80, 24)
-    app.viewport.scroll_by(5, 80, 24)
+    app.viewport.scroll.by(5, 80, 24)
     app.viewport.add(StubBlock(text="late"))
     app.viewport.visible(80, 24)
     assert app.viewport.unseen > 0
@@ -119,7 +119,7 @@ def test_pill_is_painted_when_behind_the_tail():
     for i in range(40):
         app.viewport.add(StubBlock(text=f"row{i}"))
     app.viewport.visible(80, 24)
-    app.viewport.scroll_by(5, 80, 24)
+    app.viewport.scroll.by(5, 80, 24)
     app.viewport.add(StubBlock(text="late"))
     app.viewport.visible(80, 24)
 

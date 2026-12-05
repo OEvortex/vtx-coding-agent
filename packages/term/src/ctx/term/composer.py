@@ -9,7 +9,7 @@ submitted history.
 
 Scrolling large content is built in: :class:`Composer` remembers its scroll
 offset and its last rendered ``(cols, max_rows)`` view. Rendering follows the
-caret until the host calls ``scroll_up``/``scroll_down`` (or sets ``scroll``),
+caret until the host calls ``scroll.up()``/``scroll.down()`` (or sets ``scroll``),
 which *pins* the window; the next edit or caret move unpins it and following
 resumes. Hosts that prefer to own the offset keep using :func:`render_rows`
 with its ``scroll`` argument, which behaves exactly as before.
@@ -161,6 +161,96 @@ def prompt_row(label: str, cols: int) -> str:
     return f"  {t.dim_style}{ansi.clip_ellipsis(label, max(1, cols - 2))}{ansi.RESET}"
 
 
+class _Page:
+    """Screenful scrolling for a composer: ``box.scroll.page.up()`` / ``.down()``."""
+
+    def __init__(self, owner: Composer) -> None:
+        self._owner = owner
+
+    def up(self, cols: int | None = None, max_rows: int | None = None) -> int:
+        """Pin the window one screenful up (view height, else 10 rows)."""
+        _, rows, _ = self._owner._resolve_view(cols, max_rows, None)
+        return self._owner._scroll_by(-(rows or 10), cols, max_rows)
+
+    def down(self, cols: int | None = None, max_rows: int | None = None) -> int:
+        """Pin the window one screenful down."""
+        _, rows, _ = self._owner._resolve_view(cols, max_rows, None)
+        return self._owner._scroll_by(rows or 10, cols, max_rows)
+
+
+class Scroll(int):
+    """A composer's scroll offset: an int with methods on it.
+
+    ``box.scroll`` reads, compares, and assigns like the plain int it is
+    (assigning pins the window). The scrolling operations live here
+    instead of as flat ``Composer.scroll.up()``-style methods:
+
+    ``box.scroll.up()``, ``box.scroll.down()``, ``box.scroll.by(n)``,
+    ``box.scroll.page.up()``, ``box.scroll.top()``, ``box.scroll.bottom()``,
+    ``box.scroll.follow()``, ``box.scroll.reveal()``; ``box.scroll.pinned``
+    says whether the window is pinned away from the caret.
+    """
+
+    _owner: Composer
+
+    def __new__(cls, owner: Composer, value: int = 0) -> Scroll:
+        obj = super().__new__(cls, int(value))
+        obj._owner = owner
+        return obj
+
+    @property
+    def pinned(self) -> bool:
+        """Whether the window is pinned away from the caret by scrolling."""
+        return self._owner._scroll_pinned
+
+    def up(self, amount: int = 1, cols: int | None = None, max_rows: int | None = None) -> int:
+        """Pin the window ``amount`` rows up (toward earlier text)."""
+        return self._owner._scroll_by(-int(amount), cols, max_rows)
+
+    def down(self, amount: int = 1, cols: int | None = None, max_rows: int | None = None) -> int:
+        """Pin the window ``amount`` rows down (toward later text)."""
+        return self._owner._scroll_by(int(amount), cols, max_rows)
+
+    def by(
+        self,
+        delta: int,
+        cols: int | None = None,
+        max_rows: int | None = None,
+        *,
+        indent: int | None = None,
+    ) -> int:
+        """Pin the window ``delta`` rows further (negative = up)."""
+        return self._owner._scroll_by(delta, cols, max_rows, indent=indent)
+
+    @property
+    def page(self) -> _Page:
+        """Screenful scrolling: ``box.scroll.page.up()`` / ``.down()``."""
+        return _Page(self._owner)
+
+    def top(self) -> int:
+        """Pin the window to the first row."""
+        self._owner._store_scroll(0, pinned=True)
+        return self._owner.scroll
+
+    def bottom(
+        self, cols: int | None = None, max_rows: int | None = None, *, indent: int | None = None
+    ) -> int:
+        """Pin the window to the last row; needs dimensions or a prior render."""
+        return self._owner._to_bottom(cols, max_rows, indent=indent)
+
+    def follow(
+        self, cols: int | None = None, max_rows: int | None = None, *, indent: int | None = None
+    ) -> int:
+        """Unpin and scroll so the caret is visible."""
+        return self._owner._follow_caret(cols, max_rows, indent=indent)
+
+    def reveal(
+        self, cols: int | None = None, max_rows: int | None = None, *, indent: int | None = None
+    ) -> int:
+        """Scroll to the caret unless the window is pinned away from it."""
+        return self._owner._reveal_caret(cols, max_rows, indent=indent)
+
+
 @dataclass
 class Composer:
     """An editable text buffer with a caret and a submitted-prompt history.
@@ -170,20 +260,21 @@ class Composer:
     ``submit`` records the buffer in ``history`` and clears it, so the up arrow
     can walk back through what was sent.
 
-    Scrolling: ``scroll`` is the first visible row. It follows the caret
-    unless pinned by ``scroll_up``/``scroll_down``/``scroll_by``/
-    ``scroll_to_top``/``scroll_to_bottom`` — or by assigning ``scroll`` or
-    ``scroll_offset`` directly. Any edit or caret move unpins it, so typing
-    always scrolls back to the caret. ``rows(cols, max_rows)`` renders with
-    the current state and remembers that view, so the scroll methods can be
-    called without dimensions afterwards.
+    Scrolling: ``scroll`` is the first visible row, an int with methods on
+    it (see :class:`Scroll`). It follows the caret unless pinned by
+    ``scroll.up()``/``scroll.down()``/``scroll.by()``/``scroll.top()``/
+    ``scroll.bottom()`` — or by assigning ``scroll`` directly. Any edit or
+    caret move unpins it, so typing always scrolls back to the caret.
+    ``rows(cols, max_rows)`` renders with the current state and remembers
+    that view, so the scroll methods can be called without dimensions
+    afterwards.
     """
 
     text: str = ""
     cursor: int = 0
     history: list[str] = field(default_factory=list)
-    #: First visible visual row when the buffer is taller than the view.
-    scroll: int = 0
+    #: Backing store for :attr:`scroll`; first visible row when positive.
+    _scroll: int = field(default=0, repr=False)
     #: Index into ``history`` while walking it, else ``None``.
     _history_index: int | None = field(default=None, repr=False)
     #: The buffer as it stood before the first up, restored on the way back.
@@ -192,37 +283,28 @@ class Composer:
     #: ``(cols, max_rows, indent)`` of the most recent :meth:`rows` call.
     _view: tuple[int, int, int] | None = field(default=None, repr=False)
 
-    def __setattr__(self, name: str, value: object) -> None:
-        # Assigning a scroll offset is the host pinning the window by hand;
-        # internal updates use _store_scroll, which bypasses this hook.
-        if name in ("scroll", "scroll_offset"):
-            object.__setattr__(self, "_scroll_pinned", True)
-        object.__setattr__(self, name, value)
-
     def __post_init__(self) -> None:
-        if self.scroll:
-            object.__setattr__(self, "_scroll_pinned", True)
+        if self._scroll:
+            self._scroll_pinned = True
+
+    @property
+    def scroll(self) -> Scroll:
+        """First visible visual row, with ``up()``/``down()``/… on it."""
+        return Scroll(self, self._scroll)
+
+    @scroll.setter
+    def scroll(self, value: int) -> None:
+        # Assigning a scroll offset pins the window, like hosting code
+        # scrolling by hand. Internal updates use _store_scroll instead.
+        self._scroll_pinned = True
+        self._scroll = int(value)
 
     def _store_scroll(self, value: int, *, pinned: bool) -> None:
-        object.__setattr__(self, "_scroll_pinned", pinned)
-        object.__setattr__(self, "scroll", max(0, int(value)))
+        self._scroll_pinned = pinned
+        self._scroll = max(0, int(value))
 
     def _unpin(self) -> None:
         object.__setattr__(self, "_scroll_pinned", False)
-
-    @property
-    def scroll_offset(self) -> int:
-        """Alias for :attr:`scroll`; assigning it pins the window."""
-        return self.scroll
-
-    @scroll_offset.setter
-    def scroll_offset(self, value: int) -> None:
-        self.scroll = value
-
-    @property
-    def scroll_pinned(self) -> bool:
-        """Whether the window is pinned away from the caret by scrolling."""
-        return self._scroll_pinned
 
     # -- reading -----------------------------------------------------------
 
@@ -256,7 +338,7 @@ class Composer:
         total = len(wrap_input(self.text, cols, indent=indent))
         return max(0, total - max(1, max_rows))
 
-    def follow_caret(
+    def _follow_caret(
         self, cols: int | None = None, max_rows: int | None = None, *, indent: int | None = None
     ) -> int:
         """Unpin and scroll so the caret is visible; returns the new offset."""
@@ -267,7 +349,7 @@ class Composer:
         self._store_scroll(first, pinned=False)
         return self.scroll
 
-    def reveal_caret(
+    def _reveal_caret(
         self, cols: int | None = None, max_rows: int | None = None, *, indent: int | None = None
     ) -> int:
         """Scroll to the caret unless the host has pinned the window away."""
@@ -279,9 +361,9 @@ class Composer:
                     pinned=True,
                 )
             return self.scroll
-        return self.follow_caret(cols, max_rows, indent=indent)
+        return self._follow_caret(cols, max_rows, indent=indent)
 
-    def scroll_by(
+    def _scroll_by(
         self,
         delta: int,
         cols: int | None = None,
@@ -301,29 +383,7 @@ class Composer:
         self._store_scroll(target, pinned=True)
         return self.scroll
 
-    def scroll_up(
-        self, amount: int = 1, cols: int | None = None, max_rows: int | None = None
-    ) -> int:
-        return self.scroll_by(-int(amount), cols, max_rows)
-
-    def scroll_down(
-        self, amount: int = 1, cols: int | None = None, max_rows: int | None = None
-    ) -> int:
-        return self.scroll_by(int(amount), cols, max_rows)
-
-    def page_up(self, cols: int | None = None, max_rows: int | None = None) -> int:
-        _, rows, _ = self._resolve_view(cols, max_rows, None)
-        return self.scroll_by(-(rows or 10), cols, max_rows)
-
-    def page_down(self, cols: int | None = None, max_rows: int | None = None) -> int:
-        _, rows, _ = self._resolve_view(cols, max_rows, None)
-        return self.scroll_by(rows or 10, cols, max_rows)
-
-    def scroll_to_top(self, cols: int | None = None, max_rows: int | None = None) -> int:
-        self._store_scroll(0, pinned=True)
-        return self.scroll
-
-    def scroll_to_bottom(
+    def _to_bottom(
         self, cols: int | None = None, max_rows: int | None = None, *, indent: int | None = None
     ) -> int:
         """Pin the window to the last row; needs dimensions or a prior render."""

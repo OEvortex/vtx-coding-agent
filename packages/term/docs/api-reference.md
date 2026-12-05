@@ -28,9 +28,9 @@ it. Conventions used on those pages:
 | `ctx.term.layout` | [text-and-layout.md](text-and-layout.md#ctxtermlayout) | `Rect`, `Item`, `flex_row`, `flex_column`, `flex`, `grid`, `grid_tracks` |
 | `ctx.term.fuzzy` | [text-and-layout.md](text-and-layout.md#ctxtermfuzzy) | `fuzzy_match`, `fuzzy_filter`, `NO_MATCH` |
 | `ctx.term.formatting` | [text-and-layout.md](text-and-layout.md#ctxtermformatting) | `format_tokens`, `plain_line` |
-| `ctx.term.composer` | [widgets.md](widgets.md) | `PROMPT`, `CONTINUATION`, `INDENT`, `wrap_input`, `caret_visual`, `caret_window`, `clamp_scroll`, `render_rows`, `prompt_row`, `Composer` |
+| `ctx.term.composer` | [widgets.md](widgets.md) | `PROMPT`, `CONTINUATION`, `INDENT`, `wrap_input`, `caret_visual`, `caret_window`, `clamp_scroll`, `render_rows`, `prompt_row`, `Composer`, `Scroll` |
 | `ctx.term.menu` | [widgets.md](widgets.md#ctxtermmenu) | `MENU_MAX_ROWS`, `MENU_LABEL_GAP`, `MENU_MIN_DESCRIPTION`, `MIN_LABEL`, `MenuItem`, `window`, `header`, `column_widths`, `rows`, `hint`, `Menu` |
-| `ctx.term.viewport` | [widgets.md](widgets.md#ctxtermviewport) | `Block`, `Fold`, `Spacing`, `Pinned`, `MakeFold`, `Viewport` |
+| `ctx.term.viewport` | [widgets.md](widgets.md#ctxtermviewport) | `Block`, `Fold`, `Spacing`, `Pinned`, `MakeFold`, `Viewport`, `Scroll` |
 | `ctx.term.chrome` | [widgets.md](widgets.md#ctxtermchrome) | `rule`, `status_line`, `centered_pill`, `chip_row`, `input_block`, `frame` |
 | `ctx.term.markdown` | [markdown.md](markdown.md) | `render`, `code_panel`, `highlight_line`, `RULE_WIDTH` |
 | `ctx.term.html` | [html.md](html.md) | `render`, `HTMLView`, `CSS`, `HTML`, `raw`, `b`, `i`, `u`, `s`, `mark`, `small`, `code`, `span`, `link` |
@@ -43,7 +43,7 @@ it. Conventions used on those pages:
 | Exception | Raised by |
 |---|---|
 | `TerminalError` (`RuntimeError`) | `Terminal.enter()` when there's no usable TTY/console (`terminal.py:366`) |
-| `ValueError` | `apply_named()` on an unregistered theme; `Composer.follow_caret()`/`scroll_to_bottom()` with no dimensions; `layout.flex()` on a bad `direction`; `HTML(**sections)` on an unknown section; `png.encode()` on a wrong-length buffer; `png.scale()` on a zero/negative target |
+| `ValueError` | `apply_named()` on an unregistered theme; `box.scroll.follow()`/`bottom()` (composer) and `vp.scroll.up()` etc. (viewport) with no dimensions and no prior render; `layout.flex()` on a bad `direction`; `HTML(**sections)` on an unknown section; `png.encode()` on a wrong-length buffer; `png.scale()` on a zero/negative target |
 | `PNGError` (`ValueError`) | `png.decode()` on bytes Pillow can't open |
 | `GIFError` (`ValueError`) | `gif.decode()` on non-GIF or frameless data |
 | `ImportError` | graphics codec/resize calls without Pillow. The message names the `graphics` extra. |

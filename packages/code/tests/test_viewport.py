@@ -61,7 +61,7 @@ class TestVisible:
         for i in range(30):
             v.add(StubBlock(kind="assistant", lines=[f"row{i}"]))
         before = v.visible(80, 8)
-        v.scroll_by(5, 80, 8)
+        v.scroll.by(5, 80, 8)
         after = v.visible(80, 8)
         assert before != after
 
@@ -69,9 +69,9 @@ class TestVisible:
         v = Viewport()
         for i in range(10):
             v.add(StubBlock(kind="assistant", lines=[f"r{i}"]))
-        v.scroll_by(-999, 80, 6)
+        v.scroll.by(-999, 80, 6)
         assert v.scroll >= 0
-        v.scroll_by(999, 80, 6)
+        v.scroll.by(999, 80, 6)
         assert v.scroll <= v._max_scroll(80, 6)
 
     def test_page_steps_a_screen_at_a_time(self):
@@ -79,7 +79,7 @@ class TestVisible:
         for i in range(60):
             v.add(StubBlock(kind="assistant", lines=[f"row{i}"]))
         v.visible(80, 10)
-        v.page(1, 80, 10)
+        v.scroll.page.up(80, 10)
         assert v.scroll == 8  # height - 2
 
     def test_new_rows_do_not_yank_the_reader(self):
@@ -87,7 +87,7 @@ class TestVisible:
         v = Viewport()
         for i in range(40):
             v.add(StubBlock(kind="assistant", lines=[f"row{i}"]))
-        v.page(1, 80, 10)
+        v.scroll.page.up(80, 10)
         v.visible(80, 10)
         seen = v.visible(80, 10)
         v.add(StubBlock(kind="assistant", lines=["late1", "late2", "late3"]))
@@ -137,7 +137,7 @@ class TestFollowTail:
         for i in range(40):
             v.add(StubBlock(kind="assistant", lines=[f"row{i}"]))
         v.visible(80, 10)
-        v.page(1, 80, 10)
+        v.scroll.page.up(80, 10)
         v.add(StubBlock(kind="assistant", lines=["a", "b", "c"]))
         v.visible(80, 10)
         assert not v.follow
@@ -150,10 +150,10 @@ class TestFollowTail:
         for i in range(40):
             v.add(StubBlock(kind="assistant", lines=[f"row{i}"]))
         v.visible(80, 10)
-        v.page(1, 80, 10)
+        v.scroll.page.up(80, 10)
         v.add(StubBlock(kind="assistant", lines=["late"]))
         v.visible(80, 10)
-        v.bottom()
+        v.scroll.bottom()
         assert v.follow and v.scroll == 0 and v.unseen == 0
 
 
@@ -225,7 +225,7 @@ class TestReflow:
         for _ in range(20):
             v.add(Wrapped())
         v.visible(60, 12)
-        v.scroll_by(3, 100, 12)  # a caller that scrolled at the terminal width
+        v.scroll.by(3, 100, 12)  # a caller that scrolled at the terminal width
         v.visible(60, 12)  # the frame is painted at the transcript width
         assert v.scroll == 3
 
@@ -234,7 +234,7 @@ class TestReflow:
         for _ in range(20):
             v.add(Wrapped())
         v.visible(60, 12)
-        v.scroll_by(3, 60, 12)
+        v.scroll.by(3, 60, 12)
         top = v.visible(60, 12)[2]
         v.add(Wrapped())
         assert v.visible(60, 12)[2] == top
@@ -329,7 +329,7 @@ class TestHistoryAnchor:
         for i in range(60):
             v.add(StubBlock(kind="assistant", lines=[f"row{i}"]))
         v.visible(80, 14)
-        v.scroll_by(6, 80, 14)
+        v.scroll.by(6, 80, 14)
         top = v.visible(80, 14)[2]
         for i in range(60, 65):
             v.add(StubBlock(kind="assistant", lines=[f"row{i}"]))

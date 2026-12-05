@@ -1,9 +1,8 @@
 """The torch-style public surface: `import ctx.term as term`, then
 `term.markdown.render(...)`, `term.latex.render(...)`, and so on."""
 
-import pytest
-
 import ctx.term as term
+import pytest
 
 
 class TestLazySubmodules:
@@ -15,7 +14,7 @@ class TestLazySubmodules:
 
     def test_unknown_attribute_raises(self):
         with pytest.raises(AttributeError):
-            term.no_such_thing_xyz
+            _missing = term.no_such_thing_xyz
 
     def test_from_import_still_works(self):
         from ctx.term import markdown

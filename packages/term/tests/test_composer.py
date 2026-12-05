@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from ctx.term.composer import (
     Composer,
+    caret_visual,
+    caret_window,
     clamp_scroll,
     render_rows,
-    caret_window,
-    caret_visual,
     wrap_input,
 )
 
@@ -160,33 +160,33 @@ class TestComposerScrolling:
         assert rows == ["  line7", "  line8", "  line9"]
         assert caret_row == 2
         assert c.scroll == 7
-        assert c.scroll_pinned is False
+        assert c.scroll.pinned is False
 
     def test_scroll_up_pins_the_window(self):
         c = _ten_lines()
         c.rows(20, 3)
-        assert c.scroll_up(2) == 5  # dims remembered from rows()
+        assert c.scroll.up(2) == 5  # dims remembered from rows()
         rows, caret_row, _col = c.rows(20, 3)
         assert rows[0] == "  line5"
         assert caret_row >= 3  # caret is below the pinned window
-        assert c.scroll_pinned is True
+        assert c.scroll.pinned is True
 
     def test_edit_unpins_and_refollows(self):
         c = _ten_lines()
         c.rows(20, 3)
-        c.scroll_to_top(20, 3)
-        assert c.scroll_pinned is True
+        c.scroll.top()
+        assert c.scroll.pinned is True
         c.move(-1)
-        assert c.scroll_pinned is False
+        assert c.scroll.pinned is False
         rows, _caret, _col = c.rows(20, 3)
         assert rows[-1] == "  line9"
 
     def test_assigning_scroll_pins(self):
         c = _ten_lines()
         c.scroll = 2
-        assert c.scroll_pinned is True
-        assert c.scroll_offset == 2
-        c.scroll_offset = 0
+        assert c.scroll.pinned is True
+        assert c.scroll == 2
+        c.scroll = 0
         assert c.scroll == 0
         rows, caret_row, _col = c.rows(20, 3)
         assert rows[0] == "❯ line0"
@@ -195,24 +195,24 @@ class TestComposerScrolling:
     def test_page_and_bounds(self):
         c = _ten_lines()
         c.rows(20, 3)
-        assert c.page_up() == 4
-        assert c.page_down() == 7
-        assert c.scroll_down(99) == 7  # clamped to the last window
-        assert c.scroll_up(99) == 0
-        assert c.scroll_to_bottom() == 7
+        assert c.scroll.page.up() == 4
+        assert c.scroll.page.down() == 7
+        assert c.scroll.down(99) == 7  # clamped to the last window
+        assert c.scroll.up(99) == 0
+        assert c.scroll.bottom() == 7
 
     def test_scroll_methods_take_explicit_dimensions(self):
         c = _ten_lines()
-        assert c.scroll_down(3, 20, 3) == 3
-        assert c.follow_caret(20, 3) == 7
-        assert c.scroll_pinned is False
+        assert c.scroll.down(3, 20, 3) == 3
+        assert c.scroll.follow(20, 3) == 7
+        assert c.scroll.pinned is False
 
-    def test_ensure_caret_visible_respects_pin(self):
+    def test_reveal_respects_pin(self):
         c = _ten_lines()
-        c.scroll_to_top(20, 3)
-        assert c.reveal_caret(20, 3) == 0
-        c.follow_caret(20, 3)
-        assert c.reveal_caret(20, 3) == 7
+        c.scroll.top()
+        assert c.scroll.reveal(20, 3) == 0
+        c.scroll.follow(20, 3)
+        assert c.scroll.reveal(20, 3) == 7
 
     def test_clamp_scroll_function(self):
         text = "\n".join("x" for _ in range(4))
@@ -225,7 +225,7 @@ class TestComposerScrolling:
         rows, _caret, _col = c.rows(10, 2, scrollbar=True)
         assert rows[0].startswith("❯ line0")
         assert rows[-1].endswith("▼")
-        c.scroll_to_bottom(10, 2)
+        c.scroll.bottom(10, 2)
         rows, _caret, _col = c.rows(10, 2, scrollbar=True)
         assert rows[0].endswith("▲")
 
@@ -241,6 +241,6 @@ class TestComposerScrolling:
 
     def test_clear_resets_scroll(self):
         c = _ten_lines()
-        c.scroll_to_bottom(20, 3)
+        c.scroll.bottom(20, 3)
         c.clear()
-        assert (c.scroll, c.scroll_pinned) == (0, False)
+        assert (c.scroll, c.scroll.pinned) == (0, False)

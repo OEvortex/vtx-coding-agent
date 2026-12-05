@@ -4,7 +4,7 @@ import re
 from typing import ClassVar
 
 from ctx.code.tui import footer
-from ctx.term.composer import render_rows, caret_window, caret_visual, wrap_input
+from ctx.term.composer import caret_visual, caret_window, render_rows, wrap_input
 
 _STRIP = re.compile(r"\x1b\[[0-9;]*m")
 

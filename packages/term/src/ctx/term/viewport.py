@@ -60,6 +60,60 @@ class _CachedRows:
     rows: list[str]
 
 
+class _Page:
+    """Screenful scrolling for a viewport: ``vp.scroll.page.up()`` / ``.down()``."""
+
+    def __init__(self, owner: Viewport) -> None:
+        self._owner = owner
+
+    def up(self, width: int | None = None, height: int | None = None) -> None:
+        """Scroll back one screenful (``height - 2`` rows)."""
+        self._owner._page(1, width, height)
+
+    def down(self, width: int | None = None, height: int | None = None) -> None:
+        """Scroll toward the tail one screenful."""
+        self._owner._page(-1, width, height)
+
+
+class Scroll(int):
+    """A viewport's scroll offset: an int with methods on it.
+
+    ``viewport.scroll`` reads, compares, and assigns like the plain int it
+    is (rows back from the tail; 0 = tail on screen). Scrolling happens
+    here: ``viewport.scroll.up()`` (into history), ``.down()`` (toward the
+    tail), ``.by(delta)``, ``.page.up()``, ``.page.down()``, ``.bottom()``.
+    Dimensions come from the last ``visible()`` call when not passed.
+    """
+
+    _owner: Viewport
+
+    def __new__(cls, owner: Viewport, value: int = 0) -> Scroll:
+        obj = super().__new__(cls, int(value))
+        obj._owner = owner
+        return obj
+
+    def up(self, amount: int = 1, width: int | None = None, height: int | None = None) -> None:
+        """Scroll ``amount`` rows back into history."""
+        self._owner._scroll_by(int(amount), width, height)
+
+    def down(self, amount: int = 1, width: int | None = None, height: int | None = None) -> None:
+        """Scroll ``amount`` rows toward the tail."""
+        self._owner._scroll_by(-int(amount), width, height)
+
+    def by(self, delta: int, width: int | None = None, height: int | None = None) -> None:
+        """Scroll by ``delta`` rows (positive = back into history)."""
+        self._owner._scroll_by(delta, width, height)
+
+    @property
+    def page(self) -> _Page:
+        """Screenful scrolling: ``viewport.scroll.page.up()`` / ``.down()``."""
+        return _Page(self._owner)
+
+    def bottom(self) -> None:
+        """Return to the tail and clear the new-rows counter."""
+        self._owner._bottom()
+
+
 class Viewport:
     """Blocks, their rows, and the window the terminal shows.
 
@@ -77,7 +131,7 @@ class Viewport:
         fold: MakeFold | None = None,
     ) -> None:
         self.blocks: list[Block] = []
-        self.scroll = 0
+        self.scroll: Scroll = Scroll(self, 0)
         #: Rows to keep; 0 keeps every block.
         self.history_rows = 0
         #: Rows the limit has dropped so far, and where its marker sits.
@@ -86,6 +140,8 @@ class Viewport:
         self._spacing: Spacing = spacing or (lambda previous, kind: 0)
         self._pinned: Pinned = pinned or (lambda block: False)
         self._make_fold: MakeFold | None = fold
+        #: Last (width, height) from visible()/scroll calls, for scroll.up() etc.
+        self._view_size: tuple[int, int] | None = None
         self._width = 0
         self._rows: list[str] = []
         #: Rendered rows per block, keyed by ``id()`` and validated by identity:
@@ -103,6 +159,11 @@ class Viewport:
         self.search_index = 0
         #: Full-transcript row behind each visible row, for highlighting.
         self._window: list[int | None] = []
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        if name == "scroll":
+            value = Scroll(self, int(value))
+        object.__setattr__(self, name, value)
 
     # -- content -----------------------------------------------------------
 
@@ -136,7 +197,7 @@ class Viewport:
         self.blocks.clear()
         self._rows = []
         self._cache.clear()
-        self.scroll = 0
+        self.scroll = Scroll(self, 0)
         self.dropped_rows = 0
         self.fold = None
         self._dirty = False
@@ -240,7 +301,7 @@ class Viewport:
         if not self.follow and not reflowed:
             # Hold the reader's place: rows appended below the window would
             # otherwise slide the text they are looking at out from under them.
-            self.scroll = max(0, self.scroll + grown)
+            self.scroll = Scroll(self, max(0, self.scroll + grown))
             self.unseen += max(0, grown)
         self._rows = rows
         self._width = width
@@ -317,6 +378,7 @@ class Viewport:
 
     def search_next(self, delta: int, width: int, height: int) -> tuple[int, int, int] | None:
         """Cycle matches (``n``/``N``) and bring the current one into view."""
+        self._view_size = (width, height)
         if not self.search_matches:
             return None
         self.search_index = (self.search_index + delta) % len(self.search_matches)
@@ -325,7 +387,7 @@ class Viewport:
         body = max(1, height - 1)
         tail_space = max(1, body - self._pinned_rows)
         end = min(total, match[0] + max(1, tail_space // 2) + 1)
-        self.scroll = max(0, min(self._max_scroll(width, height), total - end))
+        self.scroll = Scroll(self, max(0, min(self._max_scroll(width, height), total - end)))
         self._set_follow()
         return match
 
@@ -354,6 +416,7 @@ class Viewport:
         once content overflows the pinned blocks stay above the scrolling tail.
         """
         height = max(1, height)
+        self._view_size = (width, height)
         rows = self.lines(width)
         body = max(1, height - 1)  # keep one blank row as the footer gap
 
@@ -367,7 +430,7 @@ class Viewport:
 
         pinned = min(self._pinned_rows, body - 1, len(rows))
         tail_space = max(1, body - pinned)
-        self.scroll = max(0, min(self.scroll, self._max_scroll(width, height)))
+        self.scroll = Scroll(self, max(0, min(self.scroll, self._max_scroll(width, height))))
         if self.scroll == 0 and not self.follow:
             self._set_follow()
         end = len(rows) - self.scroll
@@ -403,14 +466,28 @@ class Viewport:
         else:
             self.follow = False
 
-    def bottom(self) -> None:
+    def _resolve_size(self, width: int | None, height: int | None) -> tuple[int, int]:
+        if width is None or height is None:
+            if self._view_size is None:
+                raise ValueError("pass width/height or call visible() first")
+            view_w, view_h = self._view_size
+            width = view_w if width is None else width
+            height = view_h if height is None else height
+        self._view_size = (width, height)
+        return width, height
+
+    def _bottom(self) -> None:
         """Return to the tail and clear the new-rows counter (``end``/submit)."""
-        self.scroll = 0
+        self.scroll = Scroll(self, 0)
         self._set_follow()
 
-    def scroll_by(self, delta: int, width: int, height: int) -> None:
-        self.scroll = max(0, min(self._max_scroll(width, height), self.scroll + delta))
+    def _scroll_by(self, delta: int, width: int | None = None, height: int | None = None) -> None:
+        width, height = self._resolve_size(width, height)
+        self.scroll = Scroll(
+            self, max(0, min(self._max_scroll(width, height), self.scroll + delta))
+        )
         self._set_follow()
 
-    def page(self, direction: int, width: int, height: int) -> None:
-        self.scroll_by(direction * max(1, height - 2), width, height)
+    def _page(self, direction: int, width: int | None = None, height: int | None = None) -> None:
+        width, height = self._resolve_size(width, height)
+        self._scroll_by(direction * max(1, height - 2), width, height)

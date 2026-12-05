@@ -16,7 +16,7 @@ from collections.abc import Sequence
 
 from ctx.term import ansi
 from ctx.term import theme as _theme
-from ctx.term.composer import render_rows, prompt_row
+from ctx.term.composer import prompt_row, render_rows
 
 
 def rule(cols: int) -> str:

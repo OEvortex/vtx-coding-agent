@@ -426,7 +426,7 @@ def test_scrolling_uses_the_transcript_column_not_the_terminal_width():
 
 def test_one_wheel_notch_moves_three_rows():
     app = tall_app()
-    app.viewport.bottom()
+    app.viewport.scroll.bottom()
     app._mouse_key("mouse:wheelup:10:3")
     assert app.viewport.scroll == 3
     app._mouse_key("mouse:wheeldown:10:3")
@@ -435,7 +435,7 @@ def test_one_wheel_notch_moves_three_rows():
 
 def test_an_arrow_scrolls_a_few_lines_rather_than_a_screen():
     app = tall_app()
-    app.viewport.bottom()
+    app.viewport.scroll.bottom()
     app._handle_key("up")
     assert app.viewport.scroll == 3
     app._handle_key("down")
@@ -450,7 +450,7 @@ def test_streaming_while_scrolled_back_holds_the_readers_row():
     live = blocks.Assistant(text="first line\n\n")
     app.viewport.add(live)
     app._draw(force=True)
-    app.viewport.scroll_by(6, *app._size())
+    app.viewport.scroll.by(6, *app._size())
     app._draw()
     top = app._frame[2]
     for _ in range(30):

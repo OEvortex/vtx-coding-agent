@@ -22,8 +22,8 @@ from .environments import (
     _UNKNOWN_ENV_RE,
     _convert_arrays,
     _convert_cases,
-    _generic_envs,
     _convert_matrices,
+    _generic_envs,
     _text_envs,
 )
 from .symbols import _WRAP_PLAIN

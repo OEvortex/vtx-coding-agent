@@ -40,9 +40,8 @@ blank-padded. First row gets `prompt`, the rest `continuation`.
 ### `class Composer(text="", cursor=0, history=[], scroll=0)` (`composer.py:164`)
 
 Fields: `text`, `cursor` (char index), `history` (submitted prompts),
-`scroll` (first visible row). Properties: `empty`, `scroll_offset`
-(alias for `scroll` — assigning it pins the window, see scrolling below),
-`scroll_pinned`.
+`scroll` (first visible row — an int with methods on it, see scrolling
+below). Property: `empty`.
 
 ```python
 box = composer.Composer()
@@ -86,19 +85,32 @@ History:
 - `history_next()` — walks forward; past the newest entry it restores the
   draft.
 
-Scrolling. Default is following the caret. These pin the window:
-`scroll_up()`/`scroll_down(amount=1)`, `scroll_by(delta)`,
-`page_up()`/`page_down()`, `scroll_to_top()`, `scroll_to_bottom()`, and
-assigning `box.scroll = n` or `box.scroll_offset = n`. Any edit or caret
-move unpins. `scroll_pinned` says which mode you're in;
-`reveal_caret()` scrolls unless pinned (a pinned window just gets
-clamped); `follow_caret()` unpins and scrolls.
+Scrolling. `box.scroll` is both the offset (a plain int — compare it,
+assign it, do arithmetic) and the controls:
 
-All scroll methods return the new `scroll` and take optional
+```python
+box.scroll.up()          # pin the window 1 row up (amount=1 default)
+box.scroll.down(3)       # 3 rows down
+box.scroll.by(-2)        # signed delta
+box.scroll.page.up()     # one screenful (view height, else 10)
+box.scroll.page.down()
+box.scroll.top()         # first row
+box.scroll.bottom()      # last window
+box.scroll.follow()      # unpin, follow the caret
+box.scroll.reveal()      # scroll to caret unless pinned
+box.scroll.pinned        # True while pinned away from the caret
+box.scroll = 2           # assigning also pins
+```
+
+Default is following the caret. Any edit or caret move unpins.
+`reveal()` scrolls unless pinned (a pinned window just gets clamped);
+`follow()` unpins and scrolls.
+
+All scroll methods return the new offset and take optional
 `cols`/`max_rows`, falling back to the view remembered from the last
-`rows()` call. `follow_caret()` and `scroll_to_bottom()` raise
-`ValueError` if they have neither. `scroll_by()` without dimensions pins
-an unbounded offset and clamps on the next render.
+`rows()` call. `follow()` and `bottom()` raise `ValueError` if they have
+neither. `by()` without dimensions pins an unbounded offset and clamps on
+the next render.
 
 `rows(cols, max_rows, *, secret=False, prompt=PROMPT, continuation=CONTINUATION, indent=INDENT, scrollbar=False)` renders with the composer's scroll state, updates `scroll` to what's actually shown, and remembers the view. Same negative-caret-row rule as `render_rows`.
 
@@ -201,9 +213,21 @@ as growth. A width change doesn't hold the anchor at all.
 - `visible(width, height) -> list[str]` — exactly `height` rows
   (`height` clamped to ≥ 1). Last row is always blank (the gap above the
   divider). On overflow the pinned head (2 rows) stays put above the tail.
-- `bottom()` — back to the tail, `unseen` cleared.
-- `scroll_by(delta, width, height)`, `page(direction, width, height)` —
-  `direction * max(1, height - 2)`. Both clamp through one formula.
+- Scrolling is on the offset itself, same as the composer. `vp.scroll`
+  is the rows-back-from-tail int; the methods move it:
+
+  ```python
+  vp.scroll.up()          # 1 row into history (amount=1 default)
+  vp.scroll.down(3)       # 3 rows toward the tail
+  vp.scroll.by(-2)        # signed delta, positive = back into history
+  vp.scroll.page.up()     # height - 2 rows back
+  vp.scroll.page.down()
+  vp.scroll.bottom()      # back to the tail, `unseen` cleared
+  ```
+
+  Each takes optional `width`/`height`, falling back to the last
+  `visible()` call. With neither, `ValueError`. All clamp through one
+  formula.
 
 Search:
 
