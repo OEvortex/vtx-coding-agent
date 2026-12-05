@@ -537,63 +537,6 @@ class SandboxService:
 
 
 # --------------------------------------------------------------------------
-# ctx.mcp
-# --------------------------------------------------------------------------
-
-
-class MCPService:
-    """``ctx.mcp`` — external servers and the tools they expose.
-
-    The manager itself is a provider: a composition that hands ``set_manager``
-    a different one gets a different set of external tools, and a row's teardown
-    unwinds the tools it contributed.
-    """
-
-    def __init__(self) -> None:
-        self._manager: Any = None
-        self._tools: list[Any] = []
-
-    @property
-    def manager(self) -> Any:
-        return self._manager
-
-    def set_manager(self, manager: Any) -> Any:
-        self._manager = manager
-        return manager
-
-    def connect(self, *, cwd: str) -> Any:
-        """Build and attach the manager described by the loaded MCP config.
-
-        Returns the manager, or ``None`` when this machine declares no servers.
-        """
-        if self._manager is not None:
-            return self._manager
-        from ctx.mcp.manager import McpManager  # ty: ignore[import-not-found]
-
-        manager = McpManager(cwd=cwd)
-        self._manager = manager
-        return manager
-
-    def expose(self, tools: Sequence[Any]) -> list[Any]:
-        """Record the tools one manager handed back, so an unload can retract.
-
-        Exposure is decided by each tool's own declared value; the service does
-        not second-guess it.
-        """
-        accepted = list(tools)
-        self._tools.extend(accepted)
-        return accepted
-
-    def tools(self) -> list[Any]:
-        """The external tools this composition currently has."""
-        return list(self._tools)
-
-    def reset(self) -> None:
-        """Drop the exposed tools. Wired as the ``mcp`` row's teardown."""
-        self._tools.clear()
-
-
-# --------------------------------------------------------------------------
 # ctx.agents
 # --------------------------------------------------------------------------
 
@@ -626,7 +569,6 @@ __all__ = [
     "AgentService",
     "CompactionService",
     "LLMService",
-    "MCPService",
     "PermissionService",
     "Projection",
     "ProjectionService",

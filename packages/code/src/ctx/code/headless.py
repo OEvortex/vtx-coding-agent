@@ -8,7 +8,6 @@ stderr, so ``vx -p ... > file`` is pipeable.
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import os
 import sys
@@ -196,19 +195,6 @@ async def run_headless(
     )
     await hook_bridge.load()
 
-    async def _connect_mcp() -> None:
-        try:
-            found = await runtime.connect_mcp()
-        except Exception as exc:
-            print(f"warning: MCP startup failed: {exc}", file=sys.stderr)
-            return
-        if found:
-            print(f"mcp: {len(found)} tool(s) connected", file=sys.stderr)
-
-    mcp_task = asyncio.create_task(_connect_mcp())
-    # Let the connection start before initialize() blocks the loop.
-    await asyncio.sleep(0)
-
     init = runtime.initialize()
     if init.provider_error:
         print(f"error: {init.provider_error}", file=sys.stderr)
@@ -226,9 +212,6 @@ async def run_headless(
             )
         return _exit_code(await render_run(agent.run(prompt), verbose=verbose))
     finally:
-        with contextlib.suppress(BaseException):
-            mcp_task.cancel()
-            await mcp_task
         if bus is not None:
             with contextlib.suppress(Exception):
                 await bus.emit(

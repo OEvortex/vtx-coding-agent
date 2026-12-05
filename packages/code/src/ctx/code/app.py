@@ -338,7 +338,7 @@ class VxApp(_CommandBase):
         trace("keyboard live")
         self._welcome()
         # Paint and start reading keys before the runtime loads: ctx's context
-        # load (skills, MCP, model limits) costs over a second.
+        # load (skills, model limits) costs over a second.
         self._draw(force=True)
         self._boot_task = loop.create_task(self._boot())
 
@@ -397,6 +397,7 @@ class VxApp(_CommandBase):
         except Exception as exc:
             self._notice(f"startup failed: {exc}", tone="error")
         finally:
+            _release_boot_memory()
             with suppress(Exception):
                 self._prune_old_sessions()
             with suppress(Exception):
@@ -497,9 +498,6 @@ class VxApp(_CommandBase):
         else:
             self._render_session_history()
 
-        with suppress(RuntimeError):
-            asyncio.get_running_loop().create_task(self._connect_mcp())
-
     def _warm_model_catalog(self) -> None:
         """Warm the rows ``/model`` will show, so the picker opens at once.
 
@@ -524,17 +522,6 @@ class VxApp(_CommandBase):
             from ctx.ai.models import get_all_models
 
             threading.Thread(target=lambda: get_all_models(enrich=False), daemon=True).start()
-
-    async def _connect_mcp(self) -> None:
-        rt = self.runtime
-        if rt is None:
-            return
-        try:
-            tools = await rt.connect_mcp(startup_wait_seconds=5.0)
-            if tools:
-                self._notice(f"{len(tools)} MCP tools connected")
-        except Exception:
-            pass
 
     # -- history -------------------------------------------------------
 
@@ -3263,6 +3250,24 @@ class VxApp(_CommandBase):
 
 
 # -- helpers -----------------------------------------------------------------
+
+
+def _release_boot_memory() -> None:
+    """Hand boot's freed arenas back to the OS.
+
+    Loading the runtime allocates (and drops) far more than it keeps; the
+    glibc arenas holding the corpses stay in RSS -- measured ~18 MiB of the
+    idle footprint. One collect+trim after boot returns them. ``malloc_trim``
+    is glibc-only, hence the guarded ctypes load; elsewhere the collect
+    alone still runs.
+    """
+    with suppress(Exception):
+        import gc
+
+        gc.collect()
+        import ctypes
+
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
 
 
 def _silence_terminal_logging() -> None:

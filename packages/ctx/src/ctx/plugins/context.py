@@ -28,7 +28,6 @@ STANDARD_KEYS: frozenset[str] = frozenset(
         "commands",
         "compaction",
         "llm",
-        "mcp",
         "permissions",
         "prompts",
         "sandbox",
@@ -240,10 +239,6 @@ class Context:
     @property
     def skills(self) -> Any:
         return self.require("skills")
-
-    @property
-    def mcp(self) -> Any:
-        return self.require("mcp")
 
     @property
     def sandbox(self) -> Any:

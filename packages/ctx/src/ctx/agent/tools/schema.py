@@ -1,9 +1,8 @@
 """JSON Schema to pydantic, for tools whose parameters arrive as a schema.
 
-Two callers, one implementation: extensions supply a schema at
-``api.register_tool`` time, and MCP servers supply one per tool in
-``tools/list``. Both need the same generated ``BaseModel`` so the agent loop's
-existing ``tool.params(**arguments)`` validation path works unchanged.
+Extensions supply a schema at ``api.register_tool`` time. The generated
+``BaseModel`` keeps the agent loop's existing ``tool.params(**arguments)``
+validation path working unchanged.
 
 We support the subset of JSON Schema that providers accept: ``type: object``
 with ``properties`` and ``required``. Property types map to native Python /
@@ -113,8 +112,7 @@ def json_schema_to_pydantic(tool_name: str, schema: dict[str, Any]) -> type[Base
             fields[prop_name] = (py_type, Field(..., **field_kwargs))
         else:
             # An optional field must accept an explicit null, not merely be
-            # absent. Models routinely send `null` for an unset optional --
-            # and with MCP every schema comes from a third-party server, so
+            # absent. Models routinely send `null` for an unset optional, so
             # this is the common case rather than the rare one. A plain
             # `(str, Field(default=None))` rejects that with a ValidationError
             # the model cannot see or recover from.
@@ -132,7 +130,7 @@ def json_schema_to_pydantic(tool_name: str, schema: dict[str, Any]) -> type[Base
 def normalize_object_schema(schema: dict[str, Any]) -> dict[str, Any]:
     """Coerce a tool input schema into the shape providers accept.
 
-    MCP servers may omit ``type``, and some providers reject an object schema
+    Callers may omit ``type``, and some providers reject an object schema
     that has no ``properties``. Adding an empty mapping is harmless for a tool
     that genuinely takes no arguments and rescues one that would be rejected.
     """

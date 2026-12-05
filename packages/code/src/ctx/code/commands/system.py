@@ -1,14 +1,13 @@
-"""``/skills``, ``/tools``, ``/mcp``, ``/reload`` and ``/update``.
+"""``/skills``, ``/tools``, ``/reload`` and ``/update``.
 
 These are the commands that talk about the environment rather than the
-conversation, ported from ctx-code's catalog, mcp, reload and update mixins.
+conversation, ported from ctx-code's catalog, reload and update mixins.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
-import webbrowser
 from pathlib import Path
 from typing import Any
 
@@ -57,31 +56,12 @@ def _skill_sections(skills: list[object]) -> list[tuple[str, list[tuple[str, str
     return sections
 
 
-def _tool_label(tool: object) -> str:
-    server = getattr(tool, "server", None)
-    name = getattr(tool, "tool_name", None)
-    if server and name:
-        return f"{server} > {name}"
-    return str(getattr(tool, "name", ""))
-
-
 def _tool_sections(tools: list[object]) -> list[tuple[str, list[tuple[str, str]]]]:
-    """Built-in tools first, then one section per MCP server."""
-    builtin: list[str] = []
-    servers: dict[str, list[str]] = {}
-    for tool in tools:
-        server = getattr(tool, "server", None)
-        if server:
-            servers.setdefault(str(server), []).append(_tool_label(tool))
-        else:
-            builtin.append(str(getattr(tool, "name", "")))
-    sections: list[tuple[str, list[tuple[str, str]]]] = []
-    if builtin:
-        sections.append((f"built-in ({len(builtin)})", [(name, "") for name in sorted(builtin)]))
-    for server in sorted(servers):
-        names = sorted(servers[server])
-        sections.append((f"{server} ({len(names)})", [(name, "") for name in names]))
-    return sections
+    """Every available tool by name, under one built-in section."""
+    names = sorted(str(getattr(tool, "name", "")) for tool in tools)
+    if not names:
+        return []
+    return [(f"built-in ({len(names)})", [(name, "") for name in names])]
 
 
 class SystemCommands(CommandSupport):
@@ -148,191 +128,6 @@ class SystemCommands(CommandSupport):
             self._warn("no tools are loaded in this session")
             return
         self._report(f"Tools — {len(tools)} available", _tool_sections(tools))
-
-    # -- /mcp ------------------------------------------------------------
-
-    def _handle_mcp_command(self, args: str) -> None:
-        parts = args.split()
-        action = parts[0].lower() if parts else ""
-        target = parts[1] if len(parts) > 1 else ""
-        rt = self.runtime
-        if rt is None:
-            self._warn("MCP is not available yet")
-            return
-
-        if action in ("", "list", "ls"):
-            self._mcp_list()
-            return
-        if action == "reload":
-            self._spawn(self._mcp_reload())
-            return
-        if action in ("reconnect", "enable", "disable"):
-            if not target:
-                self._warn(f"/mcp {action} needs a server name")
-                return
-            self._spawn(self._mcp_server_action(action, target))
-            return
-        if action in ("signin", "sign-in", "login", "auth"):
-            if not target:
-                self._warn("/mcp signin needs a server name")
-                return
-            self._spawn(self._mcp_sign_in(target))
-            return
-        if action in ("signout", "sign-out", "logout"):
-            if not target:
-                self._warn("/mcp signout needs a server name")
-                return
-            self._spawn(self._mcp_sign_out(target))
-            return
-        self._warn(
-            "usage: /mcp [list | reload | reconnect <name> | signin <name> | "
-            "signout <name> | enable <name> | disable <name>]"
-        )
-
-    def _mcp_list(self) -> None:
-        rt = self.runtime
-        if rt is None:
-            return
-        manager = rt.ensure_mcp_manager()
-        statuses = manager.statuses()
-        if not statuses:
-            where = manager.config_dir / "mcp.json"
-            self._notice(
-                f"no MCP servers configured. add one to {where}, for example:\n"
-                '  {"mcpServers": {"fs": {"command": "npx", "args": '
-                '["-y", "@modelcontextprotocol/server-filesystem", "."]}}}',
-                topic="mcp",
-            )
-        else:
-            rows = [
-                (
-                    f"{status.name}" + ("" if status.scope == "global" else f"  [{status.scope}]"),
-                    status.describe(),
-                )
-                for status in statuses
-            ]
-            self._report("MCP servers", [(f"{len(statuses)} configured", rows)])
-        for message in manager.errors:
-            self._fail(f"config: {message}")
-        for status in statuses:
-            if status.authorization_url and status.state == "needs-auth":
-                self._notice(
-                    f"{status.name} is waiting on this URL:\n{status.authorization_url}",
-                    topic="mcp",
-                )
-        needs_auth = [s.name for s in statuses if s.state == "needs-auth"]
-        if needs_auth:
-            self._warn(
-                "sign-in required for: " + ", ".join(needs_auth) + " — run /mcp signin <name>"
-            )
-
-    async def _mcp_reload(self) -> None:
-        rt = self.runtime
-        if rt is None:
-            return
-        for message in rt.ensure_mcp_manager().errors:
-            self._fail(f"config: {message}")
-        try:
-            tools = await rt.reload_mcp()
-        except Exception as exc:
-            self._fail(f"MCP reload failed: {exc}")
-            return
-        self._ok(
-            f"reloaded MCP servers — {len(tools)} tool{'s' if len(tools) != 1 else ''} available",
-            topic="mcp",
-        )
-        self._mcp_list()
-
-    async def _mcp_server_action(self, action: str, name: str) -> None:
-        from ctx.code.mcp_config import update_mcp_server_config
-
-        rt = self.runtime
-        if rt is None:
-            return
-        manager = rt.ensure_mcp_manager()
-        connection = manager.get(name)
-        if connection is None:
-            known = ", ".join(sorted(manager.servers)) or "none"
-            self._warn(f"no MCP server named {name!r}. configured: {known}")
-            return
-
-        if action in ("enable", "disable"):
-            server_config = connection.config
-            if not server_config.source:
-                self._warn(f"{name!r} was registered in code, so there is no mcp.json to edit")
-                return
-            try:
-                update_mcp_server_config(
-                    Path(server_config.source), name, {"enabled": action == "enable"}
-                )
-            except Exception as exc:
-                self._fail(f"could not update {server_config.source}: {exc}")
-                return
-            server_config.enabled = action == "enable"
-            state = "enabled" if action == "enable" else "disabled"
-            self._notice(f"{name} {state} in {server_config.source}", topic="mcp")
-
-        try:
-            await connection.reconnect()
-            rt.sync_mcp_tools(manager.rebuild_tools())
-        except Exception as exc:
-            self._fail(f"{name}: reconnect failed: {exc}")
-            return
-        self._ok(f"{name}: {connection.status.describe()}", topic="mcp")
-
-    async def _mcp_sign_in(self, name: str) -> None:
-        rt = self.runtime
-        if rt is None:
-            return
-        manager = rt.ensure_mcp_manager()
-        connection = manager.get(name)
-        if connection is None:
-            known = ", ".join(sorted(manager.servers)) or "none"
-            self._warn(f"no MCP server named {name!r}. configured: {known}")
-            return
-        if connection.config.is_stdio:
-            self._warn(f"{name!r} runs as a local process, so there is nothing to sign in to")
-            return
-        self._notice(f"signing in to {name}…", topic="mcp")
-        try:
-            signed_in = await manager.sign_in(name, open_url=lambda url: self._mcp_open_url(url))
-        except Exception as exc:
-            self._fail(f"{name}: sign-in failed: {exc}", topic="mcp")
-            return
-        if not signed_in:
-            self._fail(
-                f"{name}: sign-in failed. {connection.status.error or 'sign-in did not complete'}",
-                topic="mcp",
-            )
-            return
-        rt.sync_mcp_tools(manager.rebuild_tools())
-        self._ok(f"{name}: signed in. {connection.status.describe()}", topic="mcp")
-
-    async def _mcp_open_url(self, url: str) -> None:
-        self._notice(f"open this URL to authorize:\n{url}", topic="mcp")
-        try:
-            opened = await asyncio.to_thread(webbrowser.open, url)
-        except Exception:
-            opened = False
-        if not opened:
-            self._warn("could not open a browser automatically — use the URL above")
-
-    async def _mcp_sign_out(self, name: str) -> None:
-        rt = self.runtime
-        if rt is None:
-            return
-        manager = rt.ensure_mcp_manager()
-        connection = manager.get(name)
-        if connection is None:
-            known = ", ".join(sorted(manager.servers)) or "none"
-            self._warn(f"no MCP server named {name!r}. configured: {known}")
-            return
-        try:
-            await connection.oauth_provider().invalidate_credentials("all")
-        except Exception as exc:
-            self._fail(f"{name}: could not clear credentials: {exc}")
-            return
-        self._ok(f"{name}: stored credentials cleared", topic="mcp")
 
     # -- /reload ---------------------------------------------------------
 
@@ -420,15 +215,11 @@ class SystemCommands(CommandSupport):
                 with contextlib.suppress(Exception):
                     refresh()
 
-        # 7. Context, system prompt and MCP.
+        # 7. Context and system prompt.
         try:
             rt.reload_context()
         except Exception as exc:
             self._fail(f"context reload failed: {exc}")
-        try:
-            await rt.reload_mcp()
-        except Exception as exc:
-            self._fail(f"MCP reload failed: {exc}")
 
         after = self._reload_snapshot()
         self._report_reload(before, after)

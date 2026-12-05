@@ -140,25 +140,6 @@ class TreeNavigationResult:
     editor_text: str | None = None
 
 
-def _script_callable(tool: BaseTool) -> bool:
-    """Whether an MCP tool is reachable at all, i.e. its exposure is not `hidden`.
-
-    A built-in has no exposure and is always reachable. A tool that a
-    configuration calls unreachable should not be carried in the session's list
-    at all: every consumer already excludes it, but leaving it in place means
-    the next consumer has to remember.
-    """
-    try:
-        from ctx.mcp.exposure import SCRIPT_CALLABLE  # ty: ignore[import-not-found]
-    except ImportError:
-        # ctx.mcp ships in ctx-agent; without it there are no exposure-tagged
-        # tools, so nothing is script-callable.
-        SCRIPT_CALLABLE: frozenset[str] = frozenset()  # noqa: N806
-
-    exposure = getattr(tool, "exposure", None)
-    return exposure is None or exposure in SCRIPT_CALLABLE
-
-
 def _harness_codemode() -> Any:
     """The harness's own ``codemode`` tool, or ``None``.
 
@@ -250,18 +231,13 @@ class ConversationRuntime:
         self.api_key = api_key
         self.base_url = base_url
         self.tools = tools
-        # MCP tools are held apart from `tools` because they arrive after the
-        # tool set is built and must survive a reload. See `_sync_mcp_tools`.
-        self._mcp_tools: list[BaseTool] = []
-        self._mcp_tool_names: set[str] = set()
-        self._mcp_manager: Any = None
         self.openai_compat_auth_mode: AuthMode = openai_compat_auth_mode
         self.anthropic_compat_auth_mode: AuthMode = anthropic_compat_auth_mode
         self.extensions = extensions
         #: Whether this runtime currently owns the `codemode` singleton's wiring.
         self._codemode_wired = False
 
-        self._sync_mcp_tools()
+        self._refresh_tool_wiring()
 
         self.provider: BaseProvider | None = None
         #: Providers replaced by ``switch_model`` whose ``aclose()`` hasn't run
@@ -440,9 +416,9 @@ class ConversationRuntime:
             always_keep=always_keep,
         )
         self.tools = new_tools
-        # The filter rebuilt the set from the built-in pool, so the MCP tools
-        # have to be merged back in.
-        self._sync_mcp_tools()
+        # The filter rebuilt the set from the built-in pool; re-derive the
+        # codemode/tool-search wiring for the new set.
+        self._refresh_tool_wiring()
 
         # Apply the agent's model/provider/thinking overrides.
         if active is not None:
@@ -592,17 +568,6 @@ class ConversationRuntime:
             except Exception:
                 log.exception("Failed to reset background manager contextvar")
             self._background_manager_token = None
-        # A stdio MCP server is a child process holding a pipe. Closing the
-        # manager is the only thing that takes it down; leaking one orphans
-        # the process for as long as it decides to live.
-        if self._mcp_manager is not None:
-            try:
-                await self._mcp_manager.close()
-            except Exception:
-                log.exception("MCP manager close failed")
-            self._mcp_manager = None
-            self._mcp_tools = []
-            self._mcp_tool_names = set()
 
         # Hand the codemode singleton back before the tool list goes stale, so a
         # later session does not inherit this one's tools and permission config.
@@ -728,111 +693,18 @@ class ConversationRuntime:
         names = set(active.definition.skills)
         return [s for s in context.skills if s.name in names or s.path in names]
 
-    # ---- MCP -------------------------------------------------------------
+    def _refresh_tool_wiring(self) -> None:
+        """Re-derive codemode/tool-search wiring after the tool pool changes.
 
-    @property
-    def mcp_manager(self) -> Any:
-        return self._mcp_manager
-
-    def ensure_mcp_manager(self) -> Any:
-        """Build the MCP manager on first use.
-
-        Lazy, for the same reason extensions are: a session with no
-        ``mcp.json`` should pay nothing for the integration.
+        Called whenever ``self.tools`` is rebuilt (construction, agent
+        profile switch, resource reload): the ``codemode`` sandbox and
+        ``tool_search`` must point at the live pool, the agent's declared
+        tools must match it, and the system prompt must describe it.
         """
-        if self._mcp_manager is None:
-            # Imported here rather than at module scope: ctx.mcp builds on the
-            # harness tool contract in ctx.agent.tools, so a top-level
-            # import would close the dependency loop. The package ships in
-            # ctx-agent; a bare ctx-sdk install simply has no MCP integration.
-            try:
-                from ctx.mcp.manager import McpManager  # ty: ignore[import-not-found]
-            except ImportError:
-                return None
-
-            self._mcp_manager = McpManager(cwd=self.cwd)
-            self._mcp_manager.on_tools_changed(self._on_mcp_tools_changed)
-        return self._mcp_manager
-
-    async def connect_mcp(self, startup_wait_seconds: float | None = None) -> list[BaseTool]:
-        """Connect the configured servers and add their tools.
-
-        Bounded and non-fatal: a slow or broken server reports itself on
-        ``/mcp`` rather than holding up or failing the session.
-        """
-        manager = self.ensure_mcp_manager()
-        if manager is None:
-            return []
-        if startup_wait_seconds is not None:
-            manager.startup_wait_seconds = startup_wait_seconds
-        for message in manager.errors:
-            log.warning("MCP config: %s", message)
-        try:
-            tools = await manager.connect_all()
-        except Exception as exc:
-            # A broken integration must not stop the agent from starting.
-            log.warning("MCP startup failed: %s", exc)
-            return []
-        self._mcp_tools = list(tools)
-        self._sync_mcp_tools()
-        return self._mcp_tools
-
-    async def reload_mcp(self) -> list[BaseTool]:
-        """Re-read ``mcp.json``, reconnect, and swap in the new tool set."""
-        manager = self.ensure_mcp_manager()
-        if manager is None:
-            return []
-        self._mcp_tools = await manager.reload()
-        self._sync_mcp_tools()
-        return self._mcp_tools
-
-    def _on_mcp_tools_changed(self, tools: list[BaseTool]) -> None:
-        """A server added, removed, or renamed a tool."""
-        self.sync_mcp_tools(tools)
-
-    def sync_mcp_tools(self, tools: list[BaseTool]) -> None:
-        """Replace the live MCP tool set and re-derive the active tools."""
-        self._mcp_tools = list(tools)
-        self._sync_mcp_tools()
-
-    def _sync_mcp_tools(self) -> None:
-        """Merge the current MCP tools into the active tool set.
-
-        MCP tools are appended *after* an agent profile's allow/deny filter
-        rather than put through it. A profile pinning an explicit
-        ``tools_allow`` is describing the built-in surface; silently deleting
-        every MCP tool because of it would be surprising and hard to diagnose.
-
-        What *is* filtered here is exposure, and it is the whole reason the
-        taxonomy exists. A ``codemode`` or ``deferred`` tool is not declared to
-        the model as an ordinary tool call -- it is reachable only by writing a
-        script, or by finding it with ``tool_search``. Leaving those declared
-        would mean a two-hundred-tool server still costs two hundred tool
-        definitions every turn, which is precisely the cost the setting was
-        introduced to avoid. Only ``direct`` (and a built-in, which has no
-        exposure) stays in the declared set.
-
-        A ``hidden`` tool is dropped from ``self.tools`` outright rather than
-        filtered by each consumer. Every consumer -- the declared set, the
-        sandbox, ``tool_search`` -- already excludes it, but a tool this
-        configuration calls unreachable should not be sitting in the session's
-        tool list for some future consumer to forget to check.
-        """
-
-        kept = [t for t in self.tools if t.name not in self._mcp_tool_names]
-        # `SCRIPT_CALLABLE` covers every exposure except `hidden`, `direct`
-        # included: a tool the model can call directly can also be composed into
-        # a script.
-        reachable = [t for t in self._mcp_tools if _script_callable(t)]
-        self.tools = kept + reachable
-        # Names of *all* the server's tools, reachable or not, so that a tool
-        # which becomes hidden later is still cleaned out of the live set.
-        self._mcp_tool_names = {t.name for t in self._mcp_tools}
         self._wire_codemode()
-        # Wired here rather than from inside ``_wire_codemode``: the search tool
-        # does not need the sandbox, and a profile that mounts ``tool_search``
-        # without ``codemode`` (``minimal``) still has to be able to load a
-        # ``deferred`` tool it finds.
+        # Wired here rather than from inside ``_wire_codemode``: the search
+        # tool does not need the sandbox, and a profile that mounts
+        # ``tool_search`` without ``codemode`` (``minimal``) still loads it.
         self._wire_tool_search()
         if self.agent is not None:
             self.agent.tools = self.declared_tools()
@@ -840,63 +712,17 @@ class ConversationRuntime:
             self._rebuild_system_prompt()
 
     def declared_tools(self) -> list[BaseTool]:
-        """The tools sent to the provider, which is not the same as the pool.
-
-        Every tool this session can reach, minus the ones whose exposure says the
-        model should not be offered them directly. A ``codemode`` tool is still
-        in ``self.tools`` -- a script can call it, ``tool_search`` can find it,
-        and ``codemode`` lists it -- it is simply not a tool the model may invoke
-        by name.
-        """
-        try:
-            from ctx.mcp.exposure import declared_to_model  # ty: ignore[import-not-found]
-        except ImportError:
-            # No ctx.mcp: nothing carries an exposure tag, so every tool is
-            # model-declared.
-            declared = list(self.tools)
-        else:
-            declared = [t for t in self.tools if declared_to_model(getattr(t, "exposure", None))]
-        search = self._tool_search_if_useful()
-        if search is not None and not any(t.name == search.name for t in declared):
-            declared.append(search)
-        return declared
-
-    def _tool_search_if_useful(self) -> BaseTool | None:
-        """``tool_search``, but only when there is something for it to find.
-
-        The tool is registered rather than default-on, so a session that has
-        nothing to search never pays for it: a declaration is sent on every turn,
-        and the tool's entire job is finding tools this session has *not* been
-        offered. A session with a ``codemode``, ``codemode-deferred`` or
-        ``deferred`` MCP server is exactly the case it exists for, which is the
-        only case it appears in -- the rule pi-mono uses, activating
-        ``tool_search`` for a server with ``deferred`` exposure.
-
-        An agent profile that denies it by name keeps it denied. The pool the
-        search draws from is built by that profile's filter, and re-adding a
-        tool a profile named would be the same un-deny ``_activate_tools`` was
-        fixed to close.
-        """
-        try:
-            from ctx.mcp.exposure import SCRIPT_DISCOVERABLE  # ty: ignore[import-not-found]
-        except ImportError:
-            SCRIPT_DISCOVERABLE: frozenset[str] = frozenset()  # noqa: N806
-
-        if not any(getattr(t, "exposure", None) in SCRIPT_DISCOVERABLE for t in self.tools):
-            return None
-        active = self.active_agent
-        if active is not None and TOOL_SEARCH_TOOL_NAME in (active.definition.tools_deny or []):
-            return None
-        return get_tool(TOOL_SEARCH_TOOL_NAME)
+        """The tools sent to the provider: the session's whole tool pool."""
+        return list(self.tools)
 
     def _wire_codemode(self) -> None:
         """Point the ``codemode`` tool at this session's live tool set.
 
         Without this the sandbox builds its catalog from the global tool
-        registry, which by construction contains no MCP tools -- a connected
-        server's tools would be reachable by the model as ordinary tool calls
-        and invisible to every script, which is backwards: code mode is the
-        mechanism that makes a large MCP tool set affordable at all.
+        registry rather than this session's live set, so tools the active
+        profile filtered in would be invisible to scripts even though the
+        model can call them directly -- backwards: code mode must see
+        exactly what the session can call.
 
         Also supplies the permission gate and the extension bus, so a tool called
         from inside a script is governed exactly like one the model called
@@ -935,9 +761,9 @@ class ConversationRuntime:
         staying quiet about it, so finding and loading are one operation or the
         search is not worth having.
 
-        Called from ``_sync_mcp_tools`` rather than from ``_wire_codemode``,
-        because the tool is declared on its own terms and a composition with no
-        ``codemode`` row still has MCP servers to search.
+        Called from ``_refresh_tool_wiring`` rather than from
+        ``_wire_codemode``, because the tool is declared on its own terms and
+        a composition with no ``codemode`` row still needs its search wired.
         """
         tool = _harness_tool_search()
         if tool is None:
@@ -958,13 +784,10 @@ class ConversationRuntime:
         already this set, so a match is by construction something this session is
         allowed to have.
 
-        Promotion re-exposes the tool as ``direct``, and that is where the load
-        actually happens. ``declared_tools`` filters on exposure, so appending a
-        ``deferred`` tool to the pool left it exactly as unreachable as before:
-        the search would say "available from your next call" and the next request
-        would not offer it. ``direct`` is still script-callable, so a script keeps
-        composing what a search found, and the tool drops out of
-        ``searchable()`` -- it is declared now, so there is nothing left to find.
+        Promotion clears any exposure tag so the tool is declared directly;
+        a match that stayed deferred would say "available from your next
+        call" and never be offered. Declared now, it also drops out of
+        ``searchable()`` -- there is nothing left to find.
 
         A match is in the pool by construction, so there is no append: it used to
         add every match a second time, which became a duplicate tool definition
@@ -976,8 +799,8 @@ class ConversationRuntime:
             return
         for tool in fresh:
             if getattr(tool, "exposure", None) is not None:
-                # `exposure` is an MCP-tool attribute the harness never imports,
-                # so it is set dynamically rather than assigned.
+                # `exposure` is an attribute some tools carry dynamically (the
+                # harness never imports it), so it is set rather than assigned.
                 setattr(tool, "exposure", None)  # noqa: B010
         if self.agent is not None:
             self.agent.tools = self.declared_tools()
@@ -990,7 +813,7 @@ class ConversationRuntime:
         Checked by identity rather than done unconditionally: a runtime that
         has already been replaced must not strip the wiring the live one just
         installed, or the next script would fall back to the bare registry and
-        silently lose every MCP tool.
+        silently lose the live session's tool wiring.
         """
         if not getattr(self, "_codemode_wired", False):
             return
@@ -999,7 +822,7 @@ class ConversationRuntime:
             return
         if getattr(tool.tool_source, "__self__", None) is not self:
             # A newer runtime already took the wiring. Stripping it here would
-            # drop the live session's tool list and silently lose every MCP tool.
+            # drop the live session's tool list and break its scripts.
             return
         tool.tool_source = None
         tool.extensions = None
@@ -1827,9 +1650,9 @@ class ConversationRuntime:
             )
         elif active_agent is not None:
             self.agent_registry.set_active(active_agent.definition.name)
-        # A reload rebuilds the tool set from the built-in pool; MCP tools are
-        # in neither, so put them back.
-        self._sync_mcp_tools()
+        # A reload rebuilds the tool set from the built-in pool; re-derive
+        # the wiring for the new set.
+        self._refresh_tool_wiring()
         self.reload_context()
         # The header prompt is preferred over a fresh build, so a reload has to
         # drop it or the pre-reload prompt keeps being sent.

@@ -92,7 +92,7 @@ Full reference, generated from the source:
 |---|---|
 | [Slash commands](docs/slash-commands.md) | [Keybindings](docs/keybindings.md) | [Theming](docs/theming.md) |
 | [Sessions](docs/sessions.md) | [Permissions](docs/permissions.md) |
-| [Agents & sub-agents](docs/agents.md) | [Headless / CI](docs/headless.md) | [MCP](docs/mcp.md) |
+| [Agents & sub-agents](docs/agents.md) | [Headless / CI](docs/headless.md) |
 
 **Extending it**
 
@@ -122,14 +122,13 @@ Full reference, generated from the source:
 | **[@ctx.core](packages/ctx/src/ctx/core)** | Agent events, permission gate, compaction, config schema and paths, theme registry |
 | **[@ctx.ai](packages/ctx/src/ctx/ai)** | The LLM layer: provider catalog, OAuth, SDK adapters, model catalog, tool parsing |
 | **[@ctx.codemode](packages/code/src/ctx/codemode)** | The script worker and its tool-discovery layer |
-| **[@ctx.mcp](packages/code/src/ctx/mcp)** | MCP client: server config, transports, tool exposure, trust prompt |
 | **[@ctx.term](packages/term/src/ctx/term)** | Base terminal-UI toolkit: editing, fuzzy matching, overlays, block renderers |
 | **[@ctx.agent](packages/ctx/src/ctx/agent)** | Product-neutral harness: loop, turn engine, sessions, tool registry, prompts, hooks, goals, SDK |
 | **[@ctx.code](packages/code/src/ctx/code)** | Product layer: CLI entry point, headless runner, filesystem tools, the TUI app |
 | **[vx](packages/vx)** | Standalone `vx` distribution: a minimal coding agent on the ctx harness with its own TUI, swarm tools, and headless mode |
 
 Dependencies flow `protocol` and `telemetry` into `core`, `git`, and `ai`; those into
-`agent`; `agent` into `code`, with `mcp`, `tui`, and `plugins` above. Each package
+`agent`; `agent` into `code`, with `tui` and `plugins` above. Each package
 carries its own README with the public surface and internal notes.
 
 **Tools in the base composition** include `read`, `apply_patch` (writes go through

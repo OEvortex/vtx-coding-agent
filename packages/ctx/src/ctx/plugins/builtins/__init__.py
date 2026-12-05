@@ -31,8 +31,8 @@ BASE: list[Row] = [
     Row(id="compaction", name="ctx.plugins.builtins.services.compaction:PLUGIN"),
     Row(id="skills", name="ctx.plugins.builtins.services.skills:PLUGIN"),
     Row(id="telemetry", name="ctx.plugins.builtins.services.telemetry:PLUGIN"),
-    # ``mcp`` and ``sandbox`` are contributed by product packages: the MCP
-    # client and the codemode worker ship in ``ctx-agent``, not the harness.
+    # ``sandbox`` is contributed by product packages: the codemode worker
+    # ships in ``ctx-agent``, not the harness.
     Row(id="agents", name="ctx.plugins.builtins.services.agents:PLUGIN"),
     Row(id="agent-loop", name="ctx.plugins.builtins.services.agent_loop:PLUGIN"),
     Row(id="agent-instances", name="ctx.plugins.builtins.services.agent_instances:PLUGIN"),

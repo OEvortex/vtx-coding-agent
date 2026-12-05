@@ -4,7 +4,13 @@ import asyncio
 import logging
 from typing import cast
 
-from ctx.code.app import VxApp, _coalesce_deltas, _silence_terminal_logging, _stream_patch_sections
+from ctx.code.app import (
+    VxApp,
+    _coalesce_deltas,
+    _release_boot_memory,
+    _silence_terminal_logging,
+    _stream_patch_sections,
+)
 from ctx.code.tui import blocks
 from ctx.core.events import TextDeltaEvent, ToolArgsDeltaEvent, ToolResultEvent, ToolStartEvent
 from ctx.protocol.types import TextContent, ToolResultMessage
@@ -199,6 +205,11 @@ def test_a_tool_call_drained_with_its_args_still_draws_its_row(monkeypatch):
     assert groups and groups[0].calls, "no tool row was created for the call"
     rendered = [ansi.strip_ansi(row) for block_ in app.viewport.blocks for row in block_.rows(100)]
     assert any("x.py" in row for row in rendered)
+
+
+def test_release_boot_memory_never_raises():
+    _release_boot_memory()
+    _release_boot_memory()
 
 
 def test_terminal_logging_is_silenced():

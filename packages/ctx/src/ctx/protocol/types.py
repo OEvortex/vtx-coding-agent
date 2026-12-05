@@ -251,7 +251,7 @@ class ToolResult(BaseModel):
     and the whole point is not paying context for the parts it discards. A tool
     that produces JSON sets this and the sandbox hands it over whole, untruncated.
 
-    Set it even on ``success=False``: an MCP tool that fails with ``isError``
+    Set it even on ``success=False``: a tool that fails with ``isError``
     still carries a result a script can branch on, and raising instead would
     throw away the only information explaining the failure.
     """

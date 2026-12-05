@@ -31,7 +31,6 @@ line-length = 99
 extend-exclude = [
     "packages/ctx/src/ctx/term/",
     "packages/ctx/src/ctx/code/",
-    "packages/ctx/src/ctx/mcp/",
     "packages/ctx/src/ctx/codemode/",
 ]
 

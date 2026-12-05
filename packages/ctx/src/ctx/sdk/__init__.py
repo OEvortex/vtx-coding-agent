@@ -201,7 +201,7 @@ def context() -> Context:
 
     This is the same object a plugin row receives: ``ctx.tools``,
     ``ctx.llm``, ``ctx.sessions``, ``ctx.agents``, ``ctx.agent_loop``,
-    ``ctx.permissions``, ``ctx.mcp``, ``ctx.skills``, ``ctx.telemetry``,
+    ``ctx.permissions``, ``ctx.skills``, ``ctx.telemetry``,
     ``ctx.commands``, ``ctx.hub``/``ctx.on``/``ctx.emit``, plus
     ``ctx.effect`` for reversible teardown. Raises ``RuntimeError`` when no
     composition is running — use :func:`boot` or :class:`PluginHost` to mount

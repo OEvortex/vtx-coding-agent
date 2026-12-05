@@ -228,7 +228,7 @@ def _strip_analysis(text: str) -> str:
 CLEARED_TOOL_RESULT = "[Old tool result content cleared]"
 
 #: Results whose raw output is safe to clear before summarization. openclaude
-#: keeps this exact set (plus MCP tools) in its microcompact step.
+#: keeps this exact set in its microcompact step.
 COMPACTABLE_TOOLS = frozenset(
     {
         "read",

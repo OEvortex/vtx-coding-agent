@@ -12,7 +12,7 @@ picker, or the composer used as a one-line prompt.
   /export, /copy, /undo, /redo, /usage, /recap
 - agents.py   — /agent, /switch
 - auth.py     — /login, /logout
-- system.py   — /skills, /tools, /mcp, /reload, /update
+- system.py   — /skills, /tools, /reload, /update
 """
 
 from __future__ import annotations
@@ -60,7 +60,6 @@ SLASH_COMMANDS: list[tuple[str, str, str]] = [
     ("/board", "the swarm board: every worker, its channel, and the feed", "Agents"),
     ("/skills", "list the loaded skills", "Workspace"),
     ("/tools", "list the available tools", "Workspace"),
-    ("/mcp", "manage MCP servers", "System"),
     ("/reload", "reload config and tools", "System"),
     ("/update", "update vx to the latest release", "System"),
     ("/quit", "exit vx", "General"),
@@ -136,7 +135,6 @@ NEEDS_RUNTIME = frozenset(
         "agent",
         "skills",
         "tools",
-        "mcp",
         "reload",
     }
 )
@@ -198,7 +196,6 @@ class CommandsMixin(
             "board": self._handle_swarm_command,
             "skills": self._handle_skills_command,
             "tools": self._handle_tools_command,
-            "mcp": lambda: self._handle_mcp_command(args),
             "reload": lambda: self._handle_reload_command(args),
             "update": self._handle_update_command,
             "find": lambda: self._handle_find_command(args),

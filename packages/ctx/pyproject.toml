@@ -6,14 +6,12 @@ build-backend = "hatchling.build"
 packages = ["src/ctx"]
 exclude = [
     "src/ctx/code",
-    "src/ctx/mcp",
     "src/ctx/codemode",
 ]
 
 [tool.hatch.build.targets.sdist]
 exclude = [
     "src/ctx/code",
-    "src/ctx/mcp",
     "src/ctx/codemode",
 ]
 
@@ -23,7 +21,7 @@ artifacts = []
 [project]
 name = "ctx-sdk"
 version = "0.1.0"
-description = "Minimalist agent harness: agent loop, sessions, tools, plugin composition, MCP client, 67 LLM providers, and a Python SDK. The coding agent CLI/TUI is a separate package (ctx-agent) built on top."
+description = "Minimalist agent harness: agent loop, sessions, tools, plugin composition, 67 LLM providers, and a Python SDK. The coding agent CLI/TUI is a separate package (ctx-agent) built on top."
 requires-python = ">=3.12"
 keywords = ["agent", "harness", "llm", "agent-loop", "sdk"]
 license = "Apache-2.0"
