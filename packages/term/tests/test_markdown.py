@@ -22,6 +22,13 @@ class TestHeadings:
         rows = plain_rows("### Sub")
         assert any("Sub" in r for r in rows)
 
+    def test_setext_h2(self):
+        rows = markdown.render("Title\n---\nbody text", 80)
+        plain = [ansi.strip_ansi(r) for r in rows]
+        assert "Title" in plain[0]
+        assert any("\x1b[1m" in r for r in rows)
+        assert not any(set(r) == {"─"} for r in plain)
+
 
 class TestLists:
     def test_bullet(self):
@@ -51,6 +58,11 @@ class TestFences:
     def test_unclosed_fence_still_renders(self):
         rows = plain_rows("```\ncode line")
         assert any("code line" in r for r in rows)
+
+    def test_fence_drops_raw_escapes(self):
+        rows = markdown.render("```\na\x1b[31mb\n```", 80)
+        assert "[31m" not in "\n".join(rows)
+        assert any("ab" in ansi.strip_ansi(r) for r in rows)
 
 
 class TestQuotesAndRules:
@@ -93,6 +105,19 @@ class TestInline:
         rows = markdown.render("visit https://example.com now", 80)
         assert any("\x1b]8;;https://example.com\x1b\\" in r for r in rows)
 
+    def test_entity_decodes(self):
+        rows = plain_rows("fish &amp; chips &#124; ok")
+        assert any("fish & chips | ok" in r for r in rows)
+
+    def test_raw_html_tag_dropped_text_kept(self):
+        rows = plain_rows("a <b>bold</b> <span>x</span>")
+        assert any("a bold x" in r for r in rows)
+
+    def test_raw_escape_dropped(self):
+        rows = markdown.render("a\x1b[31mb", 80)
+        assert "[31m" not in "\n".join(rows)
+        assert any("ab" in ansi.strip_ansi(r) for r in rows)
+
 
 class TestTable:
     def test_table_renders_cells(self):
@@ -121,6 +146,147 @@ class TestTable:
         assert "label | description | metadata" in "\n".join(rows)
         assert all(len(r) <= 80 for r in rows)
         assert all(r.count("│") <= 1 for r in rows[2:])
+
+    def test_single_dash_separator(self):
+        rows = plain_rows("| A | B |\n|-|-|\n| 1 | 2 |")
+        text = "\n".join(rows)
+        assert "┼" in text and "1" in text
+
+    def test_header_separator_count_mismatch_is_prose(self):
+        for md in (
+            "| A | B | C |\n|---|---|\n| 1 | 2 | 3 |",
+            "| A | B |\n|---|---|---|\n| 1 | 2 |",
+        ):
+            text = "\n".join(plain_rows(md))
+            assert "┼" not in text
+            assert "A" in text and "1" in text
+
+    def test_pipe_prose_without_separator_is_not_a_table(self):
+        text = "\n".join(plain_rows("| grep -r foo .\nplain text after"))
+        assert "┼" not in text and "─" not in text
+        assert "grep" in text
+
+    def test_two_tables_back_to_back_stay_separate(self):
+        rows = plain_rows("| A |\n|---|\n| 1 |\n| B |\n|---|\n| 2 |")
+        assert sum(1 for r in rows if set(r) == {"─"}) == 2
+
+    def test_separator_shaped_data_row_is_kept(self):
+        rows = plain_rows("| A | B |\n|---|---|\n| --- | --- |")
+        assert "---" in rows[-1]
+
+    def test_blank_line_rows_without_separator_are_prose(self):
+        rows = plain_rows("| A | B |\n|---|---|\n| 1 | 2 |\n\n| 3 | 4 |")
+        assert "\n".join(rows).count("┼") == 1
+
+    def test_link_pipe_in_mid_cell(self):
+        rows = plain_rows(
+            "| A | B | C |\n|---|---|---|\n| [a | b](https://example.com) | mid | end |"
+        )
+        assert "a | b" in rows[-1]
+        assert rows[-1].count("│") == 2
+
+    def test_bold_pipe_in_mid_cell(self):
+        rows = plain_rows("| A | B | C |\n|---|---|---|\n| **a | b** | mid | end |")
+        assert "**" not in rows[-1]
+        assert "a | b" in rows[-1]
+        assert rows[-1].count("│") == 2
+
+    def test_bare_url_pipe_in_mid_cell(self):
+        rows = plain_rows("| A | B | C |\n|---|---|---|\n| see http://x/a|b end | mid | end |")
+        assert "http://x/a|b" in rows[-1]
+        assert rows[-1].count("│") == 2
+
+    def test_math_pipe_in_cell(self):
+        rows = plain_rows("| A | B |\n|---|---|\n| $a|b$ | 2 |")
+        assert "a∣b" in rows[-1]
+        assert rows[-1].count("│") == 1
+
+    def test_br_in_cell_renders_two_lines(self):
+        rows = markdown.render("| A | B |\n|---|---|\n| x<br>y | 2 |", 80)
+        assert all("\x00" not in r for r in rows)
+        plain = [ansi.strip_ansi(r) for r in rows]
+        assert len(plain) == 4
+        assert plain[2].startswith("x") and plain[3].startswith("y")
+
+    def test_code_span_escaped_pipe_shows_pipe(self):
+        rows = plain_rows("| A | B |\n|---|---|\n| `a\\|b` | 2 |")
+        assert "a|b" in rows[-1]
+        assert "a\\|b" not in rows[-1]
+
+    def test_html_and_entity_in_cell(self):
+        rows = plain_rows("| A | B |\n|---|---|\n| <b>bold</b> &amp; | 2 |")
+        assert "bold &" in rows[-1]
+        assert "<b>" not in rows[-1]
+
+    def test_wide_table_wraps_instead_of_clipping(self):
+        md = (
+            "| Layer | Module | Capabilities |\n"
+            "|---|---|---|\n"
+            "| Input | `terminal.py` | Raw mode, alternate screen, bracketed paste, "
+            "mouse support |\n"
+            "| Menu/Picker | `menu.py` | three-col: label \\| description \\| "
+            "metadata@right; scrollable |"
+        )
+        rows = plain_rows(md, cols=80)
+        text = "\n".join(rows)
+        assert "…" not in text
+        assert all(len(r) <= 80 for r in rows)
+        # Wrapped-off tails survive on continuation lines.
+        assert "support" in text
+        assert "scrollable" in text
+        assert any("support" in r and r.count("│") == 2 for r in rows)
+
+    def test_long_word_wraps_not_clipped(self):
+        rows = plain_rows("| A | B |\n|---|---|\n| abcdefghijklmnop | x |", cols=10)
+        text = "\n".join(rows)
+        assert "…" not in text
+        assert "mnop" in text
+
+    def test_narrow_table_wraps_and_fits(self):
+        rows = markdown.render(
+            "| Aaaa | Bbbb | Cccc | Dddd |\n|---|---|---|---|\n| 1111 | 2222 | 3333 | 4444 |", 12
+        )
+        assert all(ansi.width(r) <= 12 for r in rows)
+        text = "\n".join(ansi.strip_ansi(r) for r in rows)
+        assert "11" in text and "444" in text
+
+    def test_tiny_width_single_column_wraps(self):
+        rows = markdown.render("| Abcdef |\n|---|\n| 123456 |", 2)
+        assert all(ansi.width(r) <= 2 for r in rows)
+        assert "56" in "\n".join(ansi.strip_ansi(r) for r in rows)
+
+    def test_tab_in_cell_expands_and_aligns(self):
+        rows = plain_rows("| A | B |\n|---|---|\n| x\ty | 2 |", cols=80)
+        assert all("\t" not in r for r in rows)
+        assert rows[1].index("┼") == rows[2].index("│")
+
+    def test_nbsp_padding_survives_strip(self):
+        rows = plain_rows("| A | B |\n|---|---|\n| \u00a0x\u00a0 | 2 |")
+        assert "\u00a0x\u00a0" in rows[-1]
+
+    def test_heading_with_pipe_terminates_table(self):
+        rows = markdown.render("| A | B |\n|---|---|\n| 1 | 2 |\n# Head | ing", 80)
+        plain = [ansi.strip_ansi(r) for r in rows]
+        assert "Head | ing" in plain[-1]
+        assert "│" not in plain[-1]
+        assert "\x1b[1m" in rows[-1]
+
+    def test_bullet_with_pipe_terminates_table(self):
+        rows = plain_rows("| A | B |\n|---|---|\n| 1 | 2 |\n- bullet | item")
+        assert any("•" in r and "bullet" in r for r in rows)
+        assert not any(r.startswith("- bullet │") for r in rows)
+
+    def test_indented_table_under_bullet_keeps_indent(self):
+        rows = plain_rows("- item:\n  | A | B |\n  |---|---|\n  | 1 | 2 |")
+        assert rows[1].startswith("  A")
+
+    def test_streaming_widths_come_from_header(self):
+        md = "| A | B |\n|---|---|\n| loooooooooong | 2 |"
+        streamed = plain_rows(md, cols=80)
+        # plain_rows goes through render(); exercise streaming directly.
+        rows = [ansi.strip_ansi(r) for r in markdown.render(md, 80, streaming=True)]
+        assert all(len(r) == 5 for r in rows)
+        assert max(len(r) for r in streamed) > 5
 
 
 class TestPathologicalShapes:

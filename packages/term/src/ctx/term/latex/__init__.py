@@ -4,8 +4,9 @@ Public surface
 --------------
 ``preprocess_latex`` converts ``$...$`` / ``\\(...\\)`` / ``$$...$$`` /
 ``\\[...\\]`` math in a block of markdown to Unicode (or ASCII), leaving
-fenced code untouched. Display blocks that contain a matrix, cases or aligned
-environment are laid out as a real grid by :func:`ctx.term.latex.display.render_display`.
+fenced code untouched. Display blocks that contain a matrix, cases, aligned
+environment or stacked radical (``\\sqrt``) are laid out as a real grid by
+:func:`ctx.term.latex.display.render_display`; inline radicals stay compact.
 """
 
 from __future__ import annotations

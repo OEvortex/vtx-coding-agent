@@ -12,8 +12,11 @@ The pieces are layered so a host can import only what it paints with:
   the renderers that turn source text into styled rows.
 * :mod:`ctx.term.graphics` — images as cells (half block, quadrants, braille);
   needs the ``graphics`` extra (Pillow), everything else here is stdlib-only.
-* :mod:`ctx.term.composer` — a neutral text composer: wrapping, a caret, and a
-  paged window; :class:`ctx.term.composer.Composer` holds the editable buffer.
+* :mod:`ctx.term.layout` — flex/grid rectangle allocation in cells; hosts
+  paint each widget into the rectangle they are given.
+* :mod:`ctx.term.composer` — a neutral text composer: wrapping, a caret,
+  built-in scrolling for large buffers, and a paged window;
+  :class:`ctx.term.composer.Composer` holds the editable buffer.
 * :mod:`ctx.term.menu` — a neutral picker menu: items, a scrolling window, and
   three-column rows; :class:`ctx.term.menu.Menu` holds the selection and query.
 * :mod:`ctx.term.viewport` — a block viewport: the row cache, the scroll
@@ -46,6 +49,7 @@ __all__ = [
     "html",
     "keys",
     "latex",
+    "layout",
     "markdown",
     "menu",
     "terminal",

@@ -7,7 +7,9 @@ structure that reads badly on one line:
 * matrices / arrays — one terminal row per matrix row, columns padded to a
   shared width and wrapped in the environment's own bracket shape;
 * ``cases`` — an expression/condition table behind a left brace;
-* ``aligned``/``align``/``split``/``eqnarray`` — rows aligned on their ``&``.
+* ``aligned``/``align``/``split``/``eqnarray`` — rows aligned on their ``&``;
+* radicals — ``\\sqrt{...}`` / ``\\sqrt[n]{...}`` drawn with a vinculum over
+  the radicand (inline ``$\\sqrt{x}$`` stays the compact ``√(x)`` form).
 
 :func:`render_display` returns the grid lines, or ``None`` when the block is
 better rendered inline (a lone fraction, a sum, prose, ...).
@@ -23,8 +25,8 @@ import re
 
 from ctx.term import ansi
 
-from .boxes import Box, _centre, binomial_box, frac_box, hbox, text_box
-from .convert import _convert_math_impl
+from .boxes import Box, _centre, binomial_box, frac_box, hbox, sqrt_box, text_box
+from .convert import _convert_math_impl, _root_prefix
 from .symbols import (
     ANSI_ITALIC,
     ANSI_RESET,
@@ -34,7 +36,7 @@ from .symbols import (
     RELATION_CHARS,
     SYMBOL_STYLE,
 )
-from .tex import _ROW_SEP_RE, _balanced_groups
+from .tex import _ROW_SEP_RE, _balanced_groups, _read_bracket
 
 #: Joins the rows of one display grid. Never survives into rendered output.
 DISPLAY_BREAK = "\x00mathbr\x00"
@@ -309,9 +311,11 @@ def _render_aligned(body: str) -> list[str] | None:
 def _expression_box(tex: str) -> Box:
     """Typeset an expression as a baseline-aligned row of 2D boxes.
 
-    Top-level ``\\frac``/``\\binom`` (depth 0) are stacked; a fraction nested
-    inside ``\\sqrt{...}`` or a script stays linear, where a stack would break
-    the one-row contract of its container. ``\\sum``-style limits stack only
+    Top-level ``\\frac``/``\\binom`` (depth 0) are stacked, and ``\\sqrt``
+    draws its vinculum over a radicand box — a fraction inside a radical
+    therefore stacks inside it. A fraction nested inside a script stays
+    linear, where a stack would break the one-row contract of its container.
+    ``\\sum``-style limits stack only
     when the operator is the *last* atom of the expression — mid-expression
     limits stay inline (``∑ᵢ₌₁ⁿ``) so surrounding text keeps one baseline.
     """
@@ -355,6 +359,32 @@ def _expression_box(tex: str) -> Box:
                         pieces.append(frac_box(num_box, den_box))
                     else:
                         pieces.append(binomial_box(num_box, den_box))
+                    i = end
+                    continue
+            if name == "sqrt":
+                k = j
+                while k < n and tex[k] in " \t\n":
+                    k += 1
+                root: str | None = None
+                if k < n and tex[k] == "[":
+                    bracket = _read_bracket(tex, k)
+                    if bracket is not None:
+                        root, k = bracket
+                        while k < n and tex[k] in " \t\n":
+                            k += 1
+                arg = _read_arg(tex, k)
+                if arg is not None:
+                    radicand, end = arg
+                    flush()
+                    # The index sits in the notch as plain text: strip any
+                    # SGR the superscript fallback may have added, which
+                    # would inflate the box width measured in characters.
+                    index = (
+                        re.sub(r"\x1b\[[0-9;]*m", "", _root_prefix(_convert_math_impl(root)))
+                        if root is not None
+                        else ""
+                    )
+                    pieces.append(sqrt_box(_expression_box(radicand), index))
                     i = end
                     continue
             if name in _LIMIT_OPS:

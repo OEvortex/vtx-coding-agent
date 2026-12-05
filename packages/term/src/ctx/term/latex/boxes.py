@@ -237,6 +237,44 @@ def binomial_box(top: Box, bottom: Box, parens: bool = True) -> Box:
     return delimited_box(stack)
 
 
+#: The radical vinculum — U+203E overline, drawn over the radicand only.
+_VINCULUM = "‾"
+
+
+def sqrt_box(body: Box, index: str = "") -> Box:
+    """``\\sqrt{body}`` / ``\\sqrt[index]{body}`` as a cell grid.
+
+    The vinculum runs over the radicand on its own top row, the radical sign
+    occupies the column left of the body (``√`` on the body's first row, ``│``
+    below it when the body stacks — a fraction, say), and a root index sits
+    in the notch above the sign, superscript-style:
+
+    ``\\sqrt{x+1}``::
+
+         ‾‾‾
+        √x + 1   (spaces shown; padding is NBSP)
+
+    ``\\sqrt[3]{\\frac{a}{b}}`` keeps the fraction stacked inside, and the
+    result's baseline is the body's baseline shifted down by the vinculum
+    row, so ``y + \\sqrt{x}`` aligns on one shared baseline in an hbox.
+    """
+    index = index.strip()
+    index_w = len(index)
+    width = max(body.width, 1)
+    top = index + _NBSP + _VINCULUM * width
+    lines = [top]
+    for r, line in enumerate(body.lines):
+        sign = "√" if r == 0 else "│"
+        lines.append(_NBSP * index_w + sign + _pad_right(line, width))
+    if body.height == 0:
+        lines.append(_NBSP * index_w + "√" + _NBSP * width)
+    return Box(lines, body.baseline + 1)
+
+
+#: Alias matching the TeX name for the construct.
+radical_box = sqrt_box
+
+
 def align_box(rows: list[list[Box]]) -> Box:
     """``&``-alignment columns: cells in a column share one width.
 

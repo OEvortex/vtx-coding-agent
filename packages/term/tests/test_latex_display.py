@@ -83,6 +83,38 @@ class TestInlineFallback:
         assert render_display("E = mc^2") is None
 
 
+class TestSqrtDisplay:
+    def test_radical_draws_a_vinculum(self):
+        assert grid(r"\sqrt{x+1}") == [" ‾‾‾", "√x+1"]
+
+    def test_root_index_sits_in_the_notch(self):
+        assert grid(r"\sqrt[3]{x}") == ["³ ‾", " √x"]
+        assert grid(r"\sqrt[10]{x}") == ["¹⁰ ‾", "  √x"]
+        assert grid(r"\sqrt[n]{x}") == ["ⁿ ‾", " √x"]
+
+    def test_radical_aligns_on_the_baseline(self):
+        assert grid(r"y + \sqrt{x}") == ["     ‾", "y + √x"]
+
+    def test_fraction_stacks_inside_the_radical(self):
+        assert grid(r"\sqrt{\frac{a}{b}}") == [" ‾", "√a", "│─", "│b"]
+
+    def test_radical_stacks_inside_a_fraction(self):
+        assert grid(r"\frac{\sqrt{x}}{2}") == [" ‾", "√x", "──", "2"]
+
+    def test_display_block_in_markdown(self):
+        rows = rows_of(r"$$\sqrt{x+1}$$")
+        assert rows == [" ‾‾‾", "√x+1"]
+
+    def test_inline_radical_stays_compact(self):
+        rows = rows_of(r"see $\sqrt{x+1}$ inline")
+        joined = "\n".join(rows)
+        assert "√(x+1)" in joined
+        assert "‾" not in joined
+
+    def test_bare_sqrt_without_argument_is_not_a_grid(self):
+        assert render_display(r"\sqrt") is None
+
+
 class TestMarkdownIntegration:
     def test_matrix_keeps_its_rows(self):
         text = "$$\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}$$"
@@ -193,6 +225,23 @@ class TestBoxModel:
         lines = [line.replace(" ", " ").rstrip() for line in box.lines]
         assert lines[0].startswith("a") and lines[1].startswith("c")
         assert len(box.lines) == 2
+
+    def test_sqrt_box_vinculum_and_baseline(self):
+        from ctx.term.latex.boxes import sqrt_box, text_box
+
+        box = sqrt_box(text_box("x + 1"))
+        lines = [line.replace("\u00a0", " ") for line in box.lines]
+        assert lines == [" ‾‾‾‾‾", "√x + 1"]
+        assert box.baseline == 1
+        assert box.height == 2
+
+    def test_sqrt_box_with_index_and_stacked_body(self):
+        from ctx.term.latex.boxes import frac_box, sqrt_box, text_box
+
+        box = sqrt_box(frac_box(text_box("a"), text_box("b")), "3")
+        lines = [line.replace("\u00a0", " ") for line in box.lines]
+        assert lines == ["3 ‾", " √a", " │─", " │b"]
+        assert box.baseline == 2
 
     def test_vbox_stacks_with_gap(self):
         from ctx.term.latex.boxes import text_box, vbox

@@ -55,9 +55,11 @@ def strip_ansi(text: str) -> str:
 #: Cells a tab advances to, the terminal's default tab stop.
 TAB_CELLS = 8
 
-#: Code points that take no cell at all: joiners, zero-width spaces and the
-#: byte-order mark. Counted as one, each one shifts the rest of the row left.
-_ZERO_WIDTH = frozenset({0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF})
+#: Code points that take no cell at all: joiners, zero-width spaces, the
+#: byte-order mark and the keycap enclosing mark (``1`` + VS16 + U+20E3 is
+#: two cells, not three). Counted as one, each one shifts the rest of the
+#: row left.
+_ZERO_WIDTH = frozenset({0x200B, 0x200C, 0x200D, 0x2060, 0x20E3, 0xFEFF})
 #: Variation selectors: 15 asks for text presentation, 16 for emoji (2 cells).
 _VS15 = 0xFE0E
 _VS16 = 0xFE0F
@@ -119,7 +121,8 @@ def char_width(ch: str) -> int:
         # above that line and are ambiguous-width, which is why the fast path
         # cannot reach 0x0300.
         return 1
-    if code in _ZERO_WIDTH or _VS15 <= code <= _VS16:
+    if code in _ZERO_WIDTH or _VS15 <= code <= _VS16 or 0x1F3FB <= code <= 0x1F3FF:
+        # Skin-tone modifiers ride on the previous glyph's cells.
         return 0
     if unicodedata.combining(ch):
         # Combining marks cluster onto the previous cell wherever they live.
@@ -184,10 +187,15 @@ visible_width = width
 
 
 def clip(text: str, limit: int) -> str:
-    """Keep at most ``limit`` cells of styled text, cutting on a unit boundary."""
+    """Keep at most ``limit`` cells of styled text, cutting on a unit boundary.
+
+    The cut mirrors :func:`width` cell-for-cell (tabs, ZWJ sequences,
+    VS16), and any hyperlink or SGR style still open at the cut is closed,
+    so the discarded remainder cannot style whatever follows the clip.
+    """
     if limit <= 0:
         return ""
-    if "\x1b" not in text and text.isascii():
+    if "\x1b" not in text and "\t" not in text and text.isascii():
         return text if len(text) <= limit else text[:limit]
     if width(text) <= limit:
         # A row that already fits -- the common case when painting -- costs one
@@ -195,23 +203,57 @@ def clip(text: str, limit: int) -> str:
         return text
     out: list[str] = []
     used = 0
+    previous = 1
+    joined = False
+    in_link = False
+    styled = False
     i = 0
     n = len(text)
     while i < n:
         ch = text[i]
         if ch == "\x1b":
-            m = _ANSI_RE.match(text, i) or _OSC_RE.match(text, i)
+            m = _OSC_RE.match(text, i)
             if m:
-                out.append(m.group(0))
+                seq = m.group(0)
+                out.append(seq)
+                body = seq[2:-1] if seq.endswith("\x07") else seq[2:-2]
+                if body.startswith("8;;"):
+                    in_link = bool(body[3:])
                 i = m.end()
                 continue
-        cw = char_width(ch)
-        if used + cw > limit:
+            m = _ANSI_RE.match(text, i)
+            if m:
+                seq = m.group(0)
+                out.append(seq)
+                if seq.endswith("m"):
+                    styled = seq != RESET
+                i = m.end()
+                continue
+        if ch == "\t":
+            cells = TAB_CELLS - (used % TAB_CELLS)
+            next_previous, next_joined = 1, False
+        elif ch == "\ufe0f":
+            cells = 1 if previous == 1 else 0
+            next_previous, next_joined = 2, False
+        elif ch == "\u200d":
+            cells = 0
+            next_previous, next_joined = 1, True
+        else:
+            cells = 0 if joined else char_width(ch)
+            next_previous = cells if cells else previous
+            next_joined = False
+        if used + cells > limit:
             break
         out.append(ch)
-        used += cw
+        used += cells
+        previous, joined = next_previous, next_joined
         i += 1
-    return "".join(out)
+    result = "".join(out)
+    if in_link:
+        result += "\x1b]8;;\x1b\\"
+    if styled:
+        result += RESET
+    return result
 
 
 def clip_ellipsis(text: str, limit: int) -> str:
@@ -334,6 +376,59 @@ def pad(text: str, target: int) -> str:
     return text + " " * missing
 
 
+def fit_widths(widths: list[int], available: int, *, minimum: int = 3) -> list[int] | None:
+    """Shrink *widths* into *available* cells by leveling the widest down.
+
+    The widest column loses cells first (the first such column on a
+    tie), so a dominant prose column absorbs nearly all the shrink
+    before narrow columns are touched. Every column keeps at least
+    ``min(minimum, width)`` cells (an empty column counts as one), and
+    no column grows past its natural width. Returns ``None`` when even
+    those floors do not fit, so callers can switch layout instead of
+    overflowing the row.
+    """
+    natural = [max(1, w) for w in widths]
+    if not natural:
+        return []
+    floors = [min(minimum, w) for w in natural]
+    if available < sum(floors):
+        return None
+    if sum(natural) <= available:
+        return natural
+    # Level-by-level widest-first decrement: same result as removing one
+    # cell at a time from the widest column, without paying a scan per
+    # cell on very wide tables.
+    out = list(natural)
+    by_level: dict[int, list[int]] = {}
+    for index, w in enumerate(out):
+        if w > floors[index]:
+            by_level.setdefault(w, []).append(index)
+    levels = sorted(by_level, reverse=True)
+    active: list[int] = []
+    remaining = sum(natural) - available
+    for position, level in enumerate(levels):
+        active.extend(by_level[level])
+        active.sort()
+        target = levels[position + 1] if position + 1 < len(levels) else minimum
+        target = max(target, minimum)
+        span = level - target
+        if span <= 0:
+            continue
+        capacity = span * len(active)
+        if remaining > capacity:
+            for index in active:
+                out[index] -= span
+            remaining -= capacity
+            continue
+        rounds, rest = divmod(remaining, len(active))
+        for index in active:
+            out[index] -= rounds
+        for index in active[:rest]:
+            out[index] -= 1
+        break
+    return out
+
+
 # -- wrapping ----------------------------------------------------------------
 
 
@@ -366,30 +461,30 @@ def _wrap_paragraph(paragraph: str, limit: int) -> list[str]:
         nonlocal cur, cur_w, word, word_w
         if not word:
             return
-        need = word_w + (1 if cur_w else 0)
-        if cur_w and cur_w + need > limit:
+        if cur_w and cur_w + 1 + word_w > limit:
             rows.append("".join(cur))
             cur = list(active)
             cur_w = 0
-            if cur_w + word_w > limit:
-                # A single unbreakable word wider than the row.  The word may
-                # already hold escape sequences, which have no width and must
-                # not be measured as characters.
-                for piece in word:
-                    if piece.startswith("\x1b"):
-                        cur.append(piece)
-                        continue
-                    cw = char_width(piece)
-                    if cw and cur_w + cw > limit:
-                        rows.append("".join(cur))
-                        cur = list(active)
-                        cur_w = 0
+        if cur_w + word_w > limit:
+            # A single unbreakable word wider than the row, whether or not
+            # the row already held something. The word may already hold
+            # escape sequences, which have no width and must not be
+            # measured as characters.
+            for piece in word:
+                if piece.startswith("\x1b"):
                     cur.append(piece)
-                    cur_w += cw
-                word.clear()
-                word_w = 0
-                return
-        elif cur_w:
+                    continue
+                cw = char_width(piece)
+                if cw and cur_w + cw > limit:
+                    rows.append("".join(cur))
+                    cur = list(active)
+                    cur_w = 0
+                cur.append(piece)
+                cur_w += cw
+            word.clear()
+            word_w = 0
+            return
+        if cur_w:
             cur.append(" ")
             cur_w += 1
         cur.extend(word)

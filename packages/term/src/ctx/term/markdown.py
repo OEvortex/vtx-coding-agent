@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from functools import lru_cache
+from html import unescape as _unescape
 from typing import Any
 
 from ctx.term import ansi, cache
@@ -20,7 +21,13 @@ _RULE_RE = re.compile(r"^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$")
 _QUOTE_RE = re.compile(r"^ {0,3}>[ ]?(.*)$")
 _BULLET_RE = re.compile(r"^([ \t]*)([-*+•])[ \t]+(.*)$")
 _ORDERED_RE = re.compile(r"^([ \t]*)(\d{1,3})[.)][ \t]+(.*)$")
-_TABLE_SEP_RE = re.compile(r"^[ \t]*\|?[ \t]*:?-{2,}:?[ \t]*(\|[ \t]*:?-{2,}:?[ \t]*)*\|?[ \t]*$")
+_TABLE_SEP_RE = re.compile(r"^[ \t]*\|?[ \t]*:?-{1,}:?[ \t]*(\|[ \t]*:?-{1,}:?[ \t]*)*\|?[ \t]*$")
+_SETEXT_RE = re.compile(r"^ {0,3}(=+|-+)[ \t]*$")
+_ENTITY_RE = re.compile(r"&(?:#[0-9]+|#x[0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]{1,31});")
+_HTML_TAG_RE = re.compile(r"</?[A-Za-z][^>\n]*>")
+#: A same-line inline-math span, or a code span (left alone) -- used to keep
+#: a bare ``|`` inside math (the divides symbol) out of table splitting.
+_MATH_TOKEN_RE = re.compile(r"(`+)[^\n]*?\1|(?<!\\)\$[^$\n]+\$|\\\([^\n]*?\\\)")
 _TASK_RE = re.compile(r"^\[(?P<mark>[ xX])\][ \t]+(?P<body>.*)$")
 _BR_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
 _HR_HTML_RE = re.compile(r"^<hr\s*/?>$", re.IGNORECASE)
@@ -90,6 +97,63 @@ def _bracket_matches(text: str) -> dict[int, int]:
     return matches
 
 
+def _markup_tag_end(text: str, i: int) -> int | None:
+    """End of the raw HTML tag/comment at *i*, or ``None``.
+
+    Angle-bracket autolinks (``<https://…>``) are not tags; returning
+    ``None`` there lets the autolink branch handle the URL.
+    """
+    if text.startswith("<!--", i):
+        end = text.find("-->", i + 4)
+        return end + 3 if end != -1 else None
+    m = _HTML_TAG_RE.match(text, i)
+    if not m:
+        return None
+    inner = m.group(0)[1:].lstrip("/")
+    if inner.lower().startswith(("http://", "https://")):
+        return None
+    return m.end()
+
+
+def _emphasis_span_end(text: str, i: int, dead: set[str]) -> int | None:
+    """End of the emphasis/strike span ``_inline_impl`` would open at *i*.
+
+    Mirrors that parser's eligibility rules so table splitting keeps a
+    span's pipes inside its cell exactly when the rendered cell would
+    style the span. *dead* holds single markers with no closer left in
+    *text*, the same short-circuit the inline parser uses.
+    """
+    if text.startswith("**", i) or text.startswith("__", i):
+        mark = text[i : i + 2]
+        end = text.find(mark, i + 2)
+        return end + 2 if end > i + 2 else None
+    if text.startswith("~~", i):
+        end = text.find("~~", i + 2)
+        return end + 2 if end > i + 2 else None
+    ch = text[i]
+    if ch not in "*_" or ch in dead:
+        return None
+    n = len(text)
+    if i + 1 >= n or text[i + 1] in " \t":
+        return None
+    if ch == "_" and i > 0 and (text[i - 1].isalnum() or text[i - 1] == "_"):
+        return None
+    found = -1
+    end = text.find(ch, i + 1)
+    while end != -1:
+        if not text[end - 1].isspace():
+            if ch == "_" and end + 1 < n and (text[end + 1].isalnum() or text[end + 1] == "_"):
+                end = text.find(ch, end + 1)
+                continue
+            found = end
+            break
+        end = text.find(ch, end + 1)
+    if found == -1:
+        dead.add(ch)
+        return None
+    return found + 1 if found > i + 1 else None
+
+
 def _inline(text: str) -> str:
     """Inline markdown to ANSI, memoized per paint generation.
 
@@ -120,6 +184,16 @@ def _inline_impl(text: str) -> str:
     dead_emphasis: set[str] = set()
     while i < n:
         ch = text[i]
+        if ch == "\x1b":
+            # Source text never carries escapes of its own; drop any it
+            # arrived with instead of letting them style the transcript.
+            m = ansi._OSC_RE.match(text, i) or ansi._ANSI_RE.match(text, i)
+            i = m.end() if m else i + 1
+            continue
+        if text.startswith(_BR_LINE, i):
+            out.append("\n")
+            i += len(_BR_LINE)
+            continue
         if ch == "\\" and i + 1 < n and text[i + 1] in "\\`*_{}[]()#+-.!|>~":
             out.append(text[i + 1])
             i += 2
@@ -132,7 +206,7 @@ def _inline_impl(text: str) -> str:
             ticks = text[i:tick_end]
             end = text.find(ticks, tick_end)
             if end != -1:
-                code = text[tick_end:end]
+                code = ansi.strip_ansi(text[tick_end:end]).replace("\x1b", "")
                 if len(code) >= 2 and code[0] == " " and code[-1] == " ":
                     code = code[1:-1]
                 out.append(f"{t.inline_code_open}{code}{t.inline_code_close}")
@@ -145,7 +219,10 @@ def _inline_impl(text: str) -> str:
                 if dest is not None:
                     url, after = dest
                     if after < n and text[after] == ")":
-                        alt = text[i + 2 : close].strip() or "image"
+                        alt = (
+                            ansi.strip_ansi(text[i + 2 : close]).replace("\x1b", "").strip()
+                            or "image"
+                        )
                         out.append(f"{t.dim_style}image: {alt}{ansi.RESET}")
                         i = after + 1
                         continue
@@ -161,6 +238,18 @@ def _inline_impl(text: str) -> str:
                         out.append(ansi.osc8(url, link))
                         i = after + 1
                         continue
+        if ch == "&":
+            m = _ENTITY_RE.match(text, i)
+            if m:
+                out.append(_unescape(m.group(0)))
+                i = m.end()
+                continue
+        if ch == "<":
+            tag_end = _markup_tag_end(text, i)
+            if tag_end is not None:
+                # Raw HTML passes through as its inner text, tags dropped.
+                i = tag_end
+                continue
         if text.startswith("**", i) or text.startswith("__", i):
             mark = text[i : i + 2]
             end = text.find(mark, i + 2)
@@ -293,11 +382,11 @@ def _ordered(indent: int, number: str, body: str, cols: int) -> list[str]:
     return out
 
 
-def _quote_block(lines_in: list[str], cols: int) -> list[str]:
+def _quote_block(lines_in: list[str], cols: int, *, streaming: bool = False) -> list[str]:
     """Render quoted content with a dim rail, supporting nested markdown."""
     rail = f"{ansi.dim()}│ {ansi.RESET}"
     inner_width = max(1, cols - 2)
-    inner = render("\n".join(lines_in), inner_width)
+    inner = render("\n".join(lines_in), inner_width, streaming=streaming)
     if not inner:
         return [rail.rstrip()]
     return [f"{rail}{r}" if r else rail.rstrip() for r in inner]
@@ -329,45 +418,6 @@ def _table_alignments(sep_line: str, columns: int) -> list[str]:
     return aligns
 
 
-def _shrunk_widths(widths: list[int], excess: int) -> list[int]:
-    """*widths* leveled down by *excess* cells in total, never below 3 a column.
-
-    The same result as repeatedly decrementing the widest column (the first
-    such column on a tie), but computed level by level: a wide table used to
-    pay one ``max()`` scan per excess cell, every render of every frame.
-    """
-    out = list(widths)
-    if excess <= 0:
-        return out
-    by_level: dict[int, list[int]] = {}
-    for index, width in enumerate(out):
-        if width > 3:
-            by_level.setdefault(width, []).append(index)
-    levels = sorted(by_level, reverse=True)
-    active: list[int] = []
-    remaining = excess
-    for position, level in enumerate(levels):
-        active.extend(by_level[level])
-        active.sort()
-        target = levels[position + 1] if position + 1 < len(levels) else 3
-        span = level - target
-        if span <= 0:
-            continue
-        capacity = span * len(active)
-        if remaining > capacity:
-            for index in active:
-                out[index] -= span
-            remaining -= capacity
-            continue
-        rounds, rest = divmod(remaining, len(active))
-        for index in active:
-            out[index] -= rounds
-        for index in active[:rest]:
-            out[index] -= 1
-        break
-    return out
-
-
 def _align_cell(text: str, width: int, align: str) -> str:
     pad = max(0, width - ansi.width(text))
     if align == "right":
@@ -378,10 +428,35 @@ def _align_cell(text: str, width: int, align: str) -> str:
     return text + " " * pad
 
 
-def _render_table(rows: list[list[str]], sep_line: str | None, cols: int) -> list[str]:
-    """Render a markdown table with alignment and width-aware shrinking."""
+def _styled_segments(cell: str) -> list[str]:
+    """One raw cell as styled lines: ``<br>`` splits, tabs expand in-cell.
+
+    Tabs are expanded here, relative to the cell, because the terminal's
+    own tab stops are row-absolute and would tear the column alignment.
+    Only spaces/tabs are stripped at the edges, so NBSP padding survives.
+    """
+    segments = []
+    for part in cell.split(_BR_LINE):
+        part = part.strip(" \t")
+        segments.append(_inline(part.expandtabs(ansi.TAB_CELLS)))
+    return segments or [""]
+
+
+def _render_table(
+    rows: list[list[str]], sep_line: str | None, cols: int, *, streaming: bool = False
+) -> list[str]:
+    """Render a markdown table with alignment and width-aware shrinking.
+
+    Columns shrink to fit the terminal -- widest first -- and cell text
+    wraps onto continuation lines within its column, as in GitHub/VS Code
+    markdown previews, so no content is lost to ellipsis. Below minimum
+    column widths the separators tighten, and below even that cells
+    stack. While *streaming*, column widths come from the header row
+    alone so they stop moving as body rows arrive.
+    """
     if not rows:
         return []
+    cols = max(1, cols)
     # The separator (or, failing that, the header row) fixes the column
     # count, as in GFM. A stray unescaped ``|`` inside a cell -- common in
     # generated text like ``label | description | metadata`` -- is content
@@ -391,30 +466,89 @@ def _render_table(rows: list[list[str]], sep_line: str | None, cols: int) -> lis
     normalized: list[list[str]] = []
     for r in rows:
         if len(r) > columns:
-            r = [*r[: columns - 1], " | ".join(c.strip() for c in r[columns - 1 :])]
+            r = [*r[: columns - 1], " | ".join(c.strip(" \t") for c in r[columns - 1 :])]
         normalized.append(list(r) + [""] * (columns - len(r)))
     aligns = _table_alignments(sep_line or "", columns)
-    cells = [[_inline(c.strip()) for c in r] for r in normalized]
-    widths = [0] * columns
-    for r in cells:
-        for i, c in enumerate(r):
-            widths[i] = max(widths[i], ansi.width(c))
-    sep = f" {ansi.dim()}│{ansi.RESET} "
-    total = sum(widths) + ansi.width(sep) * (columns - 1)
-    if total > cols:
-        widths = _shrunk_widths(widths, total - cols)
+    # styled[row][column] is the list of <br>-separated styled segments.
+    styled = [[_styled_segments(c) for c in r] for r in normalized]
+    natural = [1] * columns
+    for r in styled:
+        for i, segments in enumerate(r):
+            natural[i] = max(natural[i], max((ansi.width(s) for s in segments), default=0))
+    if streaming:
+        weights = [
+            max(1, max((ansi.width(s) for s in segments), default=0)) for segments in styled[0]
+        ]
+    else:
+        weights = natural
+
+    def cell_lines(segments: list[str], width: int) -> list[str]:
+        lines: list[str] = []
+        for s in segments:
+            lines.extend(ansi.wrap_cached(s, width) or [""])
+        return lines or [""]
+
+    def emit(
+        index: int, lines_per_cell: list[list[str]], sep: str, widths: list[int]
+    ) -> list[str]:
+        height = max((len(lines) for lines in lines_per_cell), default=1)
+        made: list[str] = []
+        for line_no in range(height):
+            parts = []
+            for i, lines in enumerate(lines_per_cell):
+                text = lines[line_no] if line_no < len(lines) else ""
+                cell = _align_cell(text, widths[i], aligns[i] if i < len(aligns) else "left")
+                if index == 0:
+                    cell = f"{ansi.BOLD}{cell}{ansi.DIM_OFF}"
+                parts.append(cell)
+            made.append(sep.join(parts))
+        return made
+
+    sep_wide = f" {ansi.dim()}│{ansi.RESET} "
+    avail_wide = cols - ansi.width(sep_wide) * (columns - 1)
+    widths = ansi.fit_widths(weights, avail_wide, minimum=3)
     out: list[str] = []
-    for index, r in enumerate(cells):
-        parts = []
-        for i, c in enumerate(r):
-            cell = ansi.clip_ellipsis(c, widths[i]) if ansi.width(c) > widths[i] else c
-            cell = _align_cell(cell, widths[i], aligns[i] if i < len(aligns) else "left")
+    if widths is not None:
+        for index, r in enumerate(styled):
+            lines = [cell_lines(segments, widths[i]) for i, segments in enumerate(r)]
+            out.extend(emit(index, lines, sep_wide, widths))
             if index == 0:
-                cell = f"{ansi.BOLD}{cell}{ansi.DIM_OFF}"
-            parts.append(cell)
-        out.append(sep.join(parts))
-        if index == 0:
-            rule = f"{ansi.dim()}─┼─{ansi.RESET}".join(ansi.repeat("─", w) for w in widths)
+                rule = f"{ansi.dim()}─┼─{ansi.RESET}".join(ansi.repeat("─", w) for w in widths)
+                out.append(rule)
+        return out
+
+    # Below minimum column widths: tighten the separator first, and
+    # stack cells when not even 1-cell columns fit side by side.
+    sep_tight = f"{ansi.dim()}│{ansi.RESET}"
+    tight = False
+    if avail_wide >= columns:
+        sep, avail = sep_wide, avail_wide
+        wrap_widths = ansi.fit_widths(weights, avail, minimum=1)
+    else:
+        avail = cols - (columns - 1)
+        sep, tight = sep_tight, True
+        wrap_widths = ansi.fit_widths(weights, avail, minimum=1) if avail >= columns else None
+    if wrap_widths is not None:
+        joiner = "┼" if tight else "─┼─"
+        for index, r in enumerate(styled):
+            lines = [cell_lines(segments, wrap_widths[i]) for i, segments in enumerate(r)]
+            out.extend(emit(index, lines, sep, wrap_widths))
+            if index == 0:
+                rule = f"{ansi.dim()}{joiner}{ansi.RESET}".join(
+                    ansi.repeat("─", w) for w in wrap_widths
+                )
+                out.append(rule)
+        return out
+
+    rule = f"{ansi.dim()}{ansi.repeat('─', cols)}{ansi.RESET}"
+    for index, r in enumerate(styled):
+        for i, segments in enumerate(r):
+            for text in cell_lines(segments, cols):
+                cell = _align_cell(text, cols, aligns[i] if i < len(aligns) else "left")
+                if index == 0:
+                    cell = f"{ansi.BOLD}{cell}{ansi.DIM_OFF}"
+                out.append(cell)
+        if index < len(styled) - 1:
             out.append(rule)
     return out
 
@@ -422,29 +556,34 @@ def _render_table(rows: list[list[str]], sep_line: str | None, cols: int) -> lis
 def _split_row(line: str) -> list[str]:
     """Split a table row on separator pipes only.
 
-    A pipe escaped as ``\\|`` or inside an inline code span is cell
-    content, not a separator: ``_inline`` later unescapes ``\\|`` to
-    ``|`` and styles the code span.
+    A pipe escaped as ``\\|`` or inside an inline code span, link or
+    image, emphasis span, autolink, or raw HTML tag is cell content,
+    not a separator: ``_inline`` later unescapes ``\\|`` to ``|`` and
+    styles the span. Construct recognition mirrors ``_inline_impl``,
+    so splitting and rendering agree on what belongs to a cell.
     """
     body = line.strip()
-    if "`" not in body and "\\" not in body:
+    if "http" not in body and not any(c in body for c in "`\\[*_~<"):
         if body.startswith("|"):
             body = body[1:]
         if body.endswith("|"):
             body = body[:-1]
         return body.split("|")
+    brackets = _bracket_matches(body) if "[" in body else {}
+    dead_emphasis: set[str] = set()
     cells: list[str] = []
     current: list[str] = []
     trailing_separator = False
     i = 0
-    while i < len(body):
+    n = len(body)
+    while i < n:
         ch = body[i]
-        if ch == "\\" and i + 1 < len(body):
+        if ch == "\\" and i + 1 < n:
             current.append(body[i : i + 2])
             i += 2
         elif ch == "`":
             tick_end = i
-            while tick_end < len(body) and body[tick_end] == "`":
+            while tick_end < n and body[tick_end] == "`":
                 tick_end += 1
             ticks = body[i:tick_end]
             end = body.find(ticks, tick_end)
@@ -453,8 +592,35 @@ def _split_row(line: str) -> list[str]:
                 i = tick_end
             else:
                 end += len(ticks)
-                current.append(body[i:end])
+                # At table level ``\|`` is the escaped-pipe form even in
+                # code spans; the backslash is not part of the content.
+                current.append(body[i:end].replace("\\|", "|"))
                 i = end
+        elif ch == "<" and (tag_end := _markup_tag_end(body, i)) is not None:
+            current.append(body[i:tag_end])
+            i = tag_end
+        elif ch == "[":
+            close = brackets.get(i)
+            dest = None
+            if close is not None and close + 1 < n and body[close + 1] == "(":
+                dest = _link_destination(body, close + 2)
+            if dest is not None and dest[1] < n and body[dest[1]] == ")":
+                current.append(body[i : dest[1] + 1])
+                i = dest[1] + 1
+            else:
+                current.append(ch)
+                i += 1
+        elif ch in "*_~" and (span_end := _emphasis_span_end(body, i, dead_emphasis)) is not None:
+            current.append(body[i:span_end])
+            i = span_end
+        elif (body.startswith("http://", i) or body.startswith("https://", i)) and (
+            i == 0 or not (body[i - 1].isalnum() or body[i - 1] in "_[(")
+        ):
+            j = i
+            while j < n and body[j] not in " \t\n<>\"'":
+                j += 1
+            current.append(body[i:j])
+            i = j
         elif ch == "|":
             cells.append("".join(current))
             current = []
@@ -504,11 +670,95 @@ def _replace_html_breaks(line: str) -> str:
     return "".join(out)
 
 
-def render(text: str, cols: int) -> list[str]:
+def _protect_math_pipes(text: str) -> str:
+    """Turn bare ``|`` inside same-line inline math into the divides mark.
+
+    Inside ``$...$`` a pipe is the divides symbol, not a table-cell
+    separator, but LaTeX conversion strips the delimiters before table
+    splitting ever sees the line. Fenced code and code spans are left
+    alone.
+    """
+    out: list[str] = []
+    in_fence = False
+    fence_char = ""
+    fence_len = 0
+    for raw in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        fm = _FENCE_RE.match(raw)
+        if in_fence:
+            out.append(raw)
+            if (
+                fm
+                and fm.group("marker")[0] == fence_char
+                and len(fm.group("marker")) >= fence_len
+                and not fm.group("info").strip()
+            ):
+                in_fence = False
+            continue
+        if fm:
+            in_fence = True
+            fence_char = fm.group("marker")[0]
+            fence_len = len(fm.group("marker"))
+            out.append(raw)
+            continue
+        out.append(
+            _MATH_TOKEN_RE.sub(
+                lambda m: m.group(0) if m.group(1) else m.group(0).replace("|", "∣"), raw
+            )
+        )
+    return "\n".join(out)
+
+
+def _table_segments(table_rows: list[str]) -> list[list[str]]:
+    """Split collected table lines at each fresh header+separator pair.
+
+    Only the row right after a header is that table's separator; a
+    separator-shaped row later in the body is data, kept verbatim.
+    """
+    segments: list[list[str]] = []
+    current: list[str] = []
+    has_sep = False
+    for index, row in enumerate(table_rows):
+        is_sep = bool(_TABLE_SEP_RE.match(row))
+        if (
+            current
+            and has_sep
+            and not is_sep
+            and index + 1 < len(table_rows)
+            and _TABLE_SEP_RE.match(table_rows[index + 1])
+            and len(_split_row(row)) == len(_split_row(table_rows[index + 1]))
+        ):
+            segments.append(current)
+            current = [row]
+            has_sep = False
+            continue
+        current.append(row)
+        if is_sep and len(current) == 2:
+            has_sep = True
+    if current:
+        segments.append(current)
+    return segments
+
+
+def _table_indent(segment: list[str], cols: int) -> int:
+    """Common leading indent of a table's lines, capped to fit *cols*.
+
+    A table nested under a list item keeps the item's indent instead of
+    flushing to the margin.
+    """
+    indent = cols
+    for line in segment:
+        stripped = line.lstrip(" \t")
+        indent = min(indent, len(line[: len(line) - len(stripped)].expandtabs(4)))
+    return min(max(0, indent), 3, max(0, cols - 1))
+
+
+def render(text: str, cols: int, *, streaming: bool = False) -> list[str]:
     """Render markdown to styled rows (no gutter, no trailing blanks)."""
     # LaTeX math becomes Unicode before line splitting so multi-line
     # ``$$...$$`` blocks convert too; the helper leaves fenced code alone.
-    text = preprocess_latex(text)
+    # Math pipes are protected first: conversion strips the delimiters
+    # that mark them as content rather than cell separators.
+    text = preprocess_latex(_protect_math_pipes(text))
     rows: list[str] = []
     raw_lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     lines: list[str] = []
@@ -567,10 +817,29 @@ def render(text: str, cols: int) -> list[str]:
         nonlocal table_rows
         if not table_rows:
             return
-        sep_line = next((r for r in table_rows if _TABLE_SEP_RE.match(r)), None)
-        body = [r for r in table_rows if not _TABLE_SEP_RE.match(r)]
-        rows.extend(_render_table([_split_row(r) for r in body], sep_line, cols))
+        segments = _table_segments(table_rows)
         table_rows = []
+        for segment in segments:
+            sep_line = segment[1] if len(segment) > 1 and _TABLE_SEP_RE.match(segment[1]) else None
+            if sep_line is None or len(_split_row(segment[0])) != len(_split_row(sep_line)):
+                # Not a GFM table after all (no delimiter row where one
+                # belongs, or header/delimiter cell counts disagree):
+                # the lines are prose, pipes and all.
+                joined = " ".join(r.strip() for r in segment)
+                for chunk in joined.split(_BR_LINE):
+                    chunk = chunk.strip()
+                    if chunk:
+                        rows.extend(ansi.wrap_cached(_inline(chunk), cols) or [""])
+                    elif rows and rows[-1] != "":
+                        rows.append("")
+                continue
+            indent = _table_indent(segment, cols)
+            body = [segment[0], *segment[2:]]
+            rendered = _render_table(
+                [_split_row(r) for r in body], sep_line, max(1, cols - indent), streaming=streaming
+            )
+            prefix = " " * indent
+            rows.extend(prefix + r if r else r for r in rendered)
 
     while i < n:
         line = lines[i]
@@ -598,13 +867,31 @@ def render(text: str, cols: int) -> list[str]:
 
         stripped = line.strip()
         is_table_sep = bool(stripped and _TABLE_SEP_RE.match(line))
-        is_table_row = "|" in line and (
-            stripped.startswith("|")
-            or is_table_sep
-            or bool(table_rows)
-            or (i < n and _TABLE_SEP_RE.match(lines[i]))
+        # A table is broken by the beginning of another block-level
+        # structure, even when that line happens to contain a pipe; and
+        # it only starts at a header whose delimiter row matches its
+        # cell count -- a lone ``|``-prefixed line is prose, not a table.
+        starts_block = "|" in line and bool(
+            _FENCE_RE.match(line)
+            or _HEADING_RE.match(line)
+            or _QUOTE_RE.match(line)
+            or _BULLET_RE.match(line)
+            or _ORDERED_RE.match(line)
         )
-        if is_table_row and not _FENCE_RE.match(line):
+        is_table_row = (
+            not starts_block
+            and "|" in line
+            and (
+                is_table_sep
+                or bool(table_rows)
+                or (
+                    i < n
+                    and _TABLE_SEP_RE.match(lines[i])
+                    and len(_split_row(line)) == len(_split_row(lines[i]))
+                )
+            )
+        )
+        if is_table_row:
             if is_table_sep and not table_rows:
                 # Orphan separator without a header row; render as plain text.
                 flush_paragraph()
@@ -645,6 +932,24 @@ def render(text: str, cols: int) -> list[str]:
             rows.extend(ansi.wrap_cached(styled, cols))
             continue
 
+        sm = _SETEXT_RE.match(line)
+        if sm and paragraph:
+            # A paragraph underlined by ``===``/``---`` is a heading.
+            level = 1 if sm.group(1).startswith("=") else 2
+            joined = " ".join(x.strip() for x in paragraph)
+            paragraph = []
+            for chunk in joined.split(_BR_LINE):
+                chunk = chunk.strip()
+                if not chunk:
+                    continue
+                body = _inline(chunk)
+                if level == 1:
+                    body = f"{ansi.BOLD}{ansi.UNDERLINE}{body}{ansi.UNDERLINE_OFF}{ansi.DIM_OFF}"
+                else:
+                    body = f"{ansi.BOLD}{body}{ansi.DIM_OFF}"
+                rows.extend(ansi.wrap_cached(body, cols))
+            continue
+
         if _RULE_RE.match(line) or _HR_HTML_RE.match(line.strip()):
             flush_paragraph()
             rows.append(_rule(cols))
@@ -670,7 +975,7 @@ def render(text: str, cols: int) -> list[str]:
                 # Lazy continuation line.
                 quote_lines.append(nxt.strip())
                 i += 1
-            rows.extend(_quote_block(quote_lines, cols))
+            rows.extend(_quote_block(quote_lines, cols, streaming=streaming))
             continue
 
         bm = _BULLET_RE.match(line)
@@ -739,6 +1044,7 @@ def code_panel(body: list[str], language: str, cols: int) -> list[str]:
 
 
 def _panel_header(language: str, panel: int) -> str:
+    language = ansi.strip_ansi(language).replace("\x1b", "")
     label = ansi.clip(language, panel - 4) if language else ""
     if language and not label:
         label = "?"
@@ -833,6 +1139,7 @@ def _highlight_cached(line: str, t) -> str:
 
 
 def _highlight_impl(line: str, t) -> str:
+    line = ansi.strip_ansi(line).replace("\x1b", "")
     stripped = line.lstrip()
     indent = line[: len(line) - len(stripped)]
     if stripped.startswith(_COMMENT_PREFIXES):

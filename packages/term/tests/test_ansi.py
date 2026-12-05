@@ -26,6 +26,10 @@ class TestStripAndWidth:
     def test_combining_char_zero_width(self):
         assert ansi.char_width("́") == 0
 
+    def test_skin_tone_and_keycap_share_the_glyph_cell(self):
+        assert ansi.width("👍🏽") == 2
+        assert ansi.width("1️⃣") == 2
+
 
 class TestClip:
     def test_clip_plain(self):
@@ -44,6 +48,48 @@ class TestClip:
         assert ansi.clip_ellipsis("hi", 10) == "hi"
         assert ansi.clip_ellipsis("hello", 1) == "…"
 
+    def test_clip_closes_sgr_at_the_cut(self):
+        out = ansi.clip_ellipsis("\x1b[31mhello\x1b[0m", 4)
+        assert out.endswith(ansi.RESET) or out[:-1].endswith(ansi.RESET)
+        assert plain(out) == "hel…"
+
+    def test_clip_closes_hyperlink_at_the_cut(self):
+        out = ansi.clip_ellipsis(ansi.osc8("https://example.com", "long link text"), 5)
+        assert "\x1b]8;;\x1b\\" in out
+        assert out.index("\x1b]8;;\x1b\\") < out.index("…")
+        assert plain(out) == "long…"
+
+    def test_clip_ellipsis_tab_within_limit(self):
+        out = ansi.clip_ellipsis("a\tb", 3)
+        assert ansi.width(out) <= 3
+        assert plain(out).endswith("…")
+
+    def test_clip_zwj_sequence_is_one_glyph(self):
+        family = "👨‍👩‍👧‍👦"
+        out = ansi.clip(family * 3, 2)
+        assert ansi.width(out) == 2
+        assert out.count("👨") == 1
+
+
+class TestFitWidths:
+    def test_fits_without_shrinking(self):
+        assert ansi.fit_widths([4, 6], 20) == [4, 6]
+
+    def test_empty_column_counts_as_one(self):
+        assert ansi.fit_widths([0, 4], 10) == [1, 4]
+
+    def test_shrinks_widest_first_to_available(self):
+        out = ansi.fit_widths([25, 35], 27, minimum=3)
+        assert out is not None
+        assert sum(out) == 27
+        assert all(3 <= w <= n for w, n in zip(out, [25, 35], strict=True))
+        # Matches one-cell-at-a-time widest-first shrinking (first on ties).
+        assert ansi.fit_widths([12, 15, 130], 94, minimum=3) == [12, 15, 67]
+
+    def test_infeasible_floors_return_none(self):
+        assert ansi.fit_widths([10, 10, 10], 8, minimum=3) is None
+        assert ansi.fit_widths([10, 10], 5, minimum=1) == [2, 3]
+
 
 class TestPad:
     def test_pad_to_width(self):
@@ -57,6 +103,13 @@ class TestWrap:
     def test_wrap_words(self):
         rows = ansi.wrap("one two three four", 9)
         assert [plain(r) for r in rows] == ["one two", "three", "four"]
+
+    def test_wrap_hard_splits_overlong_first_word(self):
+        rows = ansi.wrap("abcdefghij", 3)
+        assert [plain(r) for r in rows] == ["abc", "def", "ghi", "j"]
+        styled = ansi.wrap("\x1b[31mabcdefghij\x1b[0m", 3)
+        assert [plain(r) for r in styled] == ["abc", "def", "ghi", "j"]
+        assert all(ansi.width(r) <= 3 for r in styled)
 
     def test_wrap_keeps_newlines(self):
         rows = ansi.wrap("a\nb", 10)

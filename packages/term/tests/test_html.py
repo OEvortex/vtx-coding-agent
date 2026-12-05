@@ -4,8 +4,8 @@ from ctx.term import ansi
 from ctx.term.html import CSS, HTML, b, link, mark, raw, render
 
 
-def plain_rows(html: str, cols: int = 80) -> list[str]:
-    return [ansi.strip_ansi(row) for row in render(html, cols)]
+def plain_rows(html: str, cols: int = 80, css: str = "") -> list[str]:
+    return [ansi.strip_ansi(row) for row in render(html, cols, css=css)]
 
 
 class TestHeadings:
@@ -162,6 +162,42 @@ class TestPreAndTable:
         text = "\n".join(rows)
         assert "alpha" in text
         assert max((ansi.width(row) for row in rows), default=0) <= 30
+
+    def test_table_wraps_long_cells_instead_of_clipping(self):
+        rows = render(
+            "<table><tr><th>long header one</th><th>long header two</th></tr>"
+            "<tr><td>alpha beta gamma delta epsilon zeta</td><td>short</td></tr></table>",
+            30,
+        )
+        text = "\n".join(ansi.strip_ansi(row) for row in rows)
+        assert "…" not in text
+        assert "epsilon zeta" in text
+        assert all(ansi.width(row) <= 30 for row in rows)
+
+    def test_table_wraps_below_minimum_width(self):
+        rows = render(
+            "<table><tr><th>Aaaa</th><th>Bbbb</th><th>Cccc</th><th>Dddd</th></tr>"
+            "<tr><td>1111</td><td>2222</td><td>3333</td><td>4444</td></tr></table>",
+            20,
+        )
+        assert all(ansi.width(row) <= 20 for row in rows)
+        assert "11" in "\n".join(ansi.strip_ansi(row) for row in rows)
+
+    def test_table_stacks_when_columns_cannot_fit(self):
+        header = "".join(f"<th>C{i}</th>" for i in range(13))
+        body = "".join(f"<td>{i}</td>" for i in range(13))
+        rows = render(f"<table><tr>{header}</tr><tr>{body}</tr></table>", 24)
+        assert all(ansi.width(row) <= 24 for row in rows)
+        text = "\n".join(ansi.strip_ansi(row) for row in rows)
+        assert "C12" in text
+
+    def test_table_own_padding_counts_toward_width(self):
+        rows = render(
+            "<table style='padding:0 4px'><tr><th>AAAAAAAAAA</th><th>BBBBBBBBBB</th></tr>"
+            "<tr><td>1111111111</td><td>2222222222</td></tr></table>",
+            24,
+        )
+        assert all(ansi.width(row) <= 24 for row in rows)
 
 
 class TestBoxModel:
@@ -359,3 +395,152 @@ class TestBuilders:
             assert "bogus" in str(error)
         else:
             raise AssertionError("expected ValueError")
+
+
+class TestFlexLayout:
+    def test_row_with_gap(self):
+        rows = plain_rows('<div style="display:flex; gap:2ch"><p>aa</p><p>bb</p></div>', 40)
+        assert rows == ["aa  bb"]
+
+    def test_flex_grow_fills_the_row(self):
+        rows = plain_rows(
+            '<div style="display:flex"><p style="flex-grow:1">a</p><p>b</p></div>', 40
+        )
+        assert rows[0].startswith("a")
+        assert rows[0].rstrip().endswith("b")
+        assert rows[0].index("b") == 39
+
+    def test_justify_space_between(self):
+        rows = plain_rows(
+            '<div style="display:flex; justify-content:space-between"><p>a</p><p>b</p></div>', 20
+        )
+        assert rows[0].index("b") == 19
+
+    def test_wrap_breaks_lines(self):
+        html = (
+            '<div style="display:flex; flex-wrap:wrap; gap:1ch">'
+            "<p>aaaaaaaa</p><p>bbbbbbbb</p><p>cccccccc</p></div>"
+        )
+        assert plain_rows(html, 20) == ["aaaaaaaa bbbbbbbb", "", "cccccccc"]
+
+    def test_item_rewraps_at_allocated_width(self):
+        html = '<div style="display:flex"><p style="flex-basis:5ch">aa bb cc dd</p><p>z</p></div>'
+        assert plain_rows(html, 20) == ["aa bbz", "cc dd"]
+
+    def test_column_direction(self):
+        rows = plain_rows(
+            '<div style="display:flex; flex-direction:column; gap:1"><p>a</p><p>b</p></div>', 40
+        )
+        assert rows == ["a", "", "b"]
+
+    def test_column_align_end(self):
+        rows = plain_rows(
+            '<div style="display:flex; flex-direction:column; align-items:flex-end">'
+            "<p>aa</p><p>b</p></div>",
+            20,
+        )
+        assert rows[0].endswith("aa") and rows[0].startswith(" ")
+        assert rows[1].endswith("b")
+
+    def test_css_class_flex_container(self):
+        rows = render(
+            '<div class="row"><p>aa</p><p>bb</p></div>',
+            40,
+            css=".row{display:flex; column-gap:1ch}",
+        )
+        assert [ansi.strip_ansi(row) for row in rows] == ["aa bb"]
+
+
+class TestGridLayout:
+    def test_fixed_tracks_and_column_gap(self):
+        html = (
+            '<div style="display:grid; grid-template-columns:6ch 6ch; column-gap:1ch">'
+            "<p>aa</p><p>bb</p><p>cc</p></div>"
+        )
+        assert plain_rows(html, 20) == ["aa     bb", "cc"]
+
+    def test_fr_tracks_share_the_width(self):
+        html = '<div style="display:grid; grid-template-columns:1fr 1fr"><p>a</p><p>b</p></div>'
+        rows = plain_rows(html, 20)
+        assert rows[0].index("b") == 10
+
+    def test_repeat_and_span(self):
+        html = (
+            '<div style="display:grid; grid-template-columns:repeat(3,5ch)">'
+            '<p style="grid-column:span 2">aa</p><p>b</p><p>c</p></div>'
+        )
+        rows = plain_rows(html, 20)
+        assert rows[0].index("b") == 10
+        assert rows[1] == "c"
+
+    def test_auto_track_sizes_to_content(self):
+        html = (
+            '<div style="display:grid; grid-template-columns:auto 1fr">'
+            "<p>longitem</p><p>b</p></div>"
+        )
+        assert plain_rows(html, 20) == ["longitemb"]
+
+
+class TestPseudoClasses:
+    def test_first_and_nth_child(self):
+        html = "<ul><li>one</li><li>two</li><li>three</li></ul>"
+        rows = render(html, 40, css="li:nth-child(2n){font-weight:bold}")
+        assert "\x1b[1m" not in rows[0]
+        assert "\x1b[1m" in rows[1]
+        assert "\x1b[1m" not in rows[2]
+
+    def test_last_of_type(self):
+        rows = render(
+            "<div><p>a</p><p>b</p></div>", 40, css="div p:last-of-type{font-style:italic}"
+        )
+        joined = "".join(rows)
+        assert "\x1b[3mb" in joined
+
+    def test_not_and_hover(self):
+        rows = render(
+            '<p class="a">x</p><p class="b">y</p>',
+            40,
+            css="p:not(.a){color:red} p:hover{color:blue}",
+        )
+        joined = "".join(rows)
+        assert "\x1b[38;2;255;107;107m" in joined  # red, via :not
+        assert "\x1b[38;2;92;156;255m" not in joined  # blue, :hover never matches
+
+    def test_child_combinator(self):
+        html = "<div><section><p>deep</p></section><p>direct</p></div>"
+        rows = render(html, 40, css="div > p{font-weight:bold}")
+        bold_rows = [row for row in rows if "\x1b[1m" in row]
+        assert len(bold_rows) == 1
+        assert "direct" in ansi.strip_ansi(bold_rows[0])
+
+    def test_has_child(self):
+        rows = render("<div><span>s</span></div>", 40, css="div:has(> span){color:red}")
+        assert "\x1b[38;2;255;107;107m" in "".join(rows)
+
+    def test_link_and_root(self):
+        rows = render('<a href="https://x.com">L</a>', 40, css="a:link{color:red}")
+        assert "\x1b[38;2;255;107;107m" in "".join(rows)
+        rows = render("<p>hi</p>", 40, css=":root{color:red}")
+        assert "\x1b[38;2;255;107;107m" in "".join(rows)
+
+    def test_empty_and_before(self):
+        rows = plain_rows(
+            "<p class='e'></p><p>x</p>", 40, css=".e:empty::before{content:'(empty)'}"
+        )
+        assert rows[0] == "(empty)"
+
+
+class TestPseudoElements:
+    def test_before_and_after_around_block_text(self):
+        rows = plain_rows(
+            "<p class='x'>hi</p>", 40, css=".x::before{content:'>> '} .x::after{content:' <<'}"
+        )
+        assert rows == [">> hi <<"]
+
+    def test_before_on_inline_element(self):
+        rows = plain_rows("<p>a <span class='x'>b</span> c</p>", 40, css=".x::before{content:'*'}")
+        assert rows == ["a *b c"]
+
+    def test_content_on_plain_element_is_ignored(self):
+        rows = plain_rows("<p style=\"content:'nope'\">hi</p>", 40)
+        assert rows == ["hi"]

@@ -216,7 +216,7 @@ class Assistant(Block):
         text = self.text
         boundary = _settled_boundary(text)
         if boundary <= 0:
-            return markdown.render(text, body_width)
+            return markdown.render(text, body_width, streaming=True)
         generation = cache.generation()
         settled = self._settled_rows
         # Cache bookkeeping, not content: bypass the revision bump when
@@ -242,7 +242,7 @@ class Assistant(Block):
             object.__setattr__(self, "_settled_text", text[:boundary])
             object.__setattr__(self, "_settled_end", boundary)
             object.__setattr__(self, "_settled_rows", settled)
-        tail = markdown.render(text[boundary:], body_width)
+        tail = markdown.render(text[boundary:], body_width, streaming=True)
         if settled and tail:
             return [*settled, "", *tail]
         return settled + tail

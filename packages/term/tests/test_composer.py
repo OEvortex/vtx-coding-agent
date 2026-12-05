@@ -2,7 +2,14 @@
 
 from __future__ import annotations
 
-from ctx.term.composer import Composer, composer_rows, composer_window, cursor_visual, wrap_input
+from ctx.term.composer import (
+    Composer,
+    clamp_scroll,
+    composer_rows,
+    composer_window,
+    cursor_visual,
+    wrap_input,
+)
 
 
 class TestWrapInput:
@@ -138,3 +145,102 @@ class TestComposerEditing:
         assert c.text == "two"
         assert c.history_next() is True
         assert c.text == "draft"
+
+
+def _ten_lines() -> Composer:
+    composer = Composer()
+    composer.set("\n".join(f"line{i}" for i in range(10)))
+    return composer
+
+
+class TestComposerScrolling:
+    def test_rows_follow_the_caret_by_default(self):
+        c = _ten_lines()
+        rows, caret_row, _col = c.rows(20, 3)
+        assert rows == ["  line7", "  line8", "  line9"]
+        assert caret_row == 2
+        assert c.scroll == 7
+        assert c.scroll_pinned is False
+
+    def test_scroll_up_pins_the_window(self):
+        c = _ten_lines()
+        c.rows(20, 3)
+        assert c.scroll_up(2) == 5  # dims remembered from rows()
+        rows, caret_row, _col = c.rows(20, 3)
+        assert rows[0] == "  line5"
+        assert caret_row >= 3  # caret is below the pinned window
+        assert c.scroll_pinned is True
+
+    def test_edit_unpins_and_refollows(self):
+        c = _ten_lines()
+        c.rows(20, 3)
+        c.scroll_to_top(20, 3)
+        assert c.scroll_pinned is True
+        c.move(-1)
+        assert c.scroll_pinned is False
+        rows, _caret, _col = c.rows(20, 3)
+        assert rows[-1] == "  line9"
+
+    def test_assigning_scroll_pins(self):
+        c = _ten_lines()
+        c.scroll = 2
+        assert c.scroll_pinned is True
+        assert c.scroll_offset == 2
+        c.scroll_offset = 0
+        assert c.scroll == 0
+        rows, caret_row, _col = c.rows(20, 3)
+        assert rows[0] == "❯ line0"
+        assert caret_row > 2
+
+    def test_page_and_bounds(self):
+        c = _ten_lines()
+        c.rows(20, 3)
+        assert c.page_up() == 4
+        assert c.page_down() == 7
+        assert c.scroll_down(99) == 7  # clamped to the last window
+        assert c.scroll_up(99) == 0
+        assert c.scroll_to_bottom() == 7
+
+    def test_scroll_methods_take_explicit_dimensions(self):
+        c = _ten_lines()
+        assert c.scroll_down(3, 20, 3) == 3
+        assert c.follow_caret(20, 3) == 7
+        assert c.scroll_pinned is False
+
+    def test_ensure_caret_visible_respects_pin(self):
+        c = _ten_lines()
+        c.scroll_to_top(20, 3)
+        assert c.ensure_caret_visible(20, 3) == 0
+        c.follow_caret(20, 3)
+        assert c.ensure_caret_visible(20, 3) == 7
+
+    def test_clamp_scroll_function(self):
+        text = "\n".join("x" for _ in range(4))
+        assert clamp_scroll(text, 20, 2, 99) == 2
+        assert clamp_scroll(text, 20, 2, -1) == 0
+
+    def test_scrollbar_marks_hidden_rows(self):
+        c = _ten_lines()
+        c.cursor = 0
+        rows, _caret, _col = c.rows(10, 2, scrollbar=True)
+        assert rows[0].startswith("❯ line0")
+        assert rows[-1].endswith("▼")
+        c.scroll_to_bottom(10, 2)
+        rows, _caret, _col = c.rows(10, 2, scrollbar=True)
+        assert rows[0].endswith("▲")
+
+    def test_move_visual_row_keeps_column(self):
+        c = Composer("ab\ncdef\ngh", 1)
+        assert c.move_visual_row(1, 20) is True
+        assert c.cursor == 4  # one cell into "cdef"
+        assert c.move_visual_row(1, 20) is True
+        assert c.cursor == 9  # after the first cell of "gh"
+        assert c.move_visual_row(1, 20) is False
+        assert c.move_visual_row(-2, 20) is True
+        assert c.cursor == 1
+
+    def test_clear_resets_scroll(self):
+        c = _ten_lines()
+        c.scroll_to_bottom(20, 3)
+        c.clear()
+        assert (c.scroll, c.scroll_pinned) == (0, False)
