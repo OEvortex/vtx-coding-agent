@@ -27,9 +27,17 @@ and painting.
 - [latex.md](latex.md) — LaTeX math.
 - [graphics.md](graphics.md) — images, GIFs, pixel protocols.
 
-Import submodules explicitly (`from ctx.term import ansi`). `ctx.term`
-names them in `__all__` but doesn't import them, so `ctx.term.canvas`
-after a bare `import ctx.term` raises `AttributeError`.
+One import is enough. Submodules load on first touch, numpy-style:
+
+```python
+import ctx.term as term
+
+term.markdown.render("# Hi", 40)
+term.latex.render(r"$\frac{a}{b}$", 40)
+term.html.render("<p>hi</p>", 40)
+```
+
+`from ctx.term import markdown` works too — same submodule either way.
 
 ## Install
 
@@ -49,28 +57,26 @@ Decode keys, update state, build rows, paint what changed.
 nothing.
 
 ```python
-from ctx.term import ansi, canvas, composer, terminal, theme
+import ctx.term as term
 
-term = terminal.Terminal()
-painter = canvas.Painter()
-box = composer.Composer()
+tty = term.terminal.Terminal()
+painter = term.canvas.Painter()
+box = term.composer.Composer()
 box.set("hello")
 
-with term:  # raw mode + alternate screen, restored on exit
-    _rows, cols = term.size()
-    render_rows, caret_row, caret_col = box.rows(cols, 3)
+with tty:  # raw mode + alternate screen, restored on exit
+    _rows, cols = tty.size()
+    rows, caret_row, caret_col = box.rows(cols, 3)
     frame = [
-        f"{theme.current().hint_style}hello{ansi.RESET}",
-        *render_rows,
+        f"{term.theme.current().hint_style}hello{term.ansi.RESET}",
+        *rows,
     ]
     # Painter cursor is 0-based (row, col)
-    term.write(painter.paint(frame, cols, cursor=(1 + caret_row, caret_col)))
+    tty.write(painter.paint(frame, cols, cursor=(1 + caret_row, caret_col)))
 ```
 
 ```python
-from ctx.term import keys
-
-decoder = keys.KeyDecoder()
+decoder = term.keys.KeyDecoder()
 decoder.feed(b"hi\x1b[A")        # ['h', 'i', 'up']
 decoder.feed(b"\x03\x1bb")       # ['ctrl+c', 'alt+b']
 decoder.feed(b"\x1b[<64;10;5M")  # ['mouse:wheelup:10:5']
@@ -79,18 +85,15 @@ decoder.feed(b"\x1b[<64;10;5M")  # ['mouse:wheelup:10:5']
 Layout, widgets, and renderers need no terminal:
 
 ```python
-from ctx.term import html, layout, markdown, menu
-from ctx.term.latex import preprocess_latex
-
-layout.flex_row([2, layout.Item(2, grow=1)], 10, gap=1)
+term.layout.flex_row([2, term.layout.Item(2, grow=1)], 10, gap=1)
 # [Rect(x=0, y=0, width=2, height=1), Rect(x=3, y=0, width=7, height=1)]
 
-picker = menu.Menu(items=[menu.MenuItem("model-a"), menu.MenuItem("model-b")])
+picker = term.menu.Menu(items=[term.menu.MenuItem("model-a"), term.menu.MenuItem("model-b")])
 picker.render(80)  # ['Commands 2', '', '  model-a   ', '  model-b   '] (styled)
 
-markdown.render("# Title\n\n- one\n- two", 40)      # styled rows, no gutter
-html.render("<p>Hello <b>world</b></p>", 80)        # styled rows
-preprocess_latex(r"$\alpha + \frac{1}{2}$")         # 'α + 1/2'
+term.markdown.render("# Hi", 40)                    # styled rows, no gutter
+term.html.render("<p>Hello <b>world</b></p>", 80)   # styled rows
+term.latex.render(r"$\alpha + \frac{1}{2}$", 40)    # ['α + 1/2']
 ```
 
 ## Layers

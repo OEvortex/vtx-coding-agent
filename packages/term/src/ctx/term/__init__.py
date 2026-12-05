@@ -32,9 +32,24 @@ Nothing here imports the agent, the CLI, or an application's config. This is
 only the skeleton a terminal UI is built from; the agent-facing transcript,
 composer, sidebar and panels live in the product's own ``ctx.code.tui``
 package.
+
+Submodules load lazily, numpy/torch style, so the short form works after a
+plain package import::
+
+    import ctx.term as term
+
+    term.markdown.render("# Hi", 40)
+    term.latex.render(r"$\\alpha$", 40)
+    term.html.render("<p>hi</p>", 40)
+
+``from ctx.term import markdown`` keeps working too — both spellings load
+the same submodule, on first touch.
 """
 
 from __future__ import annotations
+
+import importlib as _importlib
+from typing import Any as _Any
 
 __all__ = [
     "ansi",
@@ -58,3 +73,17 @@ __all__ = [
 ]
 
 __version__ = "0.1.0"
+
+
+def __getattr__(name: str) -> _Any:
+    # Lazy submodule loading (PEP 562): term.markdown, term.canvas, ...
+    # resolve on first touch instead of needing a separate import line.
+    if name in __all__:
+        module = _importlib.import_module(f".{name}", __name__)
+        globals()[name] = module
+        return module
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__() -> list[str]:
+    return sorted([*__all__, *[k for k in globals() if not k.startswith("_")]])

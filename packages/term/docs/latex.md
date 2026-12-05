@@ -1,21 +1,35 @@
 # LaTeX math
 
-Source: `packages/term/src/ctx/term/latex/`. Public surface is just three
-names (`latex/__init__.py:30`): `preprocess_latex`, `render_display`,
+Source: `packages/term/src/ctx/term/latex/`. Public surface is four names
+(`latex/__init__.py:30`): `render`, `preprocess_latex`, `render_display`,
 `DISPLAY_BREAK`. The rest of the subpackage is private — underscore names
 throughout. Import from `ctx.term.latex`, nowhere else.
 
 ```python
-from ctx.term.latex import preprocess_latex, render_display
+import ctx.term as term
 
-preprocess_latex(r"$\alpha + \frac{1}{2}$")     # 'α + 1/2'
-preprocess_latex(r"$\binom{n}{k}$")             # 'C(n, k)'
-preprocess_latex(r"$\sqrt[3]{x}$")              # '³√(x)'
-preprocess_latex(r"$\begin{pmatrix} a & b \\ c & d \end{pmatrix}$")
-# '(a, b; c, d)'  inline, so linear
-render_display(r"\begin{pmatrix} a & b \\ c & d \end{pmatrix}")
+term.latex.render(r"$\alpha + \frac{1}{2}$", 40)   # ['α + 1/2']
+term.latex.render(r"$\binom{n}{k}$", 40)            # ['C(n, k)']
+term.latex.render(r"$\sqrt[3]{x}$", 40)             # ['³√(x)']
+term.latex.render(r"$\begin{pmatrix} a & b \\ c & d \end{pmatrix}$", 40)
+# ['(a, b; c, d)']  inline, so linear
+term.latex.render(r"$$\begin{pmatrix} a & b \\ c & d \end{pmatrix}$$", 40)
 # ['⎛a\xa0\xa0b⎞', '⎝c\xa0\xa0d⎠']  display, so a grid (\xa0 = NBSP padding)
 ```
+
+## `render(text, cols=None, *, unicode=None) -> list[str]`
+
+The entry point, same shape as `markdown.render` / `html.render`: text
+in, rows out.
+
+| Parameter | Default | Description |
+|---|---|---|
+| `text` | — | Text possibly containing math. |
+| `cols` | `None` | Wrap plain lines word-wise at this width. Display grids are never wrapped. `None` = no wrapping. |
+| `unicode` | `None` | Passed to `preprocess_latex` (auto-detect when `None`). |
+
+Blank rows framing a display block are trimmed, like `markdown.render`.
+For string-in/string-out, use `preprocess_latex` below.
 
 ## `preprocess_latex(text, unicode=None) -> str` (`latex/__init__.py:156`)
 

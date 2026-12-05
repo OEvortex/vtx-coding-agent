@@ -2,10 +2,12 @@
 
 Public surface
 --------------
-``preprocess_latex`` converts ``$...$`` / ``\\(...\\)`` / ``$$...$$`` /
-``\\[...\\]`` math in a block of markdown to Unicode (or ASCII), leaving
-fenced code untouched. Display blocks that contain a matrix, cases, aligned
-environment or stacked radical (``\\sqrt``) are laid out as a real grid by
+``render`` converts math in a block of text to terminal rows, like
+``markdown.render``. ``preprocess_latex`` is the string-in/string-out form:
+it converts ``$...$`` / ``\\(...\\)`` / ``$$...$$`` / ``\\[...\\]`` math in a
+block of markdown to Unicode (or ASCII), leaving fenced code untouched.
+Display blocks that contain a matrix, cases, aligned environment or stacked
+radical (``\\sqrt``) are laid out as a real grid by
 :func:`ctx.term.latex.display.render_display`; inline radicals stay compact.
 """
 
@@ -27,7 +29,7 @@ from .environments import (
 from .symbols import _WRAP_PLAIN
 from .tex import _balanced_groups
 
-__all__ = ["DISPLAY_BREAK", "preprocess_latex", "render_display"]
+__all__ = ["DISPLAY_BREAK", "preprocess_latex", "render", "render_display"]
 
 _DISPLAY_DOLLAR_RE = re.compile(r"(?<!\\)\$\$(.+?)\$\$", re.DOTALL)
 _DISPLAY_BRACKET_RE = re.compile(r"\\\[(.+?)\\\]", re.DOTALL)
@@ -237,3 +239,29 @@ def preprocess_latex(text: str, unicode: bool | None = None) -> str:
         pos = end
     out.append(_process_part(text[pos:]))
     return "".join(out)
+
+
+def render(text: str, cols: int | None = None, *, unicode: bool | None = None) -> list[str]:
+    """Render the math in ``text`` to terminal rows, like ``markdown.render``.
+
+    ``cols`` wraps plain (non-display) lines word-wise; display grids are
+    emitted row by row and never wrapped. ``cols=None`` leaves lines as-is.
+    Blank rows framing a display block are trimmed, matching
+    ``markdown.render``. For the string form, use :func:`preprocess_latex`.
+    """
+    from ctx.term import ansi
+
+    out = preprocess_latex(text, unicode=unicode)
+    rows: list[str] = []
+    for line in out.split("\n"):
+        if DISPLAY_BREAK in line:
+            rows.extend(line.split(DISPLAY_BREAK))
+        elif cols is None:
+            rows.append(line)
+        else:
+            rows.extend(ansi.wrap(line, cols) or [""])
+    while rows and not rows[0].strip():
+        rows.pop(0)
+    while rows and not rows[-1].strip():
+        rows.pop()
+    return rows

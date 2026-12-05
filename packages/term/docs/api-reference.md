@@ -10,8 +10,9 @@ it. Conventions used on those pages:
 - Names starting with `_` are private. That includes most of `latex`
   (`convert`, `environments`, `tex`, `symbols`, `boxes`, `ascii`) and
   `graphics.png._require_pillow`. Private names can change any time.
-- Import submodules explicitly: `from ctx.term import ansi`. The package
-  `__init__` does not import them.
+- One import is enough: `import ctx.term as term`, then `term.markdown`,
+  `term.canvas`, and so on. Submodules load on first touch.
+  `from ctx.term import markdown` works too.
 
 ## Modules
 
@@ -33,7 +34,7 @@ it. Conventions used on those pages:
 | `ctx.term.chrome` | [widgets.md](widgets.md#ctxtermchrome) | `rule`, `status_line`, `centered_pill`, `chip_row`, `input_block`, `frame` |
 | `ctx.term.markdown` | [markdown.md](markdown.md) | `render`, `code_panel`, `highlight_line`, `RULE_WIDTH` |
 | `ctx.term.html` | [html.md](html.md) | `render`, `HTMLView`, `CSS`, `HTML`, `raw`, `b`, `i`, `u`, `s`, `mark`, `small`, `code`, `span`, `link` |
-| `ctx.term.latex` | [latex.md](latex.md) | `preprocess_latex`, `render_display`, `DISPLAY_BREAK` |
+| `ctx.term.latex` | [latex.md](latex.md) | `render`, `preprocess_latex`, `render_display`, `DISPLAY_BREAK` |
 | `ctx.term.graphics` | [graphics.md](graphics.md) | `Caps`, `detect`, `render`, `load`, `DEFAULT_CELL`, `RGBA`, plus submodules `png`, `blocks`, `quadrants`, `braille`, `gif`, `palette`, `protocols` |
 | `ctx.term` | [README.md](README.md) | `__version__ = "0.1.0"` |
 
