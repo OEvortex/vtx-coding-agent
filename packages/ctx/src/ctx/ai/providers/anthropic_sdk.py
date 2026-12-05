@@ -50,8 +50,12 @@ class AnthropicSDKProvider(BaseProvider):
             auth_mode=config.anthropic_compat_auth_mode,
         )
         if not api_key:
+            from ctx.ai.oauth.dynamic import get_dynamic_api_key
+
+            api_key = get_dynamic_api_key(config.provider or self.name)
+        if not api_key:
             raise ValueError(
-                f"No API key found for {self.name}. "
+                f"No API key found for {config.provider or self.name}. "
                 "Set ANTHROPIC_API_KEY environment variable or pass api_key in config, "
                 'or configure llm.auth.anthropic_compat = "auto"/"none" for local endpoints.'
             )

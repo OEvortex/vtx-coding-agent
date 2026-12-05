@@ -30,7 +30,6 @@ from ctx.core.paths import get_config_dir
 
 # Default configuration
 AUTH_FILENAME = "dynamic_auth.json"
-Ctx_STORAGE_DIR = Path.home() / "ctx"
 
 
 @dataclass
@@ -49,27 +48,26 @@ class DynamicProviderStatus:
         return self.has_env_key or self.has_stored_key or self.api_key_optional
 
 
+def _legacy_yml_path() -> Path:
+    # Older installs (and the api-key-storage skill) keep keys in
+    # ~/ctx/dynamic_auth.yml, beside ~/.ctx. Computed per call so a
+    # changed $HOME is honoured, unlike an import-time constant.
+    return Path.home() / "ctx" / "dynamic_auth.yml"
+
+
 def get_dynamic_auth_path() -> Path:
     """Get the path to the API key storage file.
 
-    This function checks for the new YAML format first, then falls back
-    to the JSON format for backward compatibility.
+    Checks for a YAML key file first (config dir, then the legacy
+    ``~/ctx`` location), then falls back to the JSON file in the config
+    dir. ``get_config_dir()`` already honours ``XDG_CONFIG_HOME``, so no
+    separate XDG branch is needed.
     """
-    # Check for new YAML format
-    yaml_path = Ctx_STORAGE_DIR / "dynamic_auth.yml"
-    if yaml_path.exists():
-        return yaml_path
-
-    # Check for JSON format in both old and new locations
-    # First check XDG_CONFIG_HOME/ctx/
-    xdg_config_dir = os.environ.get("XDG_CONFIG_HOME")
-    if xdg_config_dir:
-        xdg_path = Path(xdg_config_dir) / "ctx" / AUTH_FILENAME
-        if xdg_path.exists():
-            return xdg_path
-
-    # Then check ~/.ctx/ for backward compatibility
-    return get_config_dir() / AUTH_FILENAME
+    config_dir = get_config_dir()
+    for candidate in (config_dir / "dynamic_auth.yml", _legacy_yml_path()):
+        if candidate.exists():
+            return candidate
+    return config_dir / AUTH_FILENAME
 
 
 def _read_all() -> dict[str, str]:

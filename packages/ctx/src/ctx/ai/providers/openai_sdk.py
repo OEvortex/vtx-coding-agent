@@ -61,11 +61,11 @@ class OpenAISDKProvider(BaseProvider):
                 base_url=config.base_url,
                 auth_mode=config.openai_compat_auth_mode,
             )
-        if not api_key and config.base_url:
+        if not api_key:
             api_key = self._resolve_dynamic_key_for(config)
         if not api_key:
             raise ValueError(
-                f"No API key found for {self.name}. "
+                f"No API key found for {config.provider or self.name}. "
                 f"Set {provider_env_var} environment variable or pass api_key in config, "
                 'or configure llm.auth.openai_compat = "auto"/"none" for local endpoints.'
             )
