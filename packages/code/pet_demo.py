@@ -8,8 +8,7 @@ Point ``VTX_PET_SHEET`` at a Codex v2 spritesheet (8x11 cells of 192x208, from
 ``codex-anime-pets`` or chiikawa-dots-pets) and it animates with the recorded
 frame timings. A real ``.gif`` works too: its frames are decoded once and played
 at the delays stored inside the file. Any other image — PNG, WebP, JPEG — is
-shown as a single static frame; WebP/JPEG are decoded through ``ffmpeg`` if
-available (the TUI itself stays stdlib-only). ``--still`` forces single-image
+shown as a single static frame, decoded with Pillow. ``--still`` forces single-image
 mode even for a sheet. Community atlases with a different cell size work via
 ``--cell WxH``; their cells cycle at ``--fps`` (default 2.5 — this is pose
 speed, not image quality), ping-ponging so the loop has no hard cut. ``--row N``
@@ -41,7 +40,6 @@ from __future__ import annotations
 
 import argparse
 import os
-import subprocess
 import sys
 import time
 
@@ -125,33 +123,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 
 
 def load_image(path) -> tuple[int, int, bytes]:
-    """Decode PNG directly; hand other formats to ffmpeg as a PNG pipe.
-
-    The graphics package itself is stdlib-only. This is an optional bridge so
-    a WebP sheet or a JPEG screenshot can be tested without adding a Python
-    dependency; only non-PNG files need the external tool.
-    """
-    if path.suffix.lower() == ".png":
-        return png.load(str(path))
-    command = [
-        "ffmpeg",
-        "-loglevel",
-        "error",
-        "-i",
-        str(path),
-        "-frames:v",
-        "1",
-        "-f",
-        "image2pipe",
-        "-vcodec",
-        "png",
-        "-",
-    ]
+    """Decode any image Pillow supports (PNG, JPEG, WebP, …) to an RGBA tuple."""
     try:
-        result = subprocess.run(command, capture_output=True, check=True)
-    except (OSError, subprocess.CalledProcessError) as exc:
-        raise SystemExit(f"cannot decode {path}: install ffmpeg or use a PNG ({exc})") from exc
-    return png.decode(result.stdout)
+        return png.load(str(path))
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"cannot decode {path} ({exc})") from exc
 
 
 def parse_cell(value: str) -> tuple[int, int]:

@@ -19,3 +19,8 @@ repository = "https://github.com/OEvortex/ctx-coding-agent"
 requires-python = ">=3.12"
 keywords = ["terminal", "tui", "ansi", "renderer", "markdown"]
 dependencies = []
+
+[project.optional-dependencies]
+# Image codecs/resizing for ctx.term.graphics; the rest of the toolkit
+# (canvas, keys, themes, renderers) needs nothing beyond the stdlib.
+graphics = ["pillow>=12.1.1"]

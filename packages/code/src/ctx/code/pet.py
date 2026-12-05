@@ -130,8 +130,8 @@ class Spritesheet:
     def __init__(
         self, source: str | Path | RGBA, cell_w: int | None = None, cell_h: int | None = None
     ) -> None:
-        # A decoded buffer is accepted too, for WebP/JPEG sheets that arrive
-        # through an external decoder (the TUI itself stays stdlib-only).
+        # A decoded buffer is accepted too, for sheets a caller decoded
+        # itself rather than handing us a path.
         if isinstance(source, tuple):
             self.path = Path("")
             self._image = source
@@ -261,15 +261,12 @@ GIF_GAMMA = 1.4
 
 
 def _blend(a: RGBA, b: RGBA, t: float) -> RGBA:
-    """Linear blend of two same-sized RGBA buffers (no dependencies)."""
+    """Linear blend of two same-sized RGBA buffers."""
+    pil = png._require_pillow()
     width, height, left = a
-    right = b[2]
-    out = bytearray(width * height * 4)
-    for i in range(0, width * height * 4, 4):
-        for channel in range(4):
-            x, y = left[i + channel], right[i + channel]
-            out[i + channel] = x + round((y - x) * t)
-    return width, height, bytes(out)
+    first = pil.frombytes("RGBA", (width, height), left)
+    second = pil.frombytes("RGBA", (b[0], b[1]), b[2])
+    return width, height, pil.blend(first, second, t).tobytes()
 
 
 class GifPet:

@@ -46,7 +46,7 @@ CLI, or an application's config.
 | `markdown` | headings, lists, fences, quotes, tables, inline styles |
 | `html` | an HTML + small CSS subset, rendered to rows |
 | `latex` | TeX math converted and laid out as a grid |
-| `graphics` | half-block, quadrant and braille image cells |
+| `graphics` | half-block, quadrant and braille image cells (optional; install `ctx-term[graphics]` for Pillow) |
 | `composer` | text wrapping, caret placement, paged window, editable `Composer` |
 | `menu` | picker item/window/rows, fuzzy-filterable `Menu` |
 | `viewport` | block row cache, scroll anchor, search and the visible window |

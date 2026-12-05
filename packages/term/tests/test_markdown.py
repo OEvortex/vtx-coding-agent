@@ -101,6 +101,27 @@ class TestTable:
         text = "\n".join(rows)
         assert "A" in text and "1" in text and "2" in text
 
+    def test_escaped_pipe_stays_in_cell(self):
+        md = "| A | B |\n|---|---|\n| 1 | x \\| y |"
+        rows = plain_rows(md)
+        assert "x | y" in "\n".join(rows)
+        assert rows[-1].count("│") == 1
+
+    def test_pipe_inside_code_span_stays_in_cell(self):
+        md = "| A | B |\n|---|---|\n| `x|y` | z |"
+        rows = plain_rows(md)
+        assert "x|y" in "\n".join(rows)
+        assert rows[-1].count("│") == 1
+
+    def test_extra_pipes_merge_into_last_cell(self):
+        # A stray ``|`` in a cell must not mint phantom columns that
+        # squeeze (and push past) every other row of the table.
+        md = "| Layer | Capabilities |\n|---|---|\n| Menu | label | description | metadata |"
+        rows = plain_rows(md, cols=80)
+        assert "label | description | metadata" in "\n".join(rows)
+        assert all(len(r) <= 80 for r in rows)
+        assert all(r.count("│") <= 1 for r in rows[2:])
+
 
 class TestPathologicalShapes:
     """Shapes a stream can hold a renderer hostage to are linear now.

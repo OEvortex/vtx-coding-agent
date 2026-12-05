@@ -1,28 +1,36 @@
-"""PNG in and out with nothing but zlib.
+"""Images via Pillow, plus pixel-buffer geometry for terminal graphics.
 
-The TUI is stdlib-only by design (``ansi``/``canvas`` import no third-party
-packages), so terminal graphics cannot lean on Pillow. A PNG is a zlib stream
-of filtered scanlines, and both directions are short enough to keep here:
+Pixels cross this module as RGBA tuples (see ``RGBA`` below); Pillow does the
+codec and resize work in C, while ``crop``/``dominant`` stay as plain buffer
+operations because they are terminal-specific algorithms, not codecs:
 
-* ``decode`` handles 8-bit truecolour and truecolour+alpha, non-interlaced.
-  That covers sprite sheets, logos and screenshots.
-* ``encode`` writes the same shape back out, which is what the kitty and
-  iTerm2 protocols want to send (both carry a whole PNG, not raw pixels).
+* ``decode`` accepts any image Pillow can read (PNG — palette, interlaced,
+  16-bit — JPEG, WebP, …) and converts it to 8-bit RGBA.
+* ``encode`` writes an RGBA buffer back out as a PNG, which is what the
+  kitty and iTerm2 protocols want to send (both carry a whole PNG, not raw
+  pixels).
+* ``scale`` is an alpha-weighted box downscale (Pillow's BOX filter on
+  premultiplied RGBA), nearest when enlarging.
 
-Decoding a 1536x2288 sheet costs a second or two in pure Python, so the result
-is cached in a sidecar ``.rgba`` file keyed by the source's size and mtime.
+Decoding a 1536x2288 sheet still costs a few hundred milliseconds, so
+``load`` caches the result in a sidecar ``.rgba`` file keyed by the source's
+size and mtime.
+
+Pillow is an optional dependency (ctx-term's ``graphics`` extra). Importing
+this module — and the pure-buffer helpers, plus a same-size ``scale`` —
+works without it; the codec and resize calls raise an ``ImportError``
+naming the extra to install.
 """
 
 from __future__ import annotations
 
+import io
 import os
 import struct
-import zlib
 
 #: (width, height, RGBA bytes) — rows of 4-byte pixels, row-major.
 type RGBA = tuple[int, int, bytes]
 
-_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _CACHE_VERSION = b"VXRGBA1\n"
 
 
@@ -30,124 +38,40 @@ class PNGError(ValueError):
     pass
 
 
-def _chunks(data: bytes):
-    i = len(_SIGNATURE)
-    while i + 8 <= len(data):
-        (length,) = struct.unpack(">I", data[i : i + 4])
-        kind = data[i + 4 : i + 8]
-        yield kind, data[i + 8 : i + 8 + length]
-        i += 12 + length
-
-
-def _paeth(a: int, b: int, c: int) -> int:
-    p = a + b - c
-    pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
-    if pa <= pb and pa <= pc:
-        return a
-    return b if pb <= pc else c
-
-
-def _unfilter(raw: bytes, stride: int, rows: int, bpp: int) -> bytearray:
-    """Undo the five PNG scanline filters into one contiguous buffer."""
-    out = bytearray(stride * rows)
-    prev = memoryview(out)[0:stride]
-    pos = 0
-    for y in range(rows):
-        ftype = raw[pos]
-        pos += 1
-        line = bytearray(raw[pos : pos + stride])
-        pos += stride
-        if ftype == 0:
-            pass
-        elif ftype == 1:  # Sub
-            for i in range(bpp, stride):
-                line[i] = (line[i] + line[i - bpp]) & 0xFF
-        elif ftype == 2:  # Up
-            for i in range(stride):
-                line[i] = (line[i] + prev[i]) & 0xFF
-        elif ftype == 3:  # Average
-            for i in range(stride):
-                left = line[i - bpp] if i >= bpp else 0
-                line[i] = (line[i] + ((left + prev[i]) >> 1)) & 0xFF
-        elif ftype == 4:  # Paeth
-            for i in range(stride):
-                a = line[i - bpp] if i >= bpp else 0
-                c = prev[i - bpp] if i >= bpp else 0
-                line[i] = (line[i] + _paeth(a, prev[i], c)) & 0xFF
-        else:
-            raise PNGError(f"bad filter type {ftype} on row {y}")
-        start = y * stride
-        out[start : start + stride] = line
-        prev = memoryview(out)[start : start + stride]
-    return out
-
-
-def _to_rgba(width: int, height: int, raw: bytes | bytearray, channels: int) -> bytes:
-    if channels == 4:
-        return bytes(raw[: width * height * 4])
-    rgb = bytearray(len(raw) // 3 * 4)
-    rgb[3::4] = b"\xff" * (len(raw) // 3)
-    rgb[0::4] = raw[0::3]
-    rgb[1::4] = raw[1::3]
-    rgb[2::4] = raw[2::3]
-    return bytes(rgb)
+def _require_pillow():
+    """The PIL Image module, or an ImportError naming the extra to install."""
+    try:
+        from PIL import Image
+    except ImportError as exc:
+        raise ImportError(
+            "ctx.term.graphics requires Pillow: pip install 'ctx-term[graphics]'"
+        ) from exc
+    return Image
 
 
 def decode(data: bytes) -> RGBA:
-    """PNG bytes -> ``(width, height, rgba)``."""
-    if not data.startswith(_SIGNATURE):
-        raise PNGError("not a PNG")
-    idat: list[bytes] = []
-    width = height = channels = 0
-    for kind, body in _chunks(data):
-        if kind == b"IHDR":
-            width, height, depth, ctype, _comp, _filt, interlace = struct.unpack(
-                ">IIBBBBB", body[:13]
-            )
-            if depth != 8 or ctype not in (2, 6):
-                raise PNGError(f"unsupported depth={depth} colour type={ctype}")
-            if interlace:
-                raise PNGError("interlaced PNGs are not supported")
-            channels = 3 if ctype == 2 else 4
-        elif kind == b"IDAT":
-            idat.append(body)
-        elif kind == b"IEND":
-            break
-    if not width or not height:
-        raise PNGError("missing IHDR")
-    stride = width * channels
-    raw = zlib.decompress(b"".join(idat))
-    pixels = _unfilter(raw, stride, height, channels)
-    return width, height, _to_rgba(width, height, pixels, channels)
+    """Image bytes -> ``(width, height, rgba)``."""
+    pil = _require_pillow()
+    try:
+        with pil.open(io.BytesIO(data)) as im:
+            im.load()
+            return im.width, im.height, im.convert("RGBA").tobytes()
+    except (OSError, SyntaxError, ValueError) as exc:
+        raise PNGError(str(exc)) from exc
 
 
 def encode(width: int, height: int, rgba: bytes) -> bytes:
-    """``(width, height, rgba)`` -> PNG bytes (8-bit RGBA, filter type 0).
+    """``(width, height, rgba)`` -> PNG bytes (8-bit RGBA).
 
     Always re-encodes from scratch: there is no need to preserve the source's
     compression, only to hand a valid PNG to a terminal.
     """
-    stride = width * 4
-    raw = bytearray()
-    for y in range(height):
-        raw.append(0)
-        raw += rgba[y * stride : (y + 1) * stride]
-
-    def chunk(kind: bytes, body: bytes) -> bytes:
-        return (
-            struct.pack(">I", len(body))
-            + kind
-            + body
-            + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
-        )
-
-    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
-    return (
-        _SIGNATURE
-        + chunk(b"IHDR", header)
-        + chunk(b"IDAT", zlib.compress(bytes(raw), 6))
-        + chunk(b"IEND", b"")
-    )
+    if len(rgba) != width * height * 4:
+        raise ValueError(f"rgba has {len(rgba)} bytes for a {width}x{height} image")
+    pil = _require_pillow()
+    out = io.BytesIO()
+    pil.frombytes("RGBA", (width, height), rgba).save(out, format="PNG")
+    return out.getvalue()
 
 
 # -- file helpers ------------------------------------------------------------
@@ -351,44 +275,31 @@ def scale(src: RGBA, w: int, h: int, *, gamma: float = 1.0) -> RGBA:
 
     Terminal cells are 1-2px wide targets, so averaging a whole source block
     is both faster and cleaner than sampling a single pixel: pixel art keeps
-    its edges instead of dropping rows. ``gamma > 1`` averages in linear light
-    instead of sRGB, which keeps highlights from being dragged down by the
-    surrounding dark pixels in photographic frames.
+    its edges instead of dropping rows. The averaging is alpha-weighted —
+    done by resizing in premultiplied ``RGBa`` mode, so the RGB hiding under
+    transparent pixels never bleeds into an edge. ``gamma > 1`` averages in
+    linear light instead of sRGB, which keeps highlights from being dragged
+    down by the surrounding dark pixels in photographic frames.
     """
     sw, sh, pixels = src
     if w == sw and h == sh:
         return src
-    linear = (
-        [min(255, round((i / 255) ** gamma * 255)) for i in range(256)] if gamma != 1.0 else []
-    )
-    srgb = [round((i / 255) ** (1 / gamma) * 255) for i in range(256)] if gamma != 1.0 else []
-    out = bytearray(w * h * 4)
-    for dy in range(h):
-        sy0 = dy * sh // h
-        sy1 = max(sy0 + 1, (dy + 1) * sh // h)
-        for dx in range(w):
-            sx0 = dx * sw // w
-            sx1 = max(sx0 + 1, (dx + 1) * sw // w)
-            r = g = b = a = n = 0
-            for sy in range(sy0, sy1):
-                base = (sy * sw + sx0) * 4
-                for sx in range(sx0, sx1):
-                    o = base + (sx - sx0) * 4
-                    pa = pixels[o + 3]
-                    r += (linear[pixels[o]] if linear else pixels[o]) * pa
-                    g += (linear[pixels[o + 1]] if linear else pixels[o + 1]) * pa
-                    b += (linear[pixels[o + 2]] if linear else pixels[o + 2]) * pa
-                    a += pa
-                    n += 1
-            o = (dy * w + dx) * 4
-            if a:
-                if srgb:
-                    out[o] = srgb[min(255, r // a)]
-                    out[o + 1] = srgb[min(255, g // a)]
-                    out[o + 2] = srgb[min(255, b // a)]
-                else:
-                    out[o] = min(255, r // a)
-                    out[o + 1] = min(255, g // a)
-                    out[o + 2] = min(255, b // a)
-            out[o + 3] = a // n if n else 0
-    return w, h, bytes(out)
+    if w < 1 or h < 1:
+        raise ValueError(f"bad target size {w}x{h}")
+    pil = _require_pillow()
+    im = pil.frombytes("RGBA", (sw, sh), pixels)
+    srgb: list[int] = []
+    if gamma != 1.0:
+        # Per-channel lookup tables, applied around the resize so the
+        # averaging itself happens in linear light. The alpha band of the
+        # combined table is the identity.
+        linear = [min(255, round((i / 255) ** gamma * 255)) for i in range(256)]
+        srgb = [round((i / 255) ** (1 / gamma) * 255) for i in range(256)]
+        im = im.point(linear * 3 + list(range(256)))
+    if w < sw or h < sh:
+        im = im.convert("RGBa").resize((w, h), pil.Resampling.BOX).convert("RGBA")
+    else:
+        im = im.resize((w, h), pil.Resampling.NEAREST)
+    if srgb:
+        im = im.point(srgb * 3 + list(range(256)))
+    return w, h, im.tobytes()

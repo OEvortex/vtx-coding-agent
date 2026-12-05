@@ -85,6 +85,60 @@ def test_crop_and_scale():
     assert len(small) == 4 * 4 * 4
 
 
+def test_png_decodes_palette_images():
+    import io
+
+    from PIL import Image
+
+    palette = [0] * 768
+    colours = [(255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 0)]
+    for index, colour in enumerate(colours):
+        palette[index * 3 : index * 3 + 3] = colour
+    im = Image.new("P", (2, 2))
+    im.putpalette(palette)
+    im.putdata([0, 1, 2, 3])
+    out = io.BytesIO()
+    im.save(out, format="PNG")
+    assert png.decode(out.getvalue()) == (
+        2,
+        2,
+        b"".join(bytes((*colour, 255)) for colour in colours),
+    )
+
+
+def test_png_decodes_other_formats():
+    import io
+
+    from PIL import Image
+
+    out = io.BytesIO()
+    Image.new("RGB", (2, 2), (255, 0, 0)).save(out, format="JPEG")
+    width, height, data = png.decode(out.getvalue())
+    assert (width, height) == (2, 2)
+    assert all(data[i] == 255 for i in range(3, len(data), 4))
+
+
+def test_scale_is_alpha_weighted():
+    # Opaque red beside transparent black: a straight RGBA average would
+    # halve the red, the premultiplied average keeps it at full strength.
+    pixels = (2, 1, bytes((255, 0, 0, 255)) + bytes((0, 0, 0, 0)))
+    _w, _h, data = png.scale(pixels, 1, 1)
+    assert data[:4] == bytes((255, 0, 0, 128))
+
+
+def test_png_without_pillow_names_the_extra(monkeypatch):
+    import sys
+
+    encoded = png.encode(*canvas())
+    monkeypatch.setitem(sys.modules, "PIL", None)
+    with pytest.raises(ImportError, match=r"ctx-term\[graphics\]"):
+        png.decode(encoded)
+    # Pure-buffer helpers need no Pillow: crop, and scale at the same size.
+    _w, _h, data = png.crop(canvas(), 0, 0, 1, 1)
+    assert data == bytes((255, 0, 0, 255))
+    assert png.scale(canvas(2, 2), 2, 2) == canvas(2, 2)
+
+
 # -- gif ---------------------------------------------------------------------
 
 

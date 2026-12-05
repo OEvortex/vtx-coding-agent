@@ -382,9 +382,19 @@ def _render_table(rows: list[list[str]], sep_line: str | None, cols: int) -> lis
     """Render a markdown table with alignment and width-aware shrinking."""
     if not rows:
         return []
-    columns = max(len(r) for r in rows)
+    # The separator (or, failing that, the header row) fixes the column
+    # count, as in GFM. A stray unescaped ``|`` inside a cell -- common in
+    # generated text like ``label | description | metadata`` -- is content
+    # of the last column, rejoined below, not a phantom column that steals
+    # width from every other row and spills past the terminal edge.
+    columns = max(1, len(_split_row(sep_line))) if sep_line else max(1, len(rows[0]))
+    normalized: list[list[str]] = []
+    for r in rows:
+        if len(r) > columns:
+            r = [*r[: columns - 1], " | ".join(c.strip() for c in r[columns - 1 :])]
+        normalized.append(list(r) + [""] * (columns - len(r)))
     aligns = _table_alignments(sep_line or "", columns)
-    cells = [[_inline(c.strip()) for c in r] + [""] * (columns - len(r)) for r in rows]
+    cells = [[_inline(c.strip()) for c in r] for r in normalized]
     widths = [0] * columns
     for r in cells:
         for i, c in enumerate(r):
@@ -410,12 +420,57 @@ def _render_table(rows: list[list[str]], sep_line: str | None, cols: int) -> lis
 
 
 def _split_row(line: str) -> list[str]:
+    """Split a table row on separator pipes only.
+
+    A pipe escaped as ``\\|`` or inside an inline code span is cell
+    content, not a separator: ``_inline`` later unescapes ``\\|`` to
+    ``|`` and styles the code span.
+    """
     body = line.strip()
-    if body.startswith("|"):
-        body = body[1:]
-    if body.endswith("|"):
-        body = body[:-1]
-    return body.split("|")
+    if "`" not in body and "\\" not in body:
+        if body.startswith("|"):
+            body = body[1:]
+        if body.endswith("|"):
+            body = body[:-1]
+        return body.split("|")
+    cells: list[str] = []
+    current: list[str] = []
+    trailing_separator = False
+    i = 0
+    while i < len(body):
+        ch = body[i]
+        if ch == "\\" and i + 1 < len(body):
+            current.append(body[i : i + 2])
+            i += 2
+        elif ch == "`":
+            tick_end = i
+            while tick_end < len(body) and body[tick_end] == "`":
+                tick_end += 1
+            ticks = body[i:tick_end]
+            end = body.find(ticks, tick_end)
+            if end == -1:
+                current.append(ticks)
+                i = tick_end
+            else:
+                end += len(ticks)
+                current.append(body[i:end])
+                i = end
+        elif ch == "|":
+            cells.append("".join(current))
+            current = []
+            i += 1
+            trailing_separator = True
+            continue
+        else:
+            current.append(ch)
+            i += 1
+        trailing_separator = False
+    cells.append("".join(current))
+    if body.startswith("|") and cells and not cells[0]:
+        cells.pop(0)
+    if trailing_separator and cells and not cells[-1]:
+        cells.pop()
+    return cells or [""]
 
 
 def _replace_html_breaks(line: str) -> str:

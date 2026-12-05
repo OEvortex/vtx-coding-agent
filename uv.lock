@@ -516,6 +516,15 @@ name = "ctx-term"
 version = "0.1.0"
 source = { editable = "packages/term" }
 
+[package.optional-dependencies]
+graphics = [
+    { name = "pillow" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "pillow", marker = "extra == 'graphics'", specifier = ">=12.1.1" }]
+provides-extras = ["graphics"]
+
 [[package]]
 name = "docutils"
 version = "0.22.4"
