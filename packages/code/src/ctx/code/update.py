@@ -1,10 +1,10 @@
-"""``/update`` for vx itself.
+"""``/update`` for ctx-agent itself.
 
-Detects how this copy of vx was installed and upgrades that one -- a source
+Detects how this copy was installed and upgrades that one -- a source
 checkout is fast-forwarded with git, a tool install goes through ``uv tool`` or
-``pipx``, and anything else falls back to ``pip install --upgrade vx``. The
-package name and the escape hatch env var are vx's, so the command never
-upgrades another product by accident.
+``pipx``, and anything else falls back to ``pip install --upgrade ctx-agent``.
+The package name is pinned here so the command never upgrades another
+product by accident.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 from typing import Literal
 
-PACKAGE = "vx"
+PACKAGE = "ctx-agent"
 
 #: Set to 1 to force the pip path (mirrors the ctx/ctx-code convention).
 FORCE_PIP_ENV = "VX_UPDATE_USE_PIP"
@@ -62,10 +62,10 @@ def _is_pipx_tool(package: str) -> bool:
 
 
 def _source_checkout() -> Path | None:
-    """The git root of a vx running from a working tree, if it is one."""
+    """The git root of a ctx running from a working tree, if it is one."""
     # .../packages/code/src/ctx/code/update.py -> the checkout that owns it.
     for candidate in Path(__file__).resolve().parents:
-        if (candidate / ".git").exists() and (candidate / "packages" / "vx").is_dir():
+        if (candidate / ".git").exists() and (candidate / "packages" / "code").is_dir():
             return candidate
     return None
 
@@ -92,7 +92,7 @@ def self_update(package: str = PACKAGE) -> tuple[bool, str]:
     if cmd is None:
         root = _source_checkout()
         if root is None:
-            return False, "vx is running from source, but no git checkout was found."
+            return False, "Running from source, but no git checkout was found."
         try:
             pull = _run(["git", "-C", str(root), "pull", "--ff-only"])
         except FileNotFoundError:
@@ -104,7 +104,7 @@ def self_update(package: str = PACKAGE) -> tuple[bool, str]:
             return False, f"git pull failed (exit {pull.returncode}): {detail}"
         if "already up to date" in (pull.stdout or "").lower():
             return True, f"Already up to date ({installer})."
-        return True, f"Updated via {installer}. Restart vx to load the new code."
+        return True, f"Updated via {installer}. Restart ctx to load the new code."
 
     try:
         result = _run(cmd)
