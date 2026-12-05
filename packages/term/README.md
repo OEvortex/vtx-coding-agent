@@ -133,6 +133,16 @@ is no TTY (pipes, CI, redirected output), hosts should offer a
 non-interactive mode — `Terminal.enter()` raises `TerminalError` with a
 hint to that effect in `ctx-term` consumers such as `ctx -p`.
 
+## Documentation
+
+Full documentation lives in [`docs/`](docs/README.md), written as a
+per-module API reference (signatures, parameters, return values, and
+examples for every public symbol):
+
+- [API reference index](docs/api-reference.md) — every public symbol, exception, and environment variable in one index
+- [Terminal, keys & clipboard](docs/terminal.md), [painting](docs/painting.md), [text & layout](docs/text-and-layout.md), [widgets](docs/widgets.md)
+- [Markdown](docs/markdown.md), [HTML](docs/html.md), [LaTeX](docs/latex.md), [graphics](docs/graphics.md)
+
 ## Modules
 
 | Module | Responsibility |
@@ -151,7 +161,7 @@ hint to that effect in `ctx-term` consumers such as `ctx -p`.
 | [`markdown`](src/ctx/term/markdown.py) | Headings, lists, fences, quotes, tables, inline styles |
 | [`html`](src/ctx/term/html.py) | HTML + CSS subset — including flex/grid layout and pseudo-classes — rendered to rows |
 | [`latex`](src/ctx/term/latex/__init__.py) | TeX math converted and laid out as a grid (matrices, cases, aligned, display radicals) |
-| [`graphics`](src/ctx/term/graphics/__init__.py) | Half-block, quadrant, and braille image cells (optional; requires the `graphics` extra) |
+| [`graphics`](src/ctx/term/graphics/__init__.py) | Half-block, quadrant, braille, and pixel-protocol (sixel/kitty/iTerm2) image cells, GIFs (optional; requires the `graphics` extra) |
 | [`fuzzy`](src/ctx/term/fuzzy.py) | Subsequence matching for completions and pickers |
 | [`clipboard`](src/ctx/term/clipboard.py) | OSC 52 and platform-native copy |
 | [`formatting`](src/ctx/term/formatting.py) | Token and text formatting helpers |
