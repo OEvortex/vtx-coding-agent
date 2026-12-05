@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, TextIO
 import ctx.code.tools
 from ctx.code import prompts as vx_prompts
 from ctx.core.config import config, get_config, get_last_selected
+from ctx.core.paths import get_config_dir
 from ctx.protocol.types import StopReason
 
 if TYPE_CHECKING:
@@ -191,7 +192,7 @@ async def run_headless(
     hook_bridge = HookBridge(
         bus=bus,
         project_path=Path.cwd() / ".ctx" / "hooks.yml",
-        global_path=Path.home() / ".ctx" / "hooks.yml",
+        global_path=get_config_dir() / "hooks.yml",
     )
     await hook_bridge.load()
 
