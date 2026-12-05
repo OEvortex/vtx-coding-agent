@@ -9,4 +9,4 @@ PROGRAM_NAME = "ctx-agent"
 ITALIC_BRAND = "𝒗x"
 
 #: Version string (updated in pyproject.toml; keep in sync).
-VERSION = "0.1.0"
+VERSION = "0.2.0"

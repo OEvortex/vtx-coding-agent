@@ -20,7 +20,7 @@ artifacts = []
 
 [project]
 name = "ctx-sdk"
-version = "0.1.0"
+version = "0.2.0"
 description = "Minimalist agent harness: agent loop, sessions, tools, plugin composition, 67 LLM providers, and a Python SDK. The coding agent CLI/TUI is a separate package (ctx-agent) built on top."
 requires-python = ">=3.12"
 keywords = ["agent", "harness", "llm", "agent-loop", "sdk"]
@@ -42,7 +42,7 @@ dependencies = [
 
 [project.optional-dependencies]
 term = [
-    "ctx-term>=0.1.0",
+    "ctx-term>=0.2.0",
 ]
 
 gh-app = [
