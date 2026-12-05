@@ -13,6 +13,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - **Whole-catalog memo invalidated on cache writes** — follow-up to 2.0.1: the memoized model catalog in `ctx.ai.models` was only cleared by explicit refresh calls, so a catalog landing via a TTL fetch (dynamic or legacy) left `/model` serving the pre-fetch list until restart. Both cache writers now invalidate it. Only `ctx-sdk` changed.
+- **Stored API keys consulted by both SDK providers** — the OpenAI-compatible provider only looked up the `/login`-stored key when a base URL was set, and the Anthropic provider never looked it up, so both could raise "No API key found" with a valid stored key present (the OpenAI error also named the provider class, `openai`, instead of the selected provider). Stored keys are now consulted on an env miss in both, the error names the selected provider, and the key file resolves through the config dir first (legacy `~/ctx/dynamic_auth.yml` still honoured). Headless global hooks moved to the config dir too (`hooks.yml` next to `config.yml`).
 
 ## [2.0.1] - 2026-12-05
 
