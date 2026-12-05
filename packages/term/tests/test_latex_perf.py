@@ -59,6 +59,21 @@ def test_preprocess_latex_pathological() -> None:
     assert isinstance(out, str) and len(out) > 0
 
 
+def test_preprocess_latex_unmatched_dollars() -> None:
+    """Thousands of unmatched ``$`` must not rescan the line per opener.
+
+    The regex form cost ~600 ms for 2,000 ``$1 $2 ...`` tokens (quadratic in
+    the line) and re-ran on the whole reply every streamed frame -- the TUI
+    froze while the SDK streamed on. The linear scan takes milliseconds.
+    """
+    text = " ".join(f"${i}" for i in range(6000))
+    started = timeit.default_timer()
+    out = preprocess_latex(text)
+    elapsed = timeit.default_timer() - started
+    assert isinstance(out, str) and len(out) > 0
+    assert elapsed < 2.0, f"unmatched-$ preprocess took {elapsed:.2f}s"
+
+
 def test_preprocess_latex_scaling() -> None:
     """10x input should not blow up super-linearly (catches quadratic scans)."""
     small = CORPUS

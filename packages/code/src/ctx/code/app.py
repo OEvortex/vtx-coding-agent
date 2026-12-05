@@ -2100,20 +2100,20 @@ class VxApp(_CommandBase):
         self._live_group = None
 
     def _drain_events(self) -> None:
-        changed = False
+        pending: list[Any] = []
         while True:
             try:
-                ev = self._events.get_nowait()
+                pending.append(self._events.get_nowait())
             except asyncio.QueueEmpty:
                 break
+        for ev in _coalesce_deltas(pending):
             self._handle_event(ev)
-            changed = True
-        if changed:
+        if pending:
             self.viewport.touch()
 
     def _assistant_block(self) -> blocks.Assistant:
         if self._live_assistant is None:
-            self._live_assistant = blocks.Assistant(text="")
+            self._live_assistant = blocks.Assistant(text="", streaming=True)
             self.viewport.add(self._live_assistant)
         return self._live_assistant
 
@@ -2204,6 +2204,8 @@ class VxApp(_CommandBase):
                 block.text = ev.text
             if not block.text.strip():
                 self.viewport.blocks.remove(block)
+            # The reply is finished: render it whole from here on.
+            block.streaming = False
             self._live_assistant = None
             return
         if isinstance(ev, ToolStartEvent):
@@ -2616,6 +2618,8 @@ class VxApp(_CommandBase):
         for block in self._tool_blocks.values():
             if block.status == "running":
                 block.status = "cancelled"
+        if self._live_assistant is not None:
+            self._live_assistant.streaming = False
         self._live_assistant = None
         if self._live_thinking is not None:
             self._live_thinking.streaming = False
@@ -3257,6 +3261,39 @@ class VxApp(_CommandBase):
 
 
 # -- helpers -----------------------------------------------------------------
+
+
+def _coalesce_deltas(events: list[Any]) -> list[Any]:
+    """Fold consecutive delta events into one event each, in place.
+
+    A slow frame lets tokens back up in the queue; applying a backlog one
+    token at a time re-copies the growing reply per token (``text += delta``)
+    and re-parses a streaming patch's arguments per token -- a second stall
+    stacked on the render that caused the backlog. One folded append per
+    drain lands the same transcript. Tool-args deltas carrying a snapshot
+    keep only the latest snapshot, which is all the handler reads.
+    """
+    merged: list[Any] = []
+    for ev in events:
+        if merged:
+            prev = merged[-1]
+            name = type(ev).__name__
+            if name == type(prev).__name__ and name in ("TextDeltaEvent", "ThinkingDeltaEvent"):
+                prev.delta += ev.delta
+                continue
+            if name == "ToolArgsDeltaEvent" and prev.tool_call_id == ev.tool_call_id:
+                snapshot = (
+                    getattr(ev, "partial_arguments", None)
+                    or getattr(ev, "snapshot", None)
+                    or getattr(ev, "arguments", None)
+                )
+                if snapshot:
+                    merged[-1] = ev
+                else:
+                    prev.delta += ev.delta
+                continue
+        merged.append(ev)
+    return merged
 
 
 def _fit_size(size: tuple[int, int]) -> tuple[int, int]:

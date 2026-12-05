@@ -30,7 +30,6 @@ __all__ = ["DISPLAY_BREAK", "preprocess_latex", "render_display"]
 
 _DISPLAY_DOLLAR_RE = re.compile(r"(?<!\\)\$\$(.+?)\$\$", re.DOTALL)
 _DISPLAY_BRACKET_RE = re.compile(r"\\\[(.+?)\\\]", re.DOTALL)
-_INLINE_DOLLAR_RE = re.compile(r"(?<!\$)(?<!\\)\$(?=\S)(.+?)(?<!\\)(?<!\s)\$(?!\$)")
 _INLINE_PAREN_RE = re.compile(r"\\\((.+?)\\\)", re.DOTALL)
 _FENCE_OPEN_RE = re.compile(r"(?m)^ {0,3}(`{3,}|~{3,})")
 #: Inline code spans shield their content from math conversion. Content may
@@ -67,6 +66,60 @@ def _fence_spans(text: str) -> list[tuple[int, int]]:
     return spans
 
 
+def _sub_inline_dollar(text: str) -> str:
+    """Convert ``$...$`` spans, with the same matches ``_INLINE_DOLLAR_RE`` gives.
+
+    The regex is quadratic on a line full of unmatched ``$`` (prices, shell
+    variables): every candidate opener lazily rescans the rest of the line for
+    a closer that never satisfies the lookarounds, and a long reply full of
+    them took hundreds of milliseconds per render -- on the TUI's event loop,
+    at 60 fps, that is a frozen transcript while the SDK streams fine into
+    its socket buffer. Eligible closers do not depend on the opener, so once
+    an opener has scanned to the end of its line and found none, no later
+    opener on that line can pair either: the scan is linear.
+    """
+    out: list[str] = []
+    start = 0
+    pos = 0
+    n = len(text)
+    while True:
+        j = text.find("$", pos)
+        if j == -1:
+            break
+        # Opener: (?<!\$)(?<!\\)\$(?=\S)
+        if j > 0 and text[j - 1] in "$\\":
+            pos = j + 1
+            continue
+        if j + 1 >= n or text[j + 1].isspace():
+            pos = j + 1
+            continue
+        line_end = text.find("\n", j)
+        if line_end == -1:
+            line_end = n
+        # Closer: the first later ``$`` whose preceding char is not whitespace
+        # or a backslash, not followed by ``$``, and on the opener's line
+        # (the regex body cannot cross a newline).
+        closer = -1
+        k = text.find("$", j + 2)
+        while k != -1 and k < line_end:
+            prev = text[k - 1]
+            if not prev.isspace() and prev != "\\" and (k + 1 >= n or text[k + 1] != "$"):
+                closer = k
+                break
+            k = text.find("$", k + 1)
+        if closer == -1:
+            pos = line_end
+            continue
+        out.append(text[start:j])
+        out.append(_convert_math(text[j + 1 : closer]))
+        start = closer + 1
+        pos = closer + 1
+    if not out:
+        return text
+    out.append(text[start:])
+    return "".join(out)
+
+
 def _preconvert_text_math(part: str) -> str:
     """Convert math *inside* text-like commands before the outer pass.
 
@@ -90,7 +143,7 @@ def _preconvert_text_math(part: str) -> str:
             continue
         inner, end = grp
         inner = _preconvert_text_math(inner)
-        inner = _INLINE_DOLLAR_RE.sub(lambda mm: _convert_math(mm.group(1)), inner)
+        inner = _sub_inline_dollar(inner)
         inner = _INLINE_PAREN_RE.sub(lambda mm: _convert_math(mm.group(1)), inner)
         out.append(part[i : m.end()])
         out.append(inner)
@@ -155,7 +208,7 @@ def preprocess_latex(text: str, unicode: bool | None = None) -> str:
             # the inline pass below sees one clean outer span.
             part = _preconvert_text_math(part)
         if "$" in part:
-            part = _INLINE_DOLLAR_RE.sub(lambda m: _convert_math(m.group(1)), part)
+            part = _sub_inline_dollar(part)
         if "\\(" in part:
             part = _INLINE_PAREN_RE.sub(lambda m: _convert_math(m.group(1)), part)
         result = part

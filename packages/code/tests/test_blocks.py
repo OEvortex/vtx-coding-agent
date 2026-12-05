@@ -186,3 +186,35 @@ class TestRecapCard:
         for width in (80, 44, 30):
             for row in blocks.RecapCard(text="One long line. " * 8, note="x", files=1).rows(width):
                 assert ansi.width(row) == width - 2
+
+
+class TestAssistantStreaming:
+    """A live reply renders its settled prefix once, its tail fresh.
+
+    The streaming rows must match a whole render at every point the stream
+    can be sampled: the prefix cache may only ever serve rows the finished
+    reply would have produced anyway.
+    """
+
+    DOC = (
+        "First paragraph with **bold** and a [link](https://example.com).\n\n"
+        "Second paragraph, still arriving\nacross a soft line break.\n\n"
+        "```python\nx = 1\n\ny = 2\n```\n\n"
+        "| A | B |\n|---|---|\n| 1 | 2 |\n\n"
+        "Costs $5, uses $HOME, and $$x + y$$ math.\n\n"
+        "- a list item\n- another\n\n"
+        "Closing paragraph."
+    )
+
+    def test_streaming_rows_match_a_whole_render_at_every_prefix(self):
+        block = blocks.Assistant(text="", streaming=True)
+        for end in range(0, len(self.DOC) + 1, 3):
+            prefix = self.DOC[:end]
+            block.text = prefix
+            whole = blocks.Assistant(text=prefix, streaming=False)
+            assert block.rows(60) == whole.rows(60), f"prefix of {end} chars diverged"
+
+    def test_a_finished_block_does_not_stream(self):
+        block = blocks.Assistant(text=self.DOC, streaming=True)
+        block.streaming = False
+        assert block.rows(60) == blocks.Assistant(text=self.DOC).rows(60)

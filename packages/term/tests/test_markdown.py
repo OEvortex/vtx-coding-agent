@@ -1,6 +1,7 @@
 """Markdown rendering: structure detection and inline styling."""
 
 import re
+import time
 
 from ctx.term import ansi, markdown
 
@@ -99,3 +100,30 @@ class TestTable:
         rows = plain_rows(md)
         text = "\n".join(rows)
         assert "A" in text and "1" in text and "2" in text
+
+
+class TestPathologicalShapes:
+    """Shapes a stream can hold a renderer hostage to are linear now.
+
+    Each of these re-rendered the whole reply at 60 fps while streaming, so
+    a quadratic scan froze the TUI for seconds at a stretch mid-reply (the
+    SDK kept streaming fine). Bounds are loose; the shapes took seconds
+    before and take milliseconds now.
+    """
+
+    def _renders_quickly(self, text: str) -> None:
+        started = time.perf_counter()
+        rows = markdown.render(text, 100)
+        elapsed = time.perf_counter() - started
+        assert isinstance(rows, list)
+        assert elapsed < 2.0, f"render took {elapsed:.2f}s for {len(text)} chars"
+
+    def test_unclosed_brackets(self):
+        self._renders_quickly("see a[0] " + "[" * 20000)
+
+    def test_unmatched_emphasis_markers(self):
+        self._renders_quickly("word " * 2000 + "*x " * 8000)
+
+    def test_wide_pipe_line(self):
+        wide = ("| " + " | ".join(f"column_{i}" for i in range(200)) + " |") * 20
+        self._renders_quickly(wide)

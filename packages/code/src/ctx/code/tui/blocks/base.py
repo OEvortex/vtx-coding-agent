@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 import time
 from contextlib import suppress
@@ -121,19 +122,117 @@ class UserTurn(Block):
         return out or [f"{lead}{ansi.RESET}"]
 
 
+_FENCE_LINE_RE = re.compile(r"(?m)^ {0,3}(`{3,}|~{3,})([^\n]*)$")
+
+
+def _settled_boundary(text: str) -> int:
+    """Offset just past the last blank-line run where *text* splits cleanly.
+
+    The prefix before the offset renders exactly as it will in the finished
+    reply -- no fence, display math, or environment is open across it -- so a
+    streaming block can cache its rows and re-render only the tail that is
+    still arriving, instead of re-rendering the whole reply at 60 fps. A
+    blank line ends a paragraph, table, or quote in the renderer, which is
+    what makes the split safe; the checks reject the constructs that can
+    span one.
+    """
+    end = len(text)
+    while True:
+        at = text.rfind("\n\n", 0, end)
+        if at == -1:
+            return 0
+        stop = at + 2
+        while stop < len(text) and text[stop] == "\n":
+            stop += 1
+        if _boundary_settled(text, at):
+            return stop
+        end = at
+
+
+def _boundary_settled(text: str, at: int) -> bool:
+    """Whether the blank-line run at *at* is a safe render split."""
+    prefix = text[:at]
+    # Inside a fence, blank lines are code content, not separators.
+    marker: str | None = None
+    for m in _FENCE_LINE_RE.finditer(prefix):
+        fence = m.group(1)
+        if marker is None:
+            marker = fence
+        elif fence[0] == marker[0] and len(fence) >= len(marker) and not m.group(2).strip():
+            marker = None
+    if marker is not None:
+        return False
+    # Display math and TeX environments can span blank lines.
+    if prefix.count("$$") % 2:
+        return False
+    if prefix.count("\\(") != prefix.count("\\)"):
+        return False
+    if prefix.count("\\[") != prefix.count("\\]"):
+        return False
+    if prefix.count("\\begin{") != prefix.count("\\end{"):
+        return False
+    # An indented code block continues across blank lines, and its trailing
+    # blank lines are panel content, so no split may touch one.
+    line_start = prefix.rfind("\n") + 1
+    return not prefix[line_start:].startswith("    ")
+
+
 @dataclass
 class Assistant(Block):
     """Streaming markdown reply, indented by fx's two-column gutter."""
 
     text: str = ""
     kind: str = "assistant"
+    #: Live blocks render incrementally (settled prefix cached, tail fresh);
+    #: a finished block always renders whole, so its rows are exact.
+    streaming: bool = False
+    _settled_text: str | None = field(default=None, repr=False, compare=False)
+    _settled_width: int = field(default=0, repr=False, compare=False)
+    _settled_gen: int = field(default=-1, repr=False, compare=False)
+    _settled_rows: list[str] = field(default_factory=list, repr=False, compare=False)
 
     def rows(self, width: int) -> list[str]:
         body_width = max(1, width - GUTTER)
-        rendered = markdown.render(self.text, body_width)
+        if self.streaming:
+            rendered = self._streaming_rows(body_width)
+        else:
+            rendered = markdown.render(self.text, body_width)
         if not rendered:
             return []
         return _gutter(rendered, width)
+
+    def _streaming_rows(self, body_width: int) -> list[str]:
+        """Settled prefix from the cache, still-arriving tail rendered fresh.
+
+        Re-rendering the whole reply on every frame made each frame cost
+        O(reply) -- and the loop stalls, tokens back up, and the next frame
+        costs more: the transcript froze for hundreds of milliseconds at a
+        stretch in the middle of long replies while the SDK streamed on.
+        """
+        boundary = _settled_boundary(self.text)
+        if boundary <= 0:
+            return markdown.render(self.text, body_width)
+        prefix = self.text[:boundary]
+        generation = cache.generation()
+        if (
+            prefix == self._settled_text
+            and body_width == self._settled_width
+            and generation == self._settled_gen
+        ):
+            settled = self._settled_rows
+        else:
+            settled = markdown.render(prefix, body_width)
+            # Cache bookkeeping, not content: bypass the revision bump, or
+            # the viewport's captured signature never matches again and the
+            # block re-renders every frame anyway.
+            object.__setattr__(self, "_settled_text", prefix)
+            object.__setattr__(self, "_settled_width", body_width)
+            object.__setattr__(self, "_settled_gen", generation)
+            object.__setattr__(self, "_settled_rows", settled)
+        tail = markdown.render(self.text[boundary:], body_width)
+        if settled and tail:
+            return [*settled, "", *tail]
+        return settled + tail
 
 
 @lru_cache(maxsize=8192)

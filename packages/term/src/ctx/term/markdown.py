@@ -63,24 +63,31 @@ def _link_destination(text: str, start: int) -> tuple[str, int] | None:
     return text[start:j], j
 
 
-def _link_label(text: str, start: int) -> int | None:
-    """Return index of matching ']' for a label starting at ``start``."""
-    depth = 0
-    i = start
-    n = len(text)
-    while i < n:
-        ch = text[i]
-        if ch == "\\" and i + 1 < n:
-            i += 2
+_BRACKET_RE = re.compile(r"[\[\]\\]")
+
+
+def _bracket_matches(text: str) -> dict[int, int]:
+    """The index of the matching ``]`` for every ``[`` in *text*.
+
+    One stack pass over the bracket characters (found at C speed) replaces a
+    per-``[`` rescan of the rest of the string: a paragraph full of brackets
+    took a hundred milliseconds a render, every frame of a stream.
+    """
+    matches: dict[int, int] = {}
+    stack: list[int] = []
+    skip = -1
+    for m in _BRACKET_RE.finditer(text):
+        at = m.start()
+        if at < skip:
             continue
-        if ch == "[":
-            depth += 1
-        elif ch == "]":
-            depth -= 1
-            if depth == 0:
-                return i
-        i += 1
-    return None
+        ch = text[at]
+        if ch == "\\":
+            skip = at + 2
+        elif ch == "[":
+            stack.append(at)
+        elif stack:
+            matches[stack.pop()] = at
+    return matches
 
 
 def _inline(text: str) -> str:
@@ -105,6 +112,12 @@ def _inline_impl(text: str) -> str:
     out: list[str] = []
     i = 0
     n = len(text)
+    brackets = _bracket_matches(text) if "[" in text else {}
+    #: Emphasis markers with no eligible closer left in *text*: closers are
+    #: opener-independent, so a marker that failed once fails for every later
+    #: opener too, and rescanning the rest of the paragraph for each ``*``
+    #: was quadratic on star-heavy text.
+    dead_emphasis: set[str] = set()
     while i < n:
         ch = text[i]
         if ch == "\\" and i + 1 < n and text[i + 1] in "\\`*_{}[]()#+-.!|>~":
@@ -126,7 +139,7 @@ def _inline_impl(text: str) -> str:
                 i = end + len(ticks)
                 continue
         if ch == "!" and i + 1 < n and text[i + 1] == "[":
-            close = _link_label(text, i + 1)
+            close = brackets.get(i + 1)
             if close is not None and close + 1 < n and text[close + 1] == "(":
                 dest = _link_destination(text, close + 2)
                 if dest is not None:
@@ -137,7 +150,7 @@ def _inline_impl(text: str) -> str:
                         i = after + 1
                         continue
         if ch == "[":
-            close = _link_label(text, i)
+            close = brackets.get(i)
             if close is not None and close + 1 < n and text[close + 1] == "(":
                 dest = _link_destination(text, close + 2)
                 if dest is not None:
@@ -161,26 +174,33 @@ def _inline_impl(text: str) -> str:
                 out.append(f"\x1b[9m{_inline(text[i + 2 : end])}\x1b[29m")
                 i = end + 2
                 continue
-        if (ch == "*" or ch == "_") and i + 1 < n and text[i + 1] not in " \t":
+        if (
+            (ch == "*" or ch == "_")
+            and ch not in dead_emphasis
+            and i + 1 < n
+            and text[i + 1] not in " \t"
+        ):
             # Basic delimiter rule: avoid mid-word _ for snake_case.
             if ch == "_" and i > 0 and (text[i - 1].isalnum() or text[i - 1] == "_"):
                 out.append(ch)
                 i += 1
                 continue
-            end = i + 1
             found = -1
-            while end < n:
-                if text[end] == ch and not text[end - 1].isspace():
+            end = text.find(ch, i + 1)
+            while end != -1:
+                if not text[end - 1].isspace():
                     if (
                         ch == "_"
                         and end + 1 < n
                         and (text[end + 1].isalnum() or text[end + 1] == "_")
                     ):
-                        end += 1
+                        end = text.find(ch, end + 1)
                         continue
                     found = end
                     break
-                end += 1
+                end = text.find(ch, end + 1)
+            if found == -1:
+                dead_emphasis.add(ch)
             if found > i + 1:
                 out.append(f"{ansi.ITALIC}{_inline(text[i + 1 : found])}{ansi.ITALIC_OFF}")
                 i = found + 1
@@ -309,6 +329,45 @@ def _table_alignments(sep_line: str, columns: int) -> list[str]:
     return aligns
 
 
+def _shrunk_widths(widths: list[int], excess: int) -> list[int]:
+    """*widths* leveled down by *excess* cells in total, never below 3 a column.
+
+    The same result as repeatedly decrementing the widest column (the first
+    such column on a tie), but computed level by level: a wide table used to
+    pay one ``max()`` scan per excess cell, every render of every frame.
+    """
+    out = list(widths)
+    if excess <= 0:
+        return out
+    by_level: dict[int, list[int]] = {}
+    for index, width in enumerate(out):
+        if width > 3:
+            by_level.setdefault(width, []).append(index)
+    levels = sorted(by_level, reverse=True)
+    active: list[int] = []
+    remaining = excess
+    for position, level in enumerate(levels):
+        active.extend(by_level[level])
+        active.sort()
+        target = levels[position + 1] if position + 1 < len(levels) else 3
+        span = level - target
+        if span <= 0:
+            continue
+        capacity = span * len(active)
+        if remaining > capacity:
+            for index in active:
+                out[index] -= span
+            remaining -= capacity
+            continue
+        rounds, rest = divmod(remaining, len(active))
+        for index in active:
+            out[index] -= rounds
+        for index in active[:rest]:
+            out[index] -= 1
+        break
+    return out
+
+
 def _align_cell(text: str, width: int, align: str) -> str:
     pad = max(0, width - ansi.width(text))
     if align == "right":
@@ -333,10 +392,7 @@ def _render_table(rows: list[list[str]], sep_line: str | None, cols: int) -> lis
     sep = f" {ansi.dim()}│{ansi.RESET} "
     total = sum(widths) + ansi.width(sep) * (columns - 1)
     if total > cols:
-        while total > cols and max(widths) > 3:
-            widest = widths.index(max(widths))
-            widths[widest] -= 1
-            total -= 1
+        widths = _shrunk_widths(widths, total - cols)
     out: list[str] = []
     for index, r in enumerate(cells):
         parts = []
