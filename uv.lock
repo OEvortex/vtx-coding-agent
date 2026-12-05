@@ -462,7 +462,7 @@ wheels = [
 
 [[package]]
 name = "ctx-agent"
-version = "2.0.0"
+version = "2.0.2"
 source = { editable = "packages/code" }
 dependencies = [
     { name = "aiofiles" },

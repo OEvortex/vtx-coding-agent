@@ -7,7 +7,7 @@ packages = ["src/ctx"]
 
 [project]
 name = "ctx-agent"
-version = "2.0.0"
+version = "2.0.2"
 description = "Minimal coding agent built on the ctx harness with its own terminal UI."
 license = "Apache-2.0"
 authors = [
