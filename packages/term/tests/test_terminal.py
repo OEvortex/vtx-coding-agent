@@ -44,7 +44,7 @@ class TestMouseReporting:
         dummy = DummyTerminal()
         terminal._ACTIVE_TERMINALS.add(dummy)
         try:
-            terminal._cleanup_terminals()
+            terminal._close_terminals()
             assert called is True
         finally:
             terminal._ACTIVE_TERMINALS.discard(dummy)
@@ -126,7 +126,7 @@ class TestWindowsConsole:
 
     def test_raw_input_mode_clears_cooked_bits_and_sets_vt(self):
         cooked = 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0040  # processed/line/echo/mouse/quick
-        mode = terminal._windows_raw_input_mode(cooked)
+        mode = terminal._win_in_mode(cooked)
         assert mode & 0x0001 == 0  # ENABLE_PROCESSED_INPUT off (Ctrl+C arrives as input)
         assert mode & 0x0002 == 0  # ENABLE_LINE_INPUT off
         assert mode & 0x0004 == 0  # ENABLE_ECHO_INPUT off
@@ -136,7 +136,7 @@ class TestWindowsConsole:
         assert mode & 0x0010  # unrelated bits (mouse) preserved
 
     def test_raw_output_mode_enables_vt_and_disables_wrap(self):
-        mode = terminal._windows_raw_output_mode(0x0002)
+        mode = terminal._win_out_mode(0x0002)
         assert mode & 0x0004  # ENABLE_VIRTUAL_TERMINAL_PROCESSING
         assert mode & 0x0002 == 0  # ENABLE_WRAP_AT_EOL_OUTPUT off
 
@@ -169,8 +169,8 @@ class TestWindowsConsole:
         api = FakeApi()
         console = terminal._WindowsConsole(api=api)
         saved = console.enter()
-        assert api.sets[0] == (-10, terminal._windows_raw_input_mode(0x0007))
-        assert api.sets[1] == (-11, terminal._windows_raw_output_mode(0x0003))
+        assert api.sets[0] == (-10, terminal._win_in_mode(0x0007))
+        assert api.sets[1] == (-11, terminal._win_out_mode(0x0003))
         console.exit(saved)
         assert api.modes == {-10: 0x0007, -11: 0x0003}
 
@@ -213,7 +213,7 @@ class TestWindowsConsole:
             def flush(self):
                 pass
 
-        monkeypatch.setattr(terminal, "_platform_is_windows", lambda: True)
+        monkeypatch.setattr(terminal, "_on_windows", lambda: True)
         fake = FakeConsole()
         term = Terminal(stdin=Stdin(), stdout=Stdout())
         term._console_backend = fake
@@ -238,7 +238,7 @@ class TestWindowsConsole:
             def isatty(self):
                 return False
 
-        monkeypatch.setattr(terminal, "_platform_is_windows", lambda: True)
+        monkeypatch.setattr(terminal, "_on_windows", lambda: True)
         term = Terminal(stdin=Stdin(), stdout=None)
         with pytest.raises(TerminalError, match="not a terminal"):
             term.enter()

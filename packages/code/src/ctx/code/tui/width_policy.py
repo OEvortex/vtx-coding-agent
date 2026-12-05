@@ -25,7 +25,7 @@ def resolve(term: Any) -> bytes:
     Returns any bytes that arrived while the terminal was being asked, which
     belong to the key decoder and not to the trash.
     """
-    if ansi.ambiguous_is_pinned():
+    if ansi.ambiguous_pinned():
         return b""
     ident = prefs.terminal_identity()
     remembered = prefs.ambiguous_width(ident)
@@ -33,10 +33,10 @@ def resolve(term: Any) -> bytes:
         # 0 records a terminal that never answered: keep the locale heuristic
         # and, more to the point, do not wait for it again.
         if remembered:
-            ansi.set_ambiguous_wide(remembered == 2)
+            ansi.set_ambiguous(remembered == 2)
         return b""
-    width, leftover = term.probe_ambiguous_width()
+    width, leftover = term.probe_ambiguous()
     if width is not None:
-        ansi.set_ambiguous_wide(width == 2)
+        ansi.set_ambiguous(width == 2)
     prefs.set_ambiguous_width(ident, 0 if width is None else width)
     return leftover

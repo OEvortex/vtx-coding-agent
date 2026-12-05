@@ -218,7 +218,7 @@ def _run_headless(args: argparse.Namespace) -> int:
     )
 
 
-def _probe_ambiguous_width(term: Any) -> None:
+def _probe_ambiguous(term: Any) -> None:
     """Pin how wide this terminal draws ambiguous glyphs, before any layout.
 
     Done here rather than in the app so the splash is laid out correctly too.
@@ -246,7 +246,7 @@ def _run_tui(args: argparse.Namespace) -> int:
         print(f"{PROGRAM_NAME}: {exc}", file=sys.stderr)
         return 1
     trace("terminal in raw mode")
-    _probe_ambiguous_width(term)
+    _probe_ambiguous(term)
     try:
         painter = splash.paint(term, cwd=cwd)
         trace("splash painted")

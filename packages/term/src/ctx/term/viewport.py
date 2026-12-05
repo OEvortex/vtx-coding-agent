@@ -147,7 +147,7 @@ class Viewport:
         self.search_index = 0
         self._window = []
 
-    def set_history_limit(self, rows: int) -> None:
+    def limit_history(self, rows: int) -> None:
         """Bound the transcript to ``rows`` of scrollback; 0 keeps everything."""
         self.history_rows = max(0, rows)
         self._dirty = True
@@ -245,7 +245,7 @@ class Viewport:
         self._rows = rows
         self._width = width
         self._dirty = False
-        self._recompute_matches()
+        self._find_matches()
 
     def _first_droppable(self) -> int:
         """Index of the first block the limit may drop.
@@ -293,7 +293,7 @@ class Viewport:
 
     # -- search ------------------------------------------------------------
 
-    def _recompute_matches(self) -> None:
+    def _find_matches(self) -> None:
         query = self.search.strip()
         self.search_matches = []
         if query:
@@ -313,7 +313,7 @@ class Viewport:
         self.search = query
         self.search_index = 0
         self.lines(width)  # a fresh query must see the current rows
-        self._recompute_matches()
+        self._find_matches()
 
     def search_next(self, delta: int, width: int, height: int) -> tuple[int, int, int] | None:
         """Cycle matches (``n``/``N``) and bring the current one into view."""
@@ -340,7 +340,7 @@ class Viewport:
             if visible_index is not None:
                 spans.setdefault(visible_index, []).append((start, end))
         return [
-            ansi.highlight_matches(row, spans[index]) if index in spans else row
+            ansi.mark_matches(row, spans[index]) if index in spans else row
             for index, row in enumerate(rows)
         ]
 

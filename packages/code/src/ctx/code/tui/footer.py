@@ -17,7 +17,7 @@ from ctx.term import theme as _theme
 from ctx.term.menu import MENU_LABEL_GAP, MENU_MAX_ROWS, MenuItem
 from ctx.term.menu import header as menu_header
 from ctx.term.menu import hint as menu_hint
-from ctx.term.menu import picker_columns as _picker_columns
+from ctx.term.menu import column_widths as _picker_columns
 from ctx.term.menu import window as menu_window
 
 SEARCH_PROMPT = "⌕ "
@@ -185,7 +185,7 @@ def activity_note(label: str, started: float, now: float, queued: int = 0) -> st
     """The running note: spinner, what is happening, how long, and the way out."""
     elapsed = max(0.0, now - started)
     # Reduced motion holds the spinner on its first cell instead of turning.
-    index = 0 if _theme.motion_reduced() else int(elapsed * 10) % len(SPINNER)
+    index = 0 if _theme.reduced_motion() else int(elapsed * 10) % len(SPINNER)
     frame = SPINNER[index]
     note = f"{frame} {label}"
     if elapsed >= 1:

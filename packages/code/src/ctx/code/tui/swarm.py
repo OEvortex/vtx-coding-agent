@@ -112,7 +112,7 @@ def spinner(now: float) -> str:
     Reduced motion holds the first cell: a spinner is information, not
     decoration, and a frozen one still says "this call is in flight".
     """
-    index = 0 if theme.motion_reduced() else int(max(0.0, now) * 12) % len(SPINNER)
+    index = 0 if theme.reduced_motion() else int(max(0.0, now) * 12) % len(SPINNER)
     return SPINNER[index]
 
 
@@ -954,7 +954,7 @@ class SwarmBoard:
     def _state_face(self, member: MemberView) -> tuple[str, str]:
         if member.state == "working":
             frames = ("◇", "◈", "◆", "◈")
-            pulse = frames[0 if theme.motion_reduced() else int(self.now * 3) % 4]
+            pulse = frames[0 if theme.reduced_motion() else int(self.now * 3) % 4]
             return pulse, state_style("working")
         glyphs = {"blocked": "◆", "waiting": "⏸", "stopped": "○", "killed": "✕"}
         return glyphs.get(member.state, "·"), state_style(member.state)

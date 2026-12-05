@@ -51,7 +51,7 @@ class RecapCard(Block):
         if self.drafting:
             index = (
                 0
-                if theme.motion_reduced()
+                if theme.reduced_motion()
                 else int((time.monotonic() - self.started) * 10) % len(FRAMES)
             )
             return f"{t.dim_style}{FRAMES[index]}{ansi.RESET} recap"

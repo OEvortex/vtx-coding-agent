@@ -42,4 +42,4 @@ def _list_themes() -> Iterable[tuple[str, str]]:
 
 
 # Bridge ctx's theme registry into the toolkit without the toolkit importing it.
-_theme.register_theme_source(_lookup_colors, _list_themes)
+_theme.set_theme_source(_lookup_colors, _list_themes)

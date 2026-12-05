@@ -380,9 +380,9 @@ class SessionCommands(CommandSupport):
             self._fail("no agent messages to copy yet")
             return
         try:
-            from ctx.term.clipboard import copy_to_clipboard
+            from ctx.term.clipboard import copy_text
 
-            copy_to_clipboard(text)
+            copy_text(text)
         except Exception as exc:
             self._fail(f"could not copy: {exc}")
             return

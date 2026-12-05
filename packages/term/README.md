@@ -85,10 +85,10 @@ box.set("hello")
 
 with term:
     _rows, cols = term.size()
-    composer_rows, caret_row, caret_col = box.rows(cols, 3)
+    render_rows, caret_row, caret_col = box.rows(cols, 3)
     frame = [
         f"{theme.current().hint_style}hello{ansi.RESET}",
-        *composer_rows,
+        *render_rows,
     ]
     term.write(painter.paint(frame, cols, cursor=(1 + caret_row, caret_col)))
 ```

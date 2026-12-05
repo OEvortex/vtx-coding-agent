@@ -72,23 +72,23 @@ _AMBIGUOUS_ENV = "VX_AMBIGUOUS_WIDTH"
 
 
 #: The measured answer, when a terminal has been asked directly (see
-#: ``Terminal.probe_ambiguous_width``). None means "not measured".
+#: ``Terminal.probe_ambiguous``). None means "not measured".
 _ambiguous_override: bool | None = None
 
 
-def set_ambiguous_wide(wide: bool | None) -> None:
+def set_ambiguous(wide: bool | None) -> None:
     """Pin the ambiguous-width policy; ``None`` goes back to detecting it."""
     global _ambiguous_override
     _ambiguous_override = wide
     char_width.cache_clear()
 
 
-def ambiguous_is_pinned() -> bool:
+def ambiguous_pinned() -> bool:
     """Whether the policy is already decided, so no terminal probe is needed."""
     return _ambiguous_override is not None or bool(os.environ.get(_AMBIGUOUS_ENV, "").strip())
 
 
-def ambiguous_wide() -> bool:
+def ambiguous() -> bool:
     """Whether this terminal draws ambiguous-width glyphs in two cells.
 
     A measurement beats ``VX_AMBIGUOUS_WIDTH=wide``/``narrow``, which beats the
@@ -130,7 +130,7 @@ def char_width(ch: str) -> int:
     east_asian = unicodedata.east_asian_width(ch)
     if east_asian in ("W", "F"):
         return 2
-    if east_asian == "A" and ambiguous_wide():
+    if east_asian == "A" and ambiguous():
         # ``·``, ``─``, ``│``, ``●``, ``→``: narrow by default, two cells in a
         # terminal set to ambiguous=double.
         return 2
@@ -181,9 +181,6 @@ def repeat(ch: str, cells: int) -> str:
     each = max(1, char_width(ch))
     count = cells // each
     return ch * count + " " * (cells - count * each)
-
-
-visible_width = width
 
 
 def clip(text: str, limit: int) -> str:
@@ -271,7 +268,7 @@ REVERSE = "\x1b[7m"
 REVERSE_OFF = "\x1b[27m"
 
 
-def highlight_matches(text: str, spans: list[tuple[int, int]]) -> str:
+def mark_matches(text: str, spans: list[tuple[int, int]]) -> str:
     """Reverse-video plain-text character spans without losing the row's SGR.
 
     ``27`` turns *only* reverse video off, so a match inside a coloured/spinner
@@ -442,7 +439,7 @@ def wrap(text: str, limit: int) -> list[str]:
         return [text]
     rows: list[str] = []
     for paragraph in text.split("\n"):
-        if not visible_width(paragraph):
+        if not width(paragraph):
             rows.append("")
             continue
         rows.extend(_wrap_paragraph(paragraph, limit))

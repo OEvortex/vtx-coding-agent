@@ -279,7 +279,7 @@ _theme_source: Callable[[str], dict[str, Any] | None] | None = None
 _theme_listing: Callable[[], Iterable[tuple[str, str]]] | None = None
 
 
-def register_theme_source(
+def set_theme_source(
     lookup: Callable[[str], dict[str, Any] | None] | None,
     listing: Callable[[], Iterable[tuple[str, str]]] | None = None,
 ) -> None:
@@ -294,7 +294,7 @@ def register_theme_source(
     _theme_listing = listing
 
 
-def theme_from_colors(theme_id: str, colors: dict[str, Any]) -> Theme | None:
+def make_theme(theme_id: str, colors: dict[str, Any]) -> Theme | None:
     """Build a vx theme from a host palette, or ``None`` when it names nothing.
 
     vx keeps its slot names (divider, dim, selected completion...), so a host
@@ -386,7 +386,7 @@ def theme_from_colors(theme_id: str, colors: dict[str, Any]) -> Theme | None:
     )
 
 
-def available_themes() -> list[tuple[str, str]]:
+def list_themes() -> list[tuple[str, str]]:
     """vx's two palettes plus every host theme ``/themes`` can switch to."""
     options: list[tuple[str, str]] = [(VX_DARK.name, "vx dark"), (VX_LIGHT.name, "vx light")]
     if _theme_listing is not None:
@@ -407,7 +407,7 @@ def apply_named(name: str) -> Theme:
         with contextlib.suppress(Exception):
             colors = _theme_source(lowered)
             if colors:
-                built = theme_from_colors(lowered, colors)
+                built = make_theme(lowered, colors)
     if built is None:
         raise ValueError(f"Unknown theme: {name}")
     return apply_theme(built)
@@ -420,7 +420,7 @@ def current() -> Theme:
     return _active
 
 
-def colors_enabled() -> bool:
+def color_enabled() -> bool:
     """Whether the terminal should get SGR color at all.
 
     ``NO_COLOR`` (no-color.org) and ``TERM=dumb`` both mean "plain text": the
@@ -432,7 +432,7 @@ def colors_enabled() -> bool:
     return os.environ.get("TERM", "").strip().lower() != "dumb"
 
 
-def motion_reduced() -> bool:
+def reduced_motion() -> bool:
     """Whether animations should hold still.
 
     ``VX_REDUCED_MOTION`` (any non-empty value but
@@ -449,14 +449,14 @@ def motion_reduced() -> bool:
     return bool(value) and value not in ("0", "false", "off", "no")
 
 
-def selected_theme() -> Theme:
+def resolve_theme() -> Theme:
     """Resolve the theme the way vx does: an explicit pin, then the terminal.
 
     ``VX_THEME`` accepts ``light``/``dark`` (or a theme name whose
     substring says which). Without a pin we follow ``COLORFGBG``, which many
     terminals export, and otherwise fall back to vx's dark default.
     ``NO_COLOR`` and ``TERM=dumb`` do not change the pick -- they suppress the
-    color escapes at emission (see :func:`colors_enabled`).
+    color escapes at emission (see :func:`color_enabled`).
     """
     pin = (os.environ.get("VX_THEME") or "").strip().lower()
     if pin:
@@ -500,8 +500,8 @@ def _plain(theme: Theme) -> Theme:
 
 def apply_theme(theme: Theme | None = None) -> Theme:
     global _active
-    _active = theme or selected_theme()
-    if not colors_enabled():
+    _active = theme or resolve_theme()
+    if not color_enabled():
         _active = _plain(_active)
     # Every block's rows carry the styles of the theme they were built with, so
     # switching palettes has to invalidate all of them, not just repaint.

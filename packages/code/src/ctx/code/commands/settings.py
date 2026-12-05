@@ -274,7 +274,7 @@ class SettingsCommands(CommandSupport):
         if requested:
             self._select_theme(requested)
             return
-        options = theme_module.available_themes()
+        options = theme_module.list_themes()
         current = theme_module.current().name
         items = [
             footer.MenuItem(
@@ -476,7 +476,7 @@ class SettingsCommands(CommandSupport):
         digits = "".join(ch for ch in label if ch.isdigit())
         rows = int(digits) if digits else 0
         prefs.set_history_rows(rows)
-        self.viewport.set_history_limit(rows)
+        self.viewport.limit_history(rows)
         self.viewport.touch()
         self._ok(f"scrollback set to {prefs.history_label(rows)}", topic="settings")
 

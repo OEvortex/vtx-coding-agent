@@ -10,7 +10,7 @@ from .environments import (
     _ANY_ENV_RE,
     _convert_arrays,
     _convert_cases,
-    _convert_generic_environments,
+    _generic_envs,
     _convert_matrices,
 )
 from .symbols import (
@@ -30,7 +30,7 @@ from .symbols import (
     _WRAP_PLAIN,
     SUBSCRIPT,
     SUPERSCRIPT,
-    _apply_math_alphabet,
+    _apply_alphabet,
     _bold_math,
 )
 from .tex import _ROW_SEP_RE, _balanced_groups, _read_arg, _read_bracket, _read_groups, _read_one
@@ -212,7 +212,7 @@ def _convert_math_impl(tex: str) -> str:
     if "\\" not in tex and not any(c in tex for c in "^_{&}"):
         return re.sub(r"[ \t]+", " ", tex).strip()
     s = _convert_arrays(_convert_cases(_convert_matrices(tex)))
-    s = _convert_generic_environments(s)
+    s = _generic_envs(s)
     s = _ANY_ENV_RE.sub("", s)
     out = []
     i = 0
@@ -244,7 +244,7 @@ def _convert_math_impl(tex: str) -> str:
                         if name in _WRAP_BOLD:
                             inner = _bold_math(inner)
                         elif name in _WRAP_ALPHA:
-                            inner = _apply_math_alphabet(name, inner)
+                            inner = _apply_alphabet(name, inner)
                         out.append(inner)
                         i = r[1]
                         continue

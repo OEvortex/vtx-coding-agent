@@ -666,7 +666,7 @@ def _set_property(
     return overrides
 
 
-def _parse_declarations(text: str) -> dict[str, tuple[str, bool]]:
+def _declarations(text: str) -> dict[str, tuple[str, bool]]:
     result: dict[str, tuple[str, bool]] = {}
     for decl in text.split(";"):
         if ":" not in decl:
@@ -741,7 +741,7 @@ def _nth_matches(index: int, expr: str) -> bool:
     return diff % a == 0 and diff // a >= 0
 
 
-def _split_selector_commas(text: str) -> list[str]:
+def _split_commas(text: str) -> list[str]:
     """Split a selector list on top-level commas (paren depth 0)."""
     out: list[str] = []
     depth = 0
@@ -817,7 +817,7 @@ def _match_pseudo(name: str, arg: str, node: _Node) -> bool:
     if name in ("not", "is", "where"):
         selectors = [
             parsed
-            for piece in _split_selector_commas(arg)
+            for piece in _split_commas(arg)
             if (parsed := _parse_selector(piece)) is not None
         ]
         hit = any(selector.matches(node) for selector in selectors)
@@ -870,7 +870,7 @@ class _Part:
             if pseudo.name in ("not", "is", "has"):
                 inner = [
                     parsed.specificity
-                    for piece in _split_selector_commas(pseudo.arg)
+                    for piece in _split_commas(pseudo.arg)
                     if (parsed := _parse_selector(piece.lstrip("> "))) is not None
                 ]
                 score += max(inner, default=10)
@@ -951,7 +951,7 @@ def _parse_compound(text: str) -> _Part:
     return _Part(tag, ident, frozenset(classes), tuple(pseudos))
 
 
-def _split_combinators(text: str) -> tuple[list[str], list[str]]:
+def _combinators(text: str) -> tuple[list[str], list[str]]:
     """Split a selector into compound texts and the combinators between them."""
     parts: list[str] = []
     combinators: list[str] = []
@@ -1007,7 +1007,7 @@ def _parse_selector(text: str) -> _Selector | None:
         text = text[: match.start()].strip()
         if not text:
             text = "*"
-    part_texts, combinators = _split_combinators(text)
+    part_texts, combinators = _combinators(text)
     if not part_texts:
         return None
     parts = tuple(_parse_compound(token) for token in part_texts)
@@ -1027,21 +1027,21 @@ class _Stylesheet:
     def _parse(self, css: str) -> None:
         parsed: list[tuple[str, dict[str, tuple[str, bool]]]] = []
         for match in _RULE_RE.finditer(_COMMENT_RE.sub("", css)):
-            parsed.append((match.group(1), _parse_declarations(match.group(2))))
+            parsed.append((match.group(1), _declarations(match.group(2))))
         for _, declarations in parsed:
             for prop, (value, _) in declarations.items():
                 if prop.startswith("--"):
                     self.variables[prop] = value
         for order, (selector_text, declarations) in enumerate(parsed):
             normal, important = _overrides_from(declarations, self.variables, cols=self._cols)
-            for raw in _split_selector_commas(selector_text):
+            for raw in _split_commas(selector_text):
                 selector = _parse_selector(raw)
                 if selector is None:
                     continue
                 pseudo = selector.pseudo_element
                 if pseudo:
                     # ::before/::after rules keep their `content` (parked in
-                    # the `before` field until pseudo_overrides_for routes
+                    # the `before` field until pseudo_for routes
                     # it by target); other pseudo-elements are inert here.
                     self.rules.append((selector, order, normal, important, pseudo))
                 else:
@@ -1077,7 +1077,7 @@ class _Stylesheet:
     def overrides_for(self, node: _Node) -> tuple[_Overrides, _Overrides]:
         return self._merged_for(node, {""})
 
-    def pseudo_overrides_for(self, node: _Node) -> _Overrides:
+    def pseudo_for(self, node: _Node) -> _Overrides:
         """``::before``/``::after`` content for ``node`` as before/after fields."""
         contents: dict[str, str] = {}
         for target in ("before", "after"):
@@ -1086,7 +1086,7 @@ class _Stylesheet:
         return _Overrides(before=contents["before"], after=contents["after"])
 
     def declarations(self, text: str) -> tuple[_Overrides, _Overrides]:
-        declarations = _parse_declarations(text)
+        declarations = _declarations(text)
         local = dict(self.variables)
         for prop, (value, _) in declarations.items():
             if prop.startswith("--"):
@@ -1209,7 +1209,7 @@ class HTMLView:
             inline_normal, inline_urgent = self._sheet.declarations(node.attrs.get("style", ""))
             merged = css_normal.merge(inline_normal).merge(css_urgent).merge(inline_urgent)
             self._computed[id(node)] = merged
-            pseudo = self._sheet.pseudo_overrides_for(node)
+            pseudo = self._sheet.pseudo_for(node)
             self._pseudo[id(node)] = (pseudo.before or "", pseudo.after or "")
             style = _apply(self._base(), merged)
             if style.hidden:
@@ -1485,7 +1485,7 @@ class HTMLView:
         return out
 
     @staticmethod
-    def _clean_layout_parent(container: _Style) -> _Style:
+    def _clean_parent(container: _Style) -> _Style:
         """The container style an item inherits: text styles yes, layout no.
 
         ``display`` and the flex/grid/box fields are not inherited in CSS;
@@ -1536,7 +1536,7 @@ class HTMLView:
         )
 
     def _layout_records(self, node: _Node, container: _Style) -> list[_LayoutItem]:
-        clean = self._clean_layout_parent(container)
+        clean = self._clean_parent(container)
         records: list[_LayoutItem] = []
         for child in node.children:
             if child.tag is None:
@@ -1558,7 +1558,7 @@ class HTMLView:
             rows.pop()
         return rows
 
-    def _render_layout_item(self, record: _LayoutItem, width: int) -> list[str]:
+    def _render_item(self, record: _LayoutItem, width: int) -> list[str]:
         width = max(1, width)
         node = record.node
         if node.tag is None:
@@ -1570,7 +1570,7 @@ class HTMLView:
         self._blocks([node], rows, record.parent_style, 0, width=width)
         return self._trim_item_rows(rows)
 
-    def _inline_only_width(self, record: _LayoutItem) -> int | None:
+    def _inline_width(self, record: _LayoutItem) -> int | None:
         node = record.node
         if node.tag is None:
             text = self._transform(re.sub(r"\s+", " ", node.text).strip(), record.parent_style)
@@ -1588,10 +1588,10 @@ class HTMLView:
         return ansi.width(text.strip()) if text.strip() else None
 
     def _natural_width(self, record: _LayoutItem, container_width: int) -> int:
-        inline = self._inline_only_width(record)
+        inline = self._inline_width(record)
         if inline is not None:
             return max(1, inline)
-        rows = self._render_layout_item(record, container_width)
+        rows = self._render_item(record, container_width)
         return max((ansi.width(row) for row in rows), default=1)
 
     def _layout_rows(self, node: _Node, container: _Style, width: int) -> list[str]:
@@ -1617,7 +1617,7 @@ class HTMLView:
                     else (record.style.width or self._natural_width(record, width))
                 )
                 cross = max(1, min(width, cross))
-                height = max(1, len(self._render_layout_item(record, cross)))
+                height = max(1, len(self._render_item(record, cross)))
                 items.append(
                     layout.Item(
                         width=cross,
@@ -1638,7 +1638,7 @@ class HTMLView:
             for record, rect in zip(seq, rects, strict=True):
                 per_align = record.style.align_self or align_mode
                 x = self._align_offset(per_align, width, rect.width)
-                rendered = self._render_layout_item(record, rect.width)
+                rendered = self._render_item(record, rect.width)
                 for r, line in enumerate(rendered):
                     segments.setdefault(rect.y + r, []).append((x, line, rect.width))
                 total = max(total, rect.y + max(1, len(rendered)))
@@ -1654,7 +1654,7 @@ class HTMLView:
                     style.width if style.width is not None else self._natural_width(record, width)
                 )
             base = max(1, base)
-            height = max(1, len(self._render_layout_item(record, min(base, width))))
+            height = max(1, len(self._render_item(record, min(base, width))))
             items.append(
                 layout.Item(
                     width=base,
@@ -1675,7 +1675,7 @@ class HTMLView:
             wrap=container.flex_wrap == "wrap",
         )
         rendered = [
-            self._render_layout_item(record, max(1, rect.width))
+            self._render_item(record, max(1, rect.width))
             for record, rect in zip(seq, rects, strict=True)
         ]
         groups: list[list[int]] = []
@@ -1724,7 +1724,7 @@ class HTMLView:
         for record in ordered:
             style = record.style
             natural = self._natural_width(record, width)
-            height = max(1, len(self._render_layout_item(record, min(natural, width))))
+            height = max(1, len(self._render_item(record, min(natural, width))))
             items.append(
                 layout.Item(
                     width=natural,
@@ -1746,7 +1746,7 @@ class HTMLView:
             align_items=container.align_items or "stretch",
         )
         rendered = [
-            self._render_layout_item(record, max(1, rect.width))
+            self._render_item(record, max(1, rect.width))
             for record, rect in zip(ordered, rects, strict=True)
         ]
         align_mode = container.align_items or "stretch"

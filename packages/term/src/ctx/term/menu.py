@@ -66,9 +66,7 @@ def header(
     return f"{t.dim_style}{ansi.clip_ellipsis(left, content_width)}{ansi.RESET}"
 
 
-def picker_columns(
-    available: int, max_label: int, max_meta: int, reserved: int
-) -> tuple[int, int]:
+def column_widths(available: int, max_label: int, max_meta: int, reserved: int) -> tuple[int, int]:
     """Label and metadata column widths for ``available`` cells.
 
     The name goes first: it may take every cell it needs, the facts keep at most

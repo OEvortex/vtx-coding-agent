@@ -34,7 +34,7 @@ from ctx.term.graphics import png, blocks, quadrants, braille, gif, palette, pro
 | Member | Returns |
 |---|---|
 | `backends` (property) | Detected pixel protocols in kitty/sixel/iterm order, then `"blocks"`, `"quadrants"`, `"braille"` (always present). |
-| `cycle_backends` (property) | `("blocks", "quadrants", "braille")`. Pixel protocols are never hand-cycled. |
+| `cell_backends` (property) | `("blocks", "quadrants", "braille")`. Pixel protocols are never hand-cycled. |
 | `best() -> str` | `prefer` if it's in `backends`, else first of kitty → sixel → iterm available, else `"blocks"`. `VTX_GFX=bogus` → `"blocks"`. |
 | `pixel_box(cols, rows) -> (int, int)` | Pixels in a cols×rows cell rect. `Caps(cell=(10, 20)).pixel_box(3, 2) == (30, 40)`. |
 
@@ -59,7 +59,7 @@ advertises sixel with `terminal.integrated.enableImages` on;
 `TERM=xterm-sixel` is the manual hint.
 
 Careful: the probe reads the fd directly. Bytes arriving during it are
-eaten, not handed back (unlike `Terminal.probe_ambiguous_width`, which
+eaten, not handed back (unlike `Terminal.probe_ambiguous`, which
 returns leftovers).
 
 ```python
@@ -133,7 +133,7 @@ the terminal background instead of a stale sprite colour bleeding in.
 
 Modes: `"true"` sends `38;2`/`48;2`. `"256"` quantises through
 `palette.nearest`. The functions default to `"true"`; check the terminal
-yourself (`blocks.supports_truecolor(env=None)`: `COLORTERM` truecolor/
+yourself (`blocks.has_truecolor(env=None)`: `COLORTERM` truecolor/
 24bit, or `TERM` containing `direct`) if you care which one you get.
 
 Constants: `blocks.ALPHA_MIN = 110`, `UPPER = "▀"`, `LOWER = "▄"`,

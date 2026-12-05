@@ -148,7 +148,7 @@ class TestVisible:
 class TestHistoryLimit:
     def test_limit_prunes_and_inserts_a_fold(self):
         v = Viewport(fold=_Fold)
-        v.set_history_limit(5)
+        v.limit_history(5)
         for i in range(20):
             v.add(StubBlock(lines=[f"row{i}"]))
         rows = v.lines(80)
@@ -158,14 +158,14 @@ class TestHistoryLimit:
 
     def test_zero_keeps_everything(self):
         v = Viewport(fold=_Fold)
-        v.set_history_limit(0)
+        v.limit_history(0)
         for i in range(20):
             v.add(StubBlock(lines=[f"row{i}"]))
         assert v.total(80) >= 20
 
     def test_pinned_block_is_never_pruned(self):
         v = Viewport(pinned=lambda block: block.kind == "banner", fold=_Fold)
-        v.set_history_limit(3)
+        v.limit_history(3)
         v.add(StubBlock(kind="banner", lines=["banner"]))
         for i in range(20):
             v.add(StubBlock(lines=[f"row{i}"]))
@@ -173,7 +173,7 @@ class TestHistoryLimit:
 
     def test_without_a_factory_nothing_is_inserted(self):
         v = Viewport()
-        v.set_history_limit(5)
+        v.limit_history(5)
         for i in range(20):
             v.add(StubBlock(lines=[f"row{i}"]))
         v.lines(80)

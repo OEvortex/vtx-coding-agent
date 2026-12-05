@@ -153,17 +153,17 @@ class TestMarkupToAnsi:
 
 class TestHighlightMatches:
     def test_wraps_a_plain_span(self):
-        out = ansi.highlight_matches("hello world", [(6, 11)])
+        out = ansi.mark_matches("hello world", [(6, 11)])
         assert out == "hello \x1b[7mworld\x1b[27m"
 
     def test_keeps_existing_sgr(self):
-        out = ansi.highlight_matches("\x1b[31mhello\x1b[0m", [(0, 5)])
+        out = ansi.mark_matches("\x1b[31mhello\x1b[0m", [(0, 5)])
         assert out.startswith("\x1b[7m")
         assert "\x1b[31m" in out and "\x1b[0m" in out
         assert plain(out) == "hello"
 
     def test_two_spans(self):
-        out = ansi.highlight_matches("ab cd", [(0, 2), (3, 5)])
+        out = ansi.mark_matches("ab cd", [(0, 2), (3, 5)])
         assert out == "\x1b[7mab\x1b[27m \x1b[7mcd\x1b[27m"
 
 

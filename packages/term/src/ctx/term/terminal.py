@@ -79,11 +79,11 @@ _WIN_STD_INPUT_HANDLE = -10
 _WIN_STD_OUTPUT_HANDLE = -11
 
 
-def _platform_is_windows() -> bool:
+def _on_windows() -> bool:
     return os.name == "nt"
 
 
-def _windows_raw_input_mode(mode: int) -> int:
+def _win_in_mode(mode: int) -> int:
     """Console input mode equivalent to ``tty.setraw`` for stdin."""
     cooked = (
         _WIN_ENABLE_PROCESSED_INPUT
@@ -94,7 +94,7 @@ def _windows_raw_input_mode(mode: int) -> int:
     return (mode & ~cooked) | _WIN_ENABLE_VIRTUAL_TERMINAL_INPUT | _WIN_ENABLE_WINDOW_INPUT
 
 
-def _windows_raw_output_mode(mode: int) -> int:
+def _win_out_mode(mode: int) -> int:
     """Console output mode: interpret VT escapes, no wrap-at-EOL."""
     return (mode | _WIN_ENABLE_VIRTUAL_TERMINAL_PROCESSING) & ~_WIN_ENABLE_WRAP_AT_EOL_OUTPUT
 
@@ -227,9 +227,9 @@ class _WindowsConsole:
         if saved_in is None and saved_out is None:
             raise OSError("stdin/stdout is not a Windows console")
         if saved_in is not None:
-            api.set_console_mode(handle_in, _windows_raw_input_mode(saved_in))
+            api.set_console_mode(handle_in, _win_in_mode(saved_in))
         if saved_out is not None:
-            api.set_console_mode(handle_out, _windows_raw_output_mode(saved_out))
+            api.set_console_mode(handle_out, _win_out_mode(saved_out))
         return (handle_in, saved_in, handle_out, saved_out)
 
     def exit(self, saved: tuple[Any, ...] | None) -> None:
@@ -259,13 +259,13 @@ class _WindowsConsole:
         )
 
 
-def _cleanup_terminals() -> None:
+def _close_terminals() -> None:
     for term in list(_ACTIVE_TERMINALS):
         term.exit()
 
 
 def _handle_signal(sig: int, frame: Any) -> None:
-    _cleanup_terminals()
+    _close_terminals()
     old_handler = _OLD_SIGNAL_HANDLERS.get(sig)
     if callable(old_handler):
         old_handler(sig, frame)
@@ -306,7 +306,7 @@ def _hook_signals() -> None:
     if _SIGNALS_HOOKED:
         return
     _SIGNALS_HOOKED = True
-    atexit.register(_cleanup_terminals)
+    atexit.register(_close_terminals)
     # SIGHUP/SIGBREAK do not exist on every platform (Windows has no SIGHUP);
     # hook whichever this platform offers.
     for name in ("SIGTERM", "SIGHUP", "SIGBREAK"):
@@ -341,7 +341,7 @@ class Terminal:
         self.early_input: bytes = b""
 
     def _is_windows(self) -> bool:
-        return _platform_is_windows()
+        return _on_windows()
 
     def _windows_console(self) -> Any:
         if self._console_backend is None:
@@ -349,7 +349,7 @@ class Terminal:
         return self._console_backend
 
     @staticmethod
-    def _reconfigure_utf8(stream: Any) -> None:
+    def _set_utf8(stream: Any) -> None:
         """Paint UTF-8 on a Windows text stream (a cp1252 console drops glyphs)."""
         reconfigure = getattr(stream, "reconfigure", None)
         if callable(reconfigure):
@@ -407,8 +407,8 @@ class Terminal:
                 "use -p/--prompt for non-interactive runs, or a VT-capable "
                 "terminal (Windows Terminal / conhost on Windows 10+)"
             ) from exc
-        self._reconfigure_utf8(self.stdin)
-        self._reconfigure_utf8(self.stdout)
+        self._set_utf8(self.stdin)
+        self._set_utf8(self.stdout)
         self._running = True
         _ACTIVE_TERMINALS.add(self)
         self.write(_ALTERNATE_SCREEN_ON)
@@ -502,7 +502,7 @@ class Terminal:
 
     # -- capability probe --------------------------------------------------
 
-    def probe_ambiguous_width(self, *, timeout: float = 0.15) -> tuple[int | None, bytes]:
+    def probe_ambiguous(self, *, timeout: float = 0.15) -> tuple[int | None, bytes]:
         """How many cells this terminal gives an East-Asian-Ambiguous glyph.
 
         Every rule, separator and box glyph vx draws is ambiguous-width, so a

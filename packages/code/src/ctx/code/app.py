@@ -28,7 +28,7 @@ from ctx.code.tui import blocks, footer, panels, sidebar
 from ctx.code.tui.viewport import Viewport
 from ctx.term import ansi, chrome, theme
 from ctx.term.canvas import Painter
-from ctx.term.composer import composer_rows, composer_window, cursor_visual, prompt_row, wrap_input
+from ctx.term.composer import render_rows, caret_window, caret_visual, prompt_row, wrap_input
 from ctx.term.keys import KeyDecoder
 from ctx.term.menu import rows as menu_rows
 from ctx.term.terminal import Terminal
@@ -135,7 +135,7 @@ class VxApp(_CommandBase):
         # The scrollback is ours to bound: the alternate screen gives the
         # terminal none of its own, so this is vx's history-limit.
         with suppress(Exception):
-            self.viewport.set_history_limit(prefs.history_rows())
+            self.viewport.limit_history(prefs.history_rows())
         self.painter = painter or Painter()
         self.decoder = KeyDecoder()
 
@@ -1265,7 +1265,7 @@ class VxApp(_CommandBase):
     def _input_window(self) -> tuple[int, int, int] | None:
         """``(first row, visible rows, total rows)`` when the composer overflows."""
         _, cols = self.term.size()
-        total, _, follow = composer_window(self._input, self._cursor, cols, MAX_INPUT_LINES)
+        total, _, follow = caret_window(self._input, self._cursor, cols, MAX_INPUT_LINES)
         if total <= MAX_INPUT_LINES:
             return None
         pinned = self._input_scroll
@@ -1283,7 +1283,7 @@ class VxApp(_CommandBase):
             return False
         _, cols = self.term.size()
         rows = wrap_input(self._input, cols)
-        row, col = cursor_visual(self._input, self._cursor, cols)
+        row, col = caret_visual(self._input, self._cursor, cols)
         target = row + delta
         if target < 0 or target >= len(rows):
             return False
@@ -1300,7 +1300,7 @@ class VxApp(_CommandBase):
         """
         rows, cols = self.term.size()
         del rows
-        total, _, follow = composer_window(self._input, self._cursor, cols, MAX_INPUT_LINES)
+        total, _, follow = caret_window(self._input, self._cursor, cols, MAX_INPUT_LINES)
         visible = max(1, min(MAX_INPUT_LINES, total))
         if total <= visible:
             return False
@@ -2916,7 +2916,7 @@ class VxApp(_CommandBase):
                 # for stillness, so the ticker halves rather than stopping --
                 # streamed text still has to land.
                 rate = 60 if self._is_running else 20
-                if theme.motion_reduced():
+                if theme.reduced_motion():
                     rate //= 2
                 await asyncio.sleep(1 / rate)
                 try:
@@ -2979,7 +2979,7 @@ class VxApp(_CommandBase):
             return [chrome.rule(cols), *view.panel(cols)[:7], view.hint(cols)], None
 
         if self._searching:
-            search_rows, caret_row, caret_col = composer_rows(
+            search_rows, caret_row, caret_col = render_rows(
                 self._search, self._search_cursor, cols, 1, prompt=footer.SEARCH_PROMPT
             )
             caret = (1 + caret_row, caret_col) if 0 <= caret_row < len(search_rows) else None
@@ -2998,7 +2998,7 @@ class VxApp(_CommandBase):
         input_rows = max(1, min(MAX_INPUT_LINES, len(wrap_input(self._input, cols))))
         pinned = self._input_scroll
         scroll = pinned[0] if pinned is not None and pinned[1] == self._cursor else None
-        composer, caret_row, caret_col = composer_rows(
+        composer, caret_row, caret_col = render_rows(
             self._input, self._cursor, cols, input_rows, secret=prompt is not None, scroll=scroll
         )
         rows: list[str] = []

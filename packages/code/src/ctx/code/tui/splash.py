@@ -38,7 +38,7 @@ def paint(term: Terminal, *, cwd: str, note: str = "starting") -> Painter:
     cols = max(20, cols)
     rows = max(4, rows)
 
-    composer, _caret = chrome.composer_block("", 0, cols=cols, max_rows=1)
+    composer, _caret = chrome.input_block("", 0, cols=cols, max_rows=1)
     hint = footer.hint_row(
         cols=cols,
         permission="",

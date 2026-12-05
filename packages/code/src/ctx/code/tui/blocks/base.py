@@ -254,9 +254,9 @@ def _strip_thought(line: str) -> str:
     with suppress(Exception):
         # ctx flattens the markup in folded thinking, so vx shows the
         # same words it does instead of raw ``**emphasis**``.
-        from ctx.term.formatting import strip_markdown_for_collapsed_text
+        from ctx.term.formatting import plain_line
 
-        return strip_markdown_for_collapsed_text(line)
+        return plain_line(line)
     return line
 
 

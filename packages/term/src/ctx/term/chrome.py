@@ -16,7 +16,7 @@ from collections.abc import Sequence
 
 from ctx.term import ansi
 from ctx.term import theme as _theme
-from ctx.term.composer import composer_rows, prompt_row
+from ctx.term.composer import render_rows, prompt_row
 
 
 def rule(cols: int) -> str:
@@ -68,7 +68,7 @@ def chip_row(chips: Sequence[str], *, cols: int, hint: str = "", marker: str = "
     return ansi.clip_ellipsis(f"  {t.tag_style}{body}{ansi.RESET}", cols)
 
 
-def composer_block(
+def input_block(
     text: str,
     cursor: int,
     *,
@@ -90,7 +90,7 @@ def composer_block(
     if prompt is not None:
         rows.append(prompt_row(prompt, cols))
     rows.extend(above)
-    composer, caret_row, caret_col = composer_rows(
+    composer, caret_row, caret_col = render_rows(
         text, cursor, cols, max_rows, secret=secret, scroll=scroll
     )
     at = len(rows)

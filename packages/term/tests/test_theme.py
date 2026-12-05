@@ -8,26 +8,26 @@ class TestSelectedTheme:
     def test_default_dark(self, monkeypatch):
         monkeypatch.delenv("VX_THEME", raising=False)
         monkeypatch.delenv("COLORFGBG", raising=False)
-        assert theme.selected_theme() is theme.VX_DARK
+        assert theme.resolve_theme() is theme.VX_DARK
 
     def test_pin_light(self, monkeypatch):
         monkeypatch.setenv("VX_THEME", "light")
-        assert theme.selected_theme() is theme.VX_LIGHT
+        assert theme.resolve_theme() is theme.VX_LIGHT
 
     def test_pin_dark_overrides_fgbg(self, monkeypatch):
         monkeypatch.setenv("VX_THEME", "dark")
         monkeypatch.setenv("COLORFGBG", "0;15")
-        assert theme.selected_theme() is theme.VX_DARK
+        assert theme.resolve_theme() is theme.VX_DARK
 
     def test_colorfgbg_light_bg(self, monkeypatch):
         monkeypatch.delenv("VX_THEME", raising=False)
         monkeypatch.setenv("COLORFGBG", "0;15")
-        assert theme.selected_theme() is theme.VX_LIGHT
+        assert theme.resolve_theme() is theme.VX_LIGHT
 
     def test_colorfgbg_dark_bg(self, monkeypatch):
         monkeypatch.delenv("VX_THEME", raising=False)
         monkeypatch.setenv("COLORFGBG", "0;0")
-        assert theme.selected_theme() is theme.VX_DARK
+        assert theme.resolve_theme() is theme.VX_DARK
 
 
 class TestApplyNamed:

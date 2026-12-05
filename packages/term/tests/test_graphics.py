@@ -240,10 +240,10 @@ def test_blocks_render_one_row_per_two_pixel_rows():
 
 
 def test_truecolor_support_follows_colorterm():
-    assert blocks.supports_truecolor({"COLORTERM": "truecolor"})
-    assert blocks.supports_truecolor({"COLORTERM": "24bit"})
-    assert blocks.supports_truecolor({"TERM": "xterm-direct"})
-    assert not blocks.supports_truecolor({"TERM": "xterm-256color"})
+    assert blocks.has_truecolor({"COLORTERM": "truecolor"})
+    assert blocks.has_truecolor({"COLORTERM": "24bit"})
+    assert blocks.has_truecolor({"TERM": "xterm-direct"})
+    assert not blocks.has_truecolor({"TERM": "xterm-256color"})
 
 
 def test_blocks_keep_transparency_and_never_pad_left():
@@ -364,7 +364,7 @@ def test_braille_render_dispatch_and_selection():
     red = bytes((255, 0, 0, 255))
     pixels = (2, 4, red * 8)
     assert graphics.render(pixels, 1, 1, backend="braille") == braille.render(pixels, 1, 1)
-    assert graphics.Caps().cycle_backends == ("blocks", "quadrants", "braille")
+    assert graphics.Caps().cell_backends == ("blocks", "quadrants", "braille")
     assert graphics.detect(env={"VTX_GFX": "braille"}).best() == "braille"
 
 
@@ -519,7 +519,7 @@ def test_detect_from_environment():
 def test_cycle_backends_only_toggles_cell_backends():
     caps = graphics.detect(env={"TERM": "xterm-256color"})
     assert caps.best() == "blocks"
-    assert caps.cycle_backends == ("blocks", "quadrants", "braille")
+    assert caps.cell_backends == ("blocks", "quadrants", "braille")
 
 
 def test_detect_honours_sixel_term_hint():

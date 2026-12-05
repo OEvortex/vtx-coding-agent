@@ -16,7 +16,7 @@ def format_tokens(n: int) -> str:
     return str(n)
 
 
-def strip_markdown_for_collapsed_text(text: str) -> str:
+def plain_line(text: str) -> str:
     """Flatten one line of markdown down to the words it shows."""
     if "*" not in text and "_" not in text and "`" not in text:
         return text

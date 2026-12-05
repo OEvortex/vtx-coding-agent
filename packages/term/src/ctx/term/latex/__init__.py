@@ -20,9 +20,9 @@ from .environments import (
     _UNKNOWN_ENV_RE,
     _convert_arrays,
     _convert_cases,
-    _convert_generic_environments,
+    _generic_envs,
     _convert_matrices,
-    _convert_text_environments,
+    _text_envs,
 )
 from .symbols import _WRAP_PLAIN
 from .tex import _balanced_groups
@@ -67,7 +67,7 @@ def _fence_spans(text: str) -> list[tuple[int, int]]:
     return spans
 
 
-def _sub_inline_dollar(text: str) -> str:
+def _inline_dollar(text: str) -> str:
     """Convert ``$...$`` spans, with the same matches ``_INLINE_DOLLAR_RE`` gives.
 
     The regex is quadratic on a line full of unmatched ``$`` (prices, shell
@@ -121,7 +121,7 @@ def _sub_inline_dollar(text: str) -> str:
     return "".join(out)
 
 
-def _preconvert_text_math(part: str) -> str:
+def _text_math(part: str) -> str:
     """Convert math *inside* text-like commands before the outer pass.
 
     ``$\\text{if $x>0$}$`` would otherwise let the inline-dollar regex stop at
@@ -143,8 +143,8 @@ def _preconvert_text_math(part: str) -> str:
             i = m.end()
             continue
         inner, end = grp
-        inner = _preconvert_text_math(inner)
-        inner = _sub_inline_dollar(inner)
+        inner = _text_math(inner)
+        inner = _inline_dollar(inner)
         inner = _INLINE_PAREN_RE.sub(lambda mm: _convert_math(mm.group(1)), inner)
         out.append(part[i : m.end()])
         out.append(inner)
@@ -197,8 +197,8 @@ def preprocess_latex(text: str, unicode: bool | None = None) -> str:
             part = _convert_arrays(_convert_cases(_convert_matrices(part)))
             # Bare display-math envs (equation/align/...) and text envs outside
             # math delimiters convert as well.
-            part = _convert_generic_environments(part)
-            part = _convert_text_environments(part)
+            part = _generic_envs(part)
+            part = _text_envs(part)
             # Unknown envs (figure/table/verbatim/...) lose tags, keep body.
             prev = None
             while prev != part:
@@ -207,9 +207,9 @@ def preprocess_latex(text: str, unicode: bool | None = None) -> str:
         if "$" in part or "\\(" in part:
             # Math nested inside \text{...}-style groups is converted first so
             # the inline pass below sees one clean outer span.
-            part = _preconvert_text_math(part)
+            part = _text_math(part)
         if "$" in part:
-            part = _sub_inline_dollar(part)
+            part = _inline_dollar(part)
         if "\\(" in part:
             part = _INLINE_PAREN_RE.sub(lambda m: _convert_math(m.group(1)), part)
         result = part

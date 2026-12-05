@@ -490,7 +490,7 @@ def _op_limits_box(name: str, sub: str | None, sup: str | None) -> Box:
 def render_display(tex: str) -> list[str] | None:
     """Lay out one display-math body as grid lines, or ``None`` to render inline."""
     tex = tex.strip()
-    lines = _render_env_block(tex)
+    lines = _env_block(tex)
     if lines is not None:
         return _style_lines(lines)
     # A label before the environment (``A = \begin{pmatrix}...``): keep the
@@ -498,7 +498,7 @@ def render_display(tex: str) -> list[str] | None:
     start = tex.find("\\begin{")
     if start > 0:
         prefix = _cell(tex[:start])
-        inner = _render_env_block(tex[start:])
+        inner = _env_block(tex[start:])
         if prefix and inner:
             pad = _NBSP * (_vlen(prefix) + 1)
             return _style_lines(
@@ -512,7 +512,7 @@ def render_display(tex: str) -> list[str] | None:
     return None
 
 
-def _render_env_block(tex: str) -> list[str] | None:
+def _env_block(tex: str) -> list[str] | None:
     match = _FULL_ENV_RE.match(tex)
     if not match:
         return None

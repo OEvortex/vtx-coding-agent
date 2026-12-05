@@ -37,7 +37,7 @@ MODE_256 = "256"
 MODE_TRUE = "true"
 
 
-def supports_truecolor(env: dict[str, str] | None = None) -> bool:
+def has_truecolor(env: dict[str, str] | None = None) -> bool:
     """True when the terminal accepts 24-bit SGR colours."""
     environ = os.environ if env is None else env
     if environ.get("COLORTERM", "").lower() in ("truecolor", "24bit"):

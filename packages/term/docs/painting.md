@@ -83,7 +83,7 @@ Two built-ins, both frozen dataclasses of SGR strings: `VX_DARK`
 ```python
 theme.current().name            # 'vx-dark'
 theme.apply_named("light").name # 'vx-light'
-theme.available_themes()        # [('vx-dark', 'vx dark'), ('vx-light', 'vx light')]
+theme.list_themes()        # [('vx-dark', 'vx dark'), ('vx-light', 'vx light')]
 ```
 
 ### `Theme` fields (`theme.py:69`)
@@ -135,30 +135,30 @@ Lowercased first. `dark`/`vx-dark`/`default`/`""` → dark,
 `light`/`vx-light` → light. Anything else is a host theme id, and an
 unknown one raises `ValueError("Unknown theme: <name>")`.
 
-`selected_theme() -> Theme` (`theme.py:452`) — resolve without applying:
+`resolve_theme() -> Theme` (`theme.py:452`) — resolve without applying:
 `VX_THEME` pin first (`light`/`vx-light`/anything ending `-light` → light,
 any other non-empty value → dark), then `COLORFGBG` (last `;`-field ≥ 7 →
 light, unparseable → dark), then dark. Note this is not the same rule as
 `apply_named`: `VX_THEME=foo-light` selects light, but
 `apply_named("foo-light")` raises unless a host theme has that name.
 
-`available_themes() -> list[tuple[str, str]]` — the two built-ins as
+`list_themes() -> list[tuple[str, str]]` — the two built-ins as
 `(id, label)`, plus whatever the host listing returns. A listing that
 raises contributes nothing.
 
-`colors_enabled() -> bool` — `False` if `NO_COLOR` is present in the
+`color_enabled() -> bool` — `False` if `NO_COLOR` is present in the
 environment (any value) or `TERM` is `dumb`. Layout doesn't change; only
 the escapes go away, at `apply_theme` time.
 
-`motion_reduced() -> bool` — `True` if `VX_REDUCED_MOTION` is set to
+`reduced_motion() -> bool` — `True` if `VX_REDUCED_MOTION` is set to
 something other than `0`/`false`/`off`/`no`.
 
-`register_theme_source(lookup, listing=None) -> None` (`theme.py:282`) —
+`set_theme_source(lookup, listing=None) -> None` (`theme.py:282`) —
 register host palettes. `lookup(id) -> dict | None` maps an id to a
 colours dict; `listing() -> [(id, label)]` feeds pickers. Exceptions from
 either are swallowed at call time.
 
-`theme_from_colors(theme_id: str, colors: dict) -> Theme | None`
+`make_theme(theme_id: str, colors: dict) -> Theme | None`
 (`theme.py:297`) — build a `Theme` from a host colours dict (`#rrggbb`
 values → truecolor SGR). Empty dict → `None`. Roles: `fg` (default
 `#e5e7eb`), `dim` (`#6b7280`), `muted` (=dim), `accent` (=fg), `title`

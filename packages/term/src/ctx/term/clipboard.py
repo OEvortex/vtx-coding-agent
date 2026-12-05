@@ -8,25 +8,25 @@ import sys
 import tempfile
 
 
-def read_clipboard_image() -> tuple[bytes, str] | None:
+def read_image() -> tuple[bytes, str] | None:
     """Read image data from the system clipboard.
 
     Returns (raw_bytes, mime_type), or None when the clipboard holds no
     image (or no platform tool is available). Raw bytes may be any of the
-    formats sniffed by _sniff_image_mime.
+    formats sniffed by _sniff_mime.
     """
     if sys.platform == "darwin":
-        return _macos_clipboard_image()
+        return _mac_image()
 
     if sys.platform == "win32":
-        return _windows_clipboard_image()
+        return _win_image()
 
-    if _is_wayland_session():
+    if _on_wayland():
         image = _capture_image(["wl-paste", "--type", "image/png"])
         if image:
             return image
 
-    targets = _try_capture(["xclip", "-selection", "clipboard", "-t", "TARGETS", "-o"])
+    targets = _capture_tool(["xclip", "-selection", "clipboard", "-t", "TARGETS", "-o"])
     if targets is not None:
         for line in targets.decode(errors="replace").splitlines():
             target = line.strip()
@@ -39,41 +39,41 @@ def read_clipboard_image() -> tuple[bytes, str] | None:
     return None
 
 
-def copy_to_clipboard(text: str) -> None:
+def copy_text(text: str) -> None:
     encoded = base64.b64encode(text.encode()).decode()
     print(f"\033]52;c;{encoded}\a", end="", flush=True)
 
     if sys.platform == "darwin":
-        _try_run(["pbcopy"], text)
+        _run_tool(["pbcopy"], text)
         return
 
     if sys.platform == "win32":
-        _try_run(["clip"], text)
+        _run_tool(["clip"], text)
         return
 
-    if os.environ.get("TERMUX_VERSION") and _try_run(["termux-clipboard-set"], text):
+    if os.environ.get("TERMUX_VERSION") and _run_tool(["termux-clipboard-set"], text):
         return
 
-    if _is_wayland_session():
-        if _try_run(["wl-copy"], text):
+    if _on_wayland():
+        if _run_tool(["wl-copy"], text):
             return
-        if _try_run(["xclip", "-selection", "clipboard"], text):
+        if _run_tool(["xclip", "-selection", "clipboard"], text):
             return
-        _try_run(["xsel", "--clipboard", "--input"], text)
+        _run_tool(["xsel", "--clipboard", "--input"], text)
         return
 
-    if _try_run(["xclip", "-selection", "clipboard"], text):
+    if _run_tool(["xclip", "-selection", "clipboard"], text):
         return
-    _try_run(["xsel", "--clipboard", "--input"], text)
+    _run_tool(["xsel", "--clipboard", "--input"], text)
 
 
-def _is_wayland_session() -> bool:
+def _on_wayland() -> bool:
     return (
         bool(os.environ.get("WAYLAND_DISPLAY")) or os.environ.get("XDG_SESSION_TYPE") == "wayland"
     )
 
 
-def _try_run(command: list[str], text: str) -> bool:
+def _run_tool(command: list[str], text: str) -> bool:
     if shutil.which(command[0]) is None:
         return False
 
@@ -94,7 +94,7 @@ def _try_run(command: list[str], text: str) -> bool:
     return True
 
 
-def _try_capture(command: list[str]) -> bytes | None:
+def _capture_tool(command: list[str]) -> bytes | None:
     """Run a command and return stdout bytes, or None if unavailable/failed."""
     if shutil.which(command[0]) is None:
         return None
@@ -110,16 +110,16 @@ def _try_capture(command: list[str]) -> bytes | None:
 
 
 def _capture_image(command: list[str]) -> tuple[bytes, str] | None:
-    data = _try_capture(command)
+    data = _capture_tool(command)
     if not data:
         return None
-    mime_type = _sniff_image_mime(data)
+    mime_type = _sniff_mime(data)
     if mime_type is None:
         return None
     return data, mime_type
 
 
-def _macos_clipboard_image() -> tuple[bytes, str] | None:
+def _mac_image() -> tuple[bytes, str] | None:
     """Dump the clipboard's PNG flavor to a temp file via AppleScript."""
     if shutil.which("osascript") is None:
         return None
@@ -149,13 +149,13 @@ def _macos_clipboard_image() -> tuple[bytes, str] | None:
         with contextlib.suppress(OSError):
             os.unlink(path)
 
-    mime_type = _sniff_image_mime(data)
+    mime_type = _sniff_mime(data)
     if mime_type is None:
         return None
     return data, mime_type
 
 
-def _windows_clipboard_image() -> tuple[bytes, str] | None:
+def _win_image() -> tuple[bytes, str] | None:
     """Read the clipboard image as PNG via PowerShell, base64 on stdout."""
     script = (
         "$img = Get-Clipboard -Format Image; "
@@ -181,13 +181,13 @@ def _windows_clipboard_image() -> tuple[bytes, str] | None:
     except (ValueError, binascii.Error):
         return None
 
-    mime_type = _sniff_image_mime(data)
+    mime_type = _sniff_mime(data)
     if mime_type is None:
         return None
     return data, mime_type
 
 
-def _sniff_image_mime(data: bytes) -> str | None:
+def _sniff_mime(data: bytes) -> str | None:
     """Detect image MIME from magic bytes."""
     if not data:
         return None

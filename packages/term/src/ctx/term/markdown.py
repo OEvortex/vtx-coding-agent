@@ -115,7 +115,7 @@ def _markup_tag_end(text: str, i: int) -> int | None:
     return m.end()
 
 
-def _emphasis_span_end(text: str, i: int, dead: set[str]) -> int | None:
+def _span_end(text: str, i: int, dead: set[str]) -> int | None:
     """End of the emphasis/strike span ``_inline_impl`` would open at *i*.
 
     Mirrors that parser's eligibility rules so table splitting keeps a
@@ -610,7 +610,7 @@ def _split_row(line: str) -> list[str]:
             else:
                 current.append(ch)
                 i += 1
-        elif ch in "*_~" and (span_end := _emphasis_span_end(body, i, dead_emphasis)) is not None:
+        elif ch in "*_~" and (span_end := _span_end(body, i, dead_emphasis)) is not None:
             current.append(body[i:span_end])
             i = span_end
         elif (body.startswith("http://", i) or body.startswith("https://", i)) and (
@@ -639,7 +639,7 @@ def _split_row(line: str) -> list[str]:
     return cells or [""]
 
 
-def _replace_html_breaks(line: str) -> str:
+def _html_breaks(line: str) -> str:
     """Replace safe <br> tags outside code spans with a hard-break sentinel."""
     if "<" not in line or not _BR_RE.search(line):
         return line
@@ -670,7 +670,7 @@ def _replace_html_breaks(line: str) -> str:
     return "".join(out)
 
 
-def _protect_math_pipes(text: str) -> str:
+def _protect_pipes(text: str) -> str:
     """Turn bare ``|`` inside same-line inline math into the divides mark.
 
     Inside ``$...$`` a pipe is the divides symbol, not a table-cell
@@ -758,7 +758,7 @@ def render(text: str, cols: int, *, streaming: bool = False) -> list[str]:
     # ``$$...$$`` blocks convert too; the helper leaves fenced code alone.
     # Math pipes are protected first: conversion strips the delimiters
     # that mark them as content rather than cell separators.
-    text = preprocess_latex(_protect_math_pipes(text))
+    text = preprocess_latex(_protect_pipes(text))
     rows: list[str] = []
     raw_lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     lines: list[str] = []
@@ -783,7 +783,7 @@ def render(text: str, cols: int, *, streaming: bool = False) -> list[str]:
             fence_len = len(fm.group("marker"))
             lines.append(raw)
             continue
-        lines.append(_replace_html_breaks(raw))
+        lines.append(_html_breaks(raw))
 
     i = 0
     n = len(lines)
@@ -1123,27 +1123,27 @@ _KEYWORDS = {
 _COMMENT_PREFIXES = ("#", "//", "/*", "*", "--", ";;")
 
 
-def highlight_line(line: str, t: Any | None = None) -> str:
+def highlight_line(line: str, theme: Any | None = None) -> str:
     """One code line, painted. A search hit reads like a line out of a file."""
-    return _highlight(line, t if t is not None else _theme.current())
+    return _highlight(line, theme if theme is not None else _theme.current())
 
 
-def _highlight(line: str, t) -> str:
+def _highlight(line: str, theme) -> str:
     """A quiet vx-style highlight: comments dim, strings and numbers lighter."""
-    return _highlight_cached(line, t)
+    return _highlight_cached(line, theme)
 
 
 @lru_cache(maxsize=16384)
-def _highlight_cached(line: str, t) -> str:
-    return _highlight_impl(line, t)
+def _highlight_cached(line: str, theme) -> str:
+    return _highlight_impl(line, theme)
 
 
-def _highlight_impl(line: str, t) -> str:
+def _highlight_impl(line: str, theme) -> str:
     line = ansi.strip_ansi(line).replace("\x1b", "")
     stripped = line.lstrip()
     indent = line[: len(line) - len(stripped)]
     if stripped.startswith(_COMMENT_PREFIXES):
-        return f"{indent}{t.syntax.comment_style}{stripped}{ansi.RESET}"
+        return f"{indent}{theme.syntax.comment_style}{stripped}{ansi.RESET}"
     out: list[str] = []
     i = 0
     n = len(line)
@@ -1154,7 +1154,7 @@ def _highlight_impl(line: str, t) -> str:
             while j < n and line[j] != ch:
                 j += 2 if line[j] == "\\" else 1
             j = min(j + 1, n)
-            out.append(f"{t.syntax.string_style}{line[i:j]}{ansi.RESET}")
+            out.append(f"{theme.syntax.string_style}{line[i:j]}{ansi.RESET}")
             i = j
             continue
         if ch.isalpha() or ch == "_":
@@ -1163,7 +1163,7 @@ def _highlight_impl(line: str, t) -> str:
                 j += 1
             word = line[i:j]
             if word in _KEYWORDS:
-                out.append(f"{t.syntax.keyword_style}{word}{ansi.RESET}")
+                out.append(f"{theme.syntax.keyword_style}{word}{ansi.RESET}")
             else:
                 out.append(word)
             i = j
@@ -1172,7 +1172,7 @@ def _highlight_impl(line: str, t) -> str:
             j = i
             while j < n and (line[j].isdigit() or line[j] in "._"):
                 j += 1
-            out.append(f"{t.syntax.number_style}{line[i:j]}{ansi.RESET}")
+            out.append(f"{theme.syntax.number_style}{line[i:j]}{ansi.RESET}")
             i = j
             continue
         out.append(ch)

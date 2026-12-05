@@ -18,12 +18,12 @@ Constants: `PROMPT = "❯ "`, `CONTINUATION = "  "`, `INDENT = 2`.
 | Function | Returns |
 |---|---|
 | `wrap_input(text, cols, *, indent=2)` | `(start, end)` char ranges per visual row. Breaks at `\n` and at `cols - indent` cells. Always ≥ 1 row. |
-| `cursor_visual(text, cursor, cols, *, indent=2)` | `(row, 0-based column)` of the caret. |
-| `composer_window(text, cursor, cols, max_rows, *, indent=2)` | `(total rows, caret row, first row keeping caret visible)`. |
+| `caret_visual(text, cursor, cols, *, indent=2)` | `(row, 0-based column)` of the caret. |
+| `caret_window(text, cursor, cols, max_rows, *, indent=2)` | `(total rows, caret row, first row keeping caret visible)`. |
 | `clamp_scroll(text, cols, max_rows, scroll, *, indent=2)` | Scroll offset clamped to `[0, total - max_rows]`. |
 | `prompt_row(label, cols)` | Dim label row for above the prompt, ellipsis-clipped. |
 
-### `composer_rows(text, cursor, cols, max_rows, *, secret=False, scroll=None, prompt=PROMPT, continuation=CONTINUATION, indent=INDENT, scrollbar=False)`
+### `render_rows(text, cursor, cols, max_rows, *, secret=False, scroll=None, prompt=PROMPT, continuation=CONTINUATION, indent=INDENT, scrollbar=False)`
 
 Returns `(rows, caret_row, caret_col)`. Always exactly `max_rows` rows,
 blank-padded. First row gets `prompt`, the rest `continuation`.
@@ -71,7 +71,7 @@ Movement — each returns whether the caret moved, and unpins scrolling:
 `\n`-delimited), `word_left()`/`word_right()` (word chars are
 `isalnum() or "_"`).
 
-`move_visual_row(delta, cols)` — Up/Down inside a wrapped buffer. Moves by
+`move_row(delta, cols)` — Up/Down inside a wrapped buffer. Moves by
 visual row and tries to keep the cell column. This is not history: the
 host decides when Up/Down means history (usually: caret already on the
 first/last visual row).
@@ -91,7 +91,7 @@ Scrolling. Default is following the caret. These pin the window:
 `page_up()`/`page_down()`, `scroll_to_top()`, `scroll_to_bottom()`, and
 assigning `box.scroll = n` or `box.scroll_offset = n`. Any edit or caret
 move unpins. `scroll_pinned` says which mode you're in;
-`ensure_caret_visible()` scrolls unless pinned (a pinned window just gets
+`reveal_caret()` scrolls unless pinned (a pinned window just gets
 clamped); `follow_caret()` unpins and scrolls.
 
 All scroll methods return the new `scroll` and take optional
@@ -100,7 +100,7 @@ All scroll methods return the new `scroll` and take optional
 `ValueError` if they have neither. `scroll_by()` without dimensions pins
 an unbounded offset and clamps on the next render.
 
-`rows(cols, max_rows, *, secret=False, prompt=PROMPT, continuation=CONTINUATION, indent=INDENT, scrollbar=False)` renders with the composer's scroll state, updates `scroll` to what's actually shown, and remembers the view. Same negative-caret-row rule as `composer_rows`.
+`rows(cols, max_rows, *, secret=False, prompt=PROMPT, continuation=CONTINUATION, indent=INDENT, scrollbar=False)` renders with the composer's scroll state, updates `scroll` to what's actually shown, and remembers the view. Same negative-caret-row rule as `render_rows`.
 
 ## `menu` — picker (`menu.py`)
 
@@ -116,7 +116,7 @@ unset.
 |---|---|
 | `window(count, selected, max_rows)` | `(start, end)` visible range, edge-style scrolling. |
 | `header(*, noun, count, start, end, cols, type_hint=False)` | Dim `"<noun> <count>"` plus `" · type to filter"` if asked; the `start+1–end` range goes right when the window is partial. |
-| `picker_columns(available, max_label, max_meta, reserved)` | Column widths for custom rows: label gets what it needs, metadata at most a third of the rest, label keeps `MIN_LABEL` before metadata may push it. `rows()` doesn't use this — it measures the shown items itself. |
+| `column_widths(available, max_label, max_meta, reserved)` | Column widths for custom rows: label gets what it needs, metadata at most a third of the rest, label keeps `MIN_LABEL` before metadata may push it. `rows()` doesn't use this — it measures the shown items itself. |
 | `rows(*, cols, items, selected, noun="Commands", type_hint=False, max_rows=6)` | Header, blank row, items. Selection is brightness only, no caret. Metadata only shows if it fits with `MENU_MIN_DESCRIPTION` kept for the description. Empty items or `cols <= 0` → `[]`. |
 | `hint(*, cols, variants)` | First variant in the given order that fits `cols`; if none do, the **last** one (conventionally the shortest, like `"esc"`). |
 
@@ -188,7 +188,7 @@ Content:
 - `tail()` — last block or `None`.
 - `lines(width)` / `total(width)` — all rows; rebuilds when dirty or the
   width changed.
-- `set_history_limit(rows)` — 0 keeps everything. Pruning is lazy (next
+- `limit_history(rows)` — 0 keeps everything. Pruning is lazy (next
   rebuild) and never drops pinned leading blocks, the fold marker, or the
   tail block. Without a `fold` factory, rows still drop and count.
 - `touch()` / `invalidate()` — see cache notes above.
@@ -227,7 +227,7 @@ words in here; you supply those.
 | `status_line(*, cols, left, right="")` | Left text clipped (statusline style), right note dim and pinned right, padded to `cols`. If the note doesn't fit beside the left text, the note is dropped and the left side takes the whole row. |
 | `centered_pill(label, *, cols, uri=None)` | `" label "` in `tooltip_style`, centred, space-padded to full width. `uri` wraps it in OSC 8. Label clipped to `cols - 2` first. |
 | `chip_row(chips, *, cols, hint="", marker="⧉ ")` | Chips joined by two spaces, then the dim hint after three spaces. Two-space left inset, clipped to `cols`. |
-| `composer_block(text, cursor, *, cols, max_rows, prompt=None, above=(), secret=False, scroll=None)` | Rule, optional prompt label, your `above` rows, composer. Returns `(rows, caret)` with caret inside the block, or `None` when a pinned scroll hides it. |
+| `input_block(text, cursor, *, cols, max_rows, prompt=None, above=(), secret=False, scroll=None)` | Rule, optional prompt label, your `above` rows, composer. Returns `(rows, caret)` with caret inside the block, or `None` when a pinned scroll hides it. |
 | `frame(head, foot, *, rows)` | Exactly `rows` rows: head clipped to make room for the foot, blank-filled between. Foot taller than `rows` gets its tail cut. |
 
-Typical assembly: `chrome.frame(transcript, chrome.composer_block(...)[0], rows=height)` into `canvas.Painter`.
+Typical assembly: `chrome.frame(transcript, chrome.input_block(...)[0], rows=height)` into `canvas.Painter`.

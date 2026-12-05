@@ -45,7 +45,7 @@ _UNKNOWN_ENV_RE = re.compile(
 )
 
 
-def _strip_layout_directives(body: str) -> str:
+def _strip_directives(body: str) -> str:
     """Drop ``\\hline``/``\\cline{}``/``\\noalign{}`` rows without eating ``\\\\``.
 
     A row break is ``\\\\``; stripping ``\\noalign{...}`` with a leading
@@ -104,7 +104,7 @@ def _matrix_cells(body: str) -> list[list[str]]:
     ``\\begin{...}`` env never leaks into the outer grid. Empty cells stay
     empty so column positions survive (``a &  & c`` keeps its middle gap).
     """
-    body = _strip_layout_directives(body)
+    body = _strip_directives(body)
     body = _strip_span_cmds(body)
     rows = []
     for row in _ROW_SEP_RE.split(body):
@@ -196,7 +196,7 @@ _GENERIC_ENV_RE = re.compile(
 )
 
 
-def _convert_generic_environments(tex: str) -> str:
+def _generic_envs(tex: str) -> str:
     """Render aligned/gather-like envs into compact inline rows.
 
     KaTeX-style aligned rows keep the relation/tab break as a single space so the
@@ -237,7 +237,7 @@ _QUOTE_ENV_RE = re.compile(r"\\begin\{(quote|quotation|verse)\}(.*?)\\end\{\1\}"
 _LIST_ENV_RE = re.compile(r"\\begin\{(itemize|enumerate|description)\}(.*?)\\end\{\1\}", re.DOTALL)
 
 
-def _convert_text_environments(text: str) -> str:
+def _text_envs(text: str) -> str:
     """Render text-mode environments (theorem-like, lists, quotes) readably."""
 
     def theorem_repl(m: re.Match) -> str:

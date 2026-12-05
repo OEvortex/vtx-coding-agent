@@ -151,7 +151,7 @@ class Scene:
         # further deletes its line work, so the default is full size.
         self.size = None if size is None else max(6, size)
         self.backend = caps.best()
-        self.mode = blocks.MODE_TRUE if blocks.supports_truecolor() else blocks.MODE_256
+        self.mode = blocks.MODE_TRUE if blocks.has_truecolor() else blocks.MODE_256
         self.x = 0.0
         self.direction = 1
         self._script = 0
@@ -337,7 +337,7 @@ class Scene:
         return True
 
     def cycle_backend(self) -> None:
-        options = list(self.caps.cycle_backends)
+        options = list(self.caps.cell_backends)
         position = options.index(self.backend) if self.backend in options else 0
         self.backend = options[(position + 1) % len(options)]
         self._last_payload = None

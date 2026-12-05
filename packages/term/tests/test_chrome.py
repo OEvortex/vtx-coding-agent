@@ -85,20 +85,20 @@ class TestChipRow:
 
 class TestComposerBlock:
     def test_rule_and_text(self):
-        rows, caret = chrome.composer_block("hi", 2, cols=20, max_rows=1)
+        rows, caret = chrome.input_block("hi", 2, cols=20, max_rows=1)
         assert plain(rows[0]) == "─" * 20
         assert rows[1] == "❯ hi"
         assert caret == (1, 4)
 
     def test_prompt_label_sits_above_the_text(self):
-        rows, caret = chrome.composer_block("hi", 2, cols=20, max_rows=1, prompt="Ask")
+        rows, caret = chrome.input_block("hi", 2, cols=20, max_rows=1, prompt="Ask")
         assert plain(rows[0]) == "─" * 20
         assert plain(rows[1]).strip() == "Ask"
         assert rows[2] == "❯ hi"
         assert caret == (2, 4)
 
     def test_above_rows_sit_between_the_prompt_and_the_text(self):
-        rows, caret = chrome.composer_block(
+        rows, caret = chrome.input_block(
             "hi", 2, cols=20, max_rows=1, prompt="Ask", above=["⧉ chip"]
         )
         assert plain(rows[2]).strip() == "⧉ chip"
@@ -106,13 +106,13 @@ class TestComposerBlock:
         assert caret == (3, 4)
 
     def test_secret_masks(self):
-        rows, _caret = chrome.composer_block("secret", 6, cols=20, max_rows=1, secret=True)
+        rows, _caret = chrome.input_block("secret", 6, cols=20, max_rows=1, secret=True)
         assert "•" * 6 in rows[1]
         assert "secret" not in rows[1]
 
     def test_scrolled_away_caret_is_none(self):
         text = "\n".join("x" for _ in range(10))
-        _rows, caret = chrome.composer_block(text, 0, cols=20, max_rows=3, scroll=7)
+        _rows, caret = chrome.input_block(text, 0, cols=20, max_rows=3, scroll=7)
         assert caret is None
 
 

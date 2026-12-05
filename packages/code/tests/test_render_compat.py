@@ -55,24 +55,24 @@ class TestColorFallback:
 
     def test_colors_enabled_reports_the_env(self, monkeypatch):
         _clean_env(monkeypatch)
-        assert theme.colors_enabled()
+        assert theme.color_enabled()
         monkeypatch.setenv("NO_COLOR", "")
-        assert not theme.colors_enabled()
+        assert not theme.color_enabled()
         monkeypatch.delenv("NO_COLOR")
         monkeypatch.setenv("TERM", "DUMB")
-        assert not theme.colors_enabled()
+        assert not theme.color_enabled()
 
 
 class TestReducedMotion:
     def test_env_values(self, monkeypatch):
         _clean_env(monkeypatch)
-        assert not theme.motion_reduced()
+        assert not theme.reduced_motion()
         monkeypatch.setenv("VX_REDUCED_MOTION", "1")
-        assert theme.motion_reduced()
+        assert theme.reduced_motion()
         monkeypatch.setenv("VX_REDUCED_MOTION", "0")
-        assert not theme.motion_reduced()
+        assert not theme.reduced_motion()
         monkeypatch.delenv("VX_REDUCED_MOTION")
-        assert not theme.motion_reduced()
+        assert not theme.reduced_motion()
 
     def test_activity_note_holds_the_spinner_still(self, monkeypatch):
         _clean_env(monkeypatch)
@@ -233,7 +233,7 @@ class TestWidthProbe:
         thread = threading.Thread(target=serve, daemon=True)
         thread.start()
         try:
-            result = term.probe_ambiguous_width(timeout=timeout)
+            result = term.probe_ambiguous(timeout=timeout)
             out = cast("io.StringIO", term.stdout).getvalue()
             return result, out
         finally:
@@ -274,23 +274,23 @@ class TestMeasuredPolicyWiring:
     def test_a_measurement_pins_the_policy_and_can_be_released(self, monkeypatch):
         monkeypatch.delenv("VX_AMBIGUOUS_WIDTH", raising=False)
         try:
-            ansi.set_ambiguous_wide(None)
-            assert not ansi.ambiguous_is_pinned()
+            ansi.set_ambiguous(None)
+            assert not ansi.ambiguous_pinned()
             assert ansi.width("─") == 1
-            ansi.set_ambiguous_wide(True)
-            assert ansi.ambiguous_is_pinned()
+            ansi.set_ambiguous(True)
+            assert ansi.ambiguous_pinned()
             assert ansi.width("─") == 2
-            ansi.set_ambiguous_wide(False)
+            ansi.set_ambiguous(False)
             assert ansi.width("─") == 1
         finally:
-            ansi.set_ambiguous_wide(None)
+            ansi.set_ambiguous(None)
             ansi.char_width.cache_clear()
 
     def test_the_env_override_needs_no_probe(self, monkeypatch):
         monkeypatch.setenv("VX_AMBIGUOUS_WIDTH", "wide")
         try:
-            ansi.set_ambiguous_wide(None)
-            assert ansi.ambiguous_is_pinned()
+            ansi.set_ambiguous(None)
+            assert ansi.ambiguous_pinned()
         finally:
             ansi.char_width.cache_clear()
 
@@ -309,7 +309,7 @@ class TestMeasuredPolicyWiring:
             def exit(self):
                 pass
 
-            def probe_ambiguous_width(self, timeout=0.25):  # pragma: no cover - must not run
+            def probe_ambiguous(self, timeout=0.25):  # pragma: no cover - must not run
                 msg = "probe must not run when the policy is pinned"
                 raise AssertionError(msg)
 
@@ -332,7 +332,7 @@ class TestWidthPolicyResolution:
             self.answer = answer
             self.calls = 0
 
-        def probe_ambiguous_width(self, timeout=0.15):
+        def probe_ambiguous(self, timeout=0.15):
             self.calls += 1
             if self.answer is None:
                 return None, b""
@@ -346,10 +346,10 @@ class TestWidthPolicyResolution:
         monkeypatch.delenv("VX_AMBIGUOUS_WIDTH", raising=False)
         for name in ("LC_ALL", "LC_CTYPE", "LANG"):
             monkeypatch.delenv(name, raising=False)
-        ansi.set_ambiguous_wide(None)
+        ansi.set_ambiguous(None)
         ansi.char_width.cache_clear()
         yield
-        ansi.set_ambiguous_wide(None)
+        ansi.set_ambiguous(None)
         ansi.char_width.cache_clear()
 
     def test_a_fresh_terminal_is_measured_and_remembered(self):
@@ -367,7 +367,7 @@ class TestWidthPolicyResolution:
         from ctx.code.tui import width_policy
 
         width_policy.resolve(self.Stub(2))
-        ansi.set_ambiguous_wide(None)
+        ansi.set_ambiguous(None)
         ansi.char_width.cache_clear()
 
         stub = self.Stub(1)  # would disagree, and must never be consulted
@@ -382,7 +382,7 @@ class TestWidthPolicyResolution:
 
         assert width_policy.resolve(self.Stub(None)) == b""
         assert prefs.ambiguous_width(prefs.terminal_identity()) == 0
-        ansi.set_ambiguous_wide(None)
+        ansi.set_ambiguous(None)
         ansi.char_width.cache_clear()
 
         stub = self.Stub(1)

@@ -198,17 +198,17 @@ def _style_math(text: str) -> str:
     if "\x1b" in text:
         parts = _ANSI_RE.split(text)
         escapes = _ANSI_RE.findall(text)
-        styled = [_style_plain_segment(p) for p in parts]
+        styled = [_style_segment(p) for p in parts]
         out: list[str] = []
         for i, seg in enumerate(styled):
             out.append(seg)
             if i < len(escapes):
                 out.append(escapes[i])
         return "".join(out)
-    return _style_plain_segment(text)
+    return _style_segment(text)
 
 
-def _style_plain_segment(text: str) -> str:
+def _style_segment(text: str) -> str:
     if not text:
         return text
     out: list[str] = []

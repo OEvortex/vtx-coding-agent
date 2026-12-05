@@ -98,7 +98,7 @@ class TestVisible:
 class TestHistoryLimit:
     def test_limit_prunes_oldest(self):
         v = Viewport()
-        v.set_history_limit(5)
+        v.limit_history(5)
         for i in range(20):
             v.add(StubBlock(kind="assistant", lines=[f"row{i}"]))
         rows = v.lines(80)
@@ -108,14 +108,14 @@ class TestHistoryLimit:
 
     def test_zero_keeps_everything(self):
         v = Viewport()
-        v.set_history_limit(0)
+        v.limit_history(0)
         for i in range(20):
             v.add(StubBlock(kind="assistant", lines=[f"row{i}"]))
         assert v.total(80) >= 20
 
     def test_welcome_never_pruned(self):
         v = Viewport()
-        v.set_history_limit(3)
+        v.limit_history(3)
         v.add(blocks.Welcome(version="1"))
         for i in range(20):
             v.add(StubBlock(kind="assistant", lines=[f"row{i}"]))
@@ -325,7 +325,7 @@ class TestHistoryAnchor:
     def test_pruning_above_the_window_leaves_the_reader_where_they_were(self):
         """Rows dropped at the head shift every index but not the window."""
         v = Viewport()
-        v.set_history_limit(100)
+        v.limit_history(100)
         for i in range(60):
             v.add(StubBlock(kind="assistant", lines=[f"row{i}"]))
         v.visible(80, 14)

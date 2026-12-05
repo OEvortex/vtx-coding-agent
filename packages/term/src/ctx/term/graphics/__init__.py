@@ -87,7 +87,7 @@ class Caps:
         return (*found, "blocks", "quadrants", "braille")
 
     @property
-    def cycle_backends(self) -> tuple[str, ...]:
+    def cell_backends(self) -> tuple[str, ...]:
         """Every backend ``g`` can reach, including unprobed pixel protocols.
 
         Only the two cell backends are cycled by hand; pixel protocols stay

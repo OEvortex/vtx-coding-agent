@@ -5,9 +5,9 @@ from __future__ import annotations
 from ctx.term.composer import (
     Composer,
     clamp_scroll,
-    composer_rows,
-    composer_window,
-    cursor_visual,
+    render_rows,
+    caret_window,
+    caret_visual,
     wrap_input,
 )
 
@@ -29,53 +29,53 @@ class TestWrapInput:
 
 class TestCursorVisual:
     def test_start_of_text(self):
-        assert cursor_visual("hi", 0, 20) == (0, 2)
+        assert caret_visual("hi", 0, 20) == (0, 2)
 
     def test_after_chars(self):
-        assert cursor_visual("hi", 2, 20) == (0, 4)
+        assert caret_visual("hi", 2, 20) == (0, 4)
 
     def test_second_row(self):
-        row, _col = cursor_visual("ab\ncd", 4, 20)
+        row, _col = caret_visual("ab\ncd", 4, 20)
         assert row == 1
 
 
 class TestComposerWindow:
     def test_fits_returns_zero_scroll(self):
-        total, _caret, first = composer_window("hi", 1, 20, 3)
+        total, _caret, first = caret_window("hi", 1, 20, 3)
         assert (total, _caret, first) == (1, 0, 0)
 
     def test_overflow_scrolls_to_caret(self):
         text = "\n".join("x" for _ in range(10))
-        total, _caret, first = composer_window(text, len(text) - 1, 20, 3)
+        total, _caret, first = caret_window(text, len(text) - 1, 20, 3)
         assert total == 10
         assert first > 0
 
 
 class TestComposerRows:
     def test_single_row(self):
-        rows, caret_row, caret_col = composer_rows("hi", 2, 20, 1)
+        rows, caret_row, caret_col = render_rows("hi", 2, 20, 1)
         assert rows == ["❯ hi"]
         assert (caret_row, caret_col) == (0, 4)
 
     def test_custom_prompt(self):
-        rows, caret_row, caret_col = composer_rows("hi", 2, 20, 1, prompt="⌕ ")
+        rows, caret_row, caret_col = render_rows("hi", 2, 20, 1, prompt="⌕ ")
         assert rows[0].startswith("⌕ ")
         assert (caret_row, caret_col) == (0, 4)
 
     def test_secret_masks_but_keeps_the_caret(self):
-        rows, _caret_row, caret_col = composer_rows("hunter2", 7, 20, 1, secret=True)
+        rows, _caret_row, caret_col = render_rows("hunter2", 7, 20, 1, secret=True)
         assert "•" * 7 in rows[0]
         assert "hunter2" not in rows[0]
         assert caret_col == 9
 
     def test_scroll_pins_the_window_and_hides_a_far_caret(self):
         text = "\n".join("x" for _ in range(10))
-        rows, caret_row, _caret_col = composer_rows(text, 0, 20, 3, scroll=7)
+        rows, caret_row, _caret_col = render_rows(text, 0, 20, 3, scroll=7)
         assert len(rows) == 3
         assert caret_row < 0  # the caret is above the pinned window
 
     def test_fills_the_row_budget(self):
-        rows, _row, _col = composer_rows("hi", 2, 20, 3)
+        rows, _row, _col = render_rows("hi", 2, 20, 3)
         assert len(rows) == 3
         assert rows[1] == "" and rows[2] == ""
 
@@ -210,9 +210,9 @@ class TestComposerScrolling:
     def test_ensure_caret_visible_respects_pin(self):
         c = _ten_lines()
         c.scroll_to_top(20, 3)
-        assert c.ensure_caret_visible(20, 3) == 0
+        assert c.reveal_caret(20, 3) == 0
         c.follow_caret(20, 3)
-        assert c.ensure_caret_visible(20, 3) == 7
+        assert c.reveal_caret(20, 3) == 7
 
     def test_clamp_scroll_function(self):
         text = "\n".join("x" for _ in range(4))
@@ -231,12 +231,12 @@ class TestComposerScrolling:
 
     def test_move_visual_row_keeps_column(self):
         c = Composer("ab\ncdef\ngh", 1)
-        assert c.move_visual_row(1, 20) is True
+        assert c.move_row(1, 20) is True
         assert c.cursor == 4  # one cell into "cdef"
-        assert c.move_visual_row(1, 20) is True
+        assert c.move_row(1, 20) is True
         assert c.cursor == 9  # after the first cell of "gh"
-        assert c.move_visual_row(1, 20) is False
-        assert c.move_visual_row(-2, 20) is True
+        assert c.move_row(1, 20) is False
+        assert c.move_row(-2, 20) is True
         assert c.cursor == 1
 
     def test_clear_resets_scroll(self):

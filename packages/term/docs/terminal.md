@@ -12,7 +12,7 @@ from ctx.term import terminal, keys, clipboard
 |---|---|
 | `ctx.term.terminal` | `TerminalError`, `Terminal` |
 | `ctx.term.keys` | `KeyDecoder` |
-| `ctx.term.clipboard` | `copy_to_clipboard`, `read_clipboard_image` |
+| `ctx.term.clipboard` | `copy_text`, `read_image` |
 
 ## `terminal.Terminal`
 
@@ -87,7 +87,7 @@ closing the window kills the process anyway.
 (Windows), then `shutil.get_terminal_size()`, then `LINES`/`COLUMNS`, then
 24×80. A zero from any source falls through to the next.
 
-#### `probe_ambiguous_width(*, timeout: float = 0.15) -> tuple[int | None, bytes]` (`terminal.py:505`)
+#### `probe_ambiguous(*, timeout: float = 0.15) -> tuple[int | None, bytes]` (`terminal.py:505`)
 
 How wide this terminal draws `│` — every rule/box glyph in the toolkit is
 East-Asian Ambiguous, 1 cell normally and 2 on terminals set to draw them
@@ -98,7 +98,7 @@ Returns `(width, leftover)`. `width` is `1`, `2`, or `None` (terminal
 didn't answer — common — or this isn't a running TTY). `leftover` is any
 user bytes read meanwhile; feed them to your decoder. The glyph gets
 erased after (`"\r  \r"`). Hosts pass a measured `2` to
-`ansi.set_ambiguous_wide(True)`; policy order is in
+`ansi.set_ambiguous(True)`; policy order is in
 [text-and-layout.md](text-and-layout.md#ambiguous-width-policy).
 
 ## `keys.KeyDecoder` (`keys.py:119`)
@@ -148,7 +148,7 @@ returns the internal `""` paste-start marker.
 
 ## Clipboard (`clipboard.py`)
 
-### `copy_to_clipboard(text: str) -> None`
+### `copy_text(text: str) -> None`
 
 Emits OSC 52 to stdout first — that alone works over SSH/tmux when the
 outer terminal allows it — then tries a native tool, 5 s timeout each,
@@ -162,7 +162,7 @@ failures swallowed. Returns `None` always; there's no success signal.
 | Wayland | `wl-copy`, `xclip`, `xsel` |
 | X11 | `xclip`, `xsel` |
 
-### `read_clipboard_image() -> tuple[bytes, str] | None`
+### `read_image() -> tuple[bytes, str] | None`
 
 `(bytes, mime)` from the clipboard image, or `None`. macOS dumps PNG via
 `osascript` to a temp file (deleted after). Windows reads PNG via

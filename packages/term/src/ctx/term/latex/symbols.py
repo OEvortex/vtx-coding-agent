@@ -1208,7 +1208,7 @@ _MATH_ALPHABETS = {
 }
 
 
-def _apply_math_alphabet(style: str, s: str) -> str:
+def _apply_alphabet(style: str, s: str) -> str:
     mapping = _MATH_ALPHABETS.get(style)
     return "".join(mapping.get(ch, ch) for ch in s) if mapping else s
 

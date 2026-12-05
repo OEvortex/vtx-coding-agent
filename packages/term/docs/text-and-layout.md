@@ -22,7 +22,7 @@ without touching colour), `ITALIC`/`ITALIC_OFF`, `UNDERLINE`/
 ### `char_width(ch) -> int` and `width(text) -> int`
 
 `char_width` is the authority, memoized. `width` is what you call on
-styled text; `visible_width` is an alias for it.
+styled text.
 
 | Code points | Cells |
 |---|---|
@@ -49,15 +49,15 @@ ansi.strip_ansi("\x1b[1mhi\x1b[0m")      # 'hi'
 Most terminals draw ambiguous glyphs (`─`, `│`) in one cell. Some draw
 them in two, which doubles every rule you print. `ansi.py:91` decides:
 
-1. `set_ambiguous_wide(True/False)` — an explicit pin. Hosts set this
-   from `Terminal.probe_ambiguous_width()`. Pass `None` to unpin.
+1. `set_ambiguous(True/False)` — an explicit pin. Hosts set this
+   from `Terminal.probe_ambiguous()`. Pass `None` to unpin.
 2. `VX_AMBIGUOUS_WIDTH`: `wide`/`double`/`2`, or `narrow`/`single`/`1`.
 3. Locale: first set of `LC_ALL`/`LC_CTYPE`/`LANG` with language
    `ja`/`zh`/`ko` → wide.
 4. Narrow.
 
-`ambiguous_is_pinned()` tells you whether 1 or 2 already decided it, so
-you know whether a probe is worth running. `ambiguous_wide()` forces a
+`ambiguous_pinned()` tells you whether 1 or 2 already decided it, so
+you know whether a probe is worth running. `ambiguous()` forces a
 fresh decision (it re-reads env/locale each call; only `char_width`
 results are cached, and pinning clears that cache).
 
@@ -98,7 +98,7 @@ ansi.fit_widths([20, 5], 5)                 # None (floors 3+3 > 5)
 - `link_at(text, col)` — destination covering display column `col`, or
   `None`. Note it walks per-character `char_width`, without the ZWJ/VS16
   joining `width()` does.
-- `highlight_matches(text, spans)` — reverse-video `(start, end)`
+- `mark_matches(text, spans)` — reverse-video `(start, end)`
   character spans (indices into the escape-stripped text) with SGR 27
   off-switches, so colours around the match survive.
 
@@ -241,6 +241,6 @@ ties keeping input order. Empty query → `list(items)` unchanged.
 `940` → `"940"`, `1024` → `"1k"`, `1536` → `"1.5k"`, `33800` → `"33k"`,
 `2**20` → `"1M"`, `1200000` → `"1.1M"`.
 
-`strip_markdown_for_collapsed_text(text)` — one line of markdown flattened
+`plain_line(text)` — one line of markdown flattened
 to its words: code-span contents kept, other `*`/`_` markers stripped.
 No `*`, `_`, or backtick in the line → returned as-is.

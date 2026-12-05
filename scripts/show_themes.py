@@ -84,11 +84,11 @@ def list_ghostty_themes() -> set[str]:
     return themes
 
 
-def ensure_theme_mapping_is_valid(available_themes: set[str]) -> None:
+def ensure_theme_mapping_is_valid(list_themes: set[str]) -> None:
     missing = {
         ctx_theme: ghostty_theme
         for ctx_theme, ghostty_theme in CTX_THEME_TO_GHOSTTY_THEME.items()
-        if ghostty_theme not in available_themes
+        if ghostty_theme not in list_themes
     }
     if missing:
         lines = ["Missing Ghostty theme mappings:"]
@@ -184,8 +184,8 @@ def main() -> int:
     if not ghostty_app.exists():
         raise FileNotFoundError(f"Ghostty app not found: {ghostty_app}")
 
-    available_themes = list_ghostty_themes()
-    ensure_theme_mapping_is_valid(available_themes)
+    list_themes = list_ghostty_themes()
+    ensure_theme_mapping_is_valid(list_themes)
 
     original_ghostty_config = (
         ghostty_config_path.read_text(encoding="utf-8") if ghostty_config_path.exists() else None
