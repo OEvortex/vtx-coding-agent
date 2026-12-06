@@ -87,6 +87,7 @@ Docs live with each package.
 | [Permissions](packages/code/docs/permissions.md) | Ask/auto modes, grants, and gating |
 | [Skills](packages/code/docs/skills.md) | A directory of instructions the model loads on demand |
 | [Swarm](packages/code/docs/swarm.md) | Parallel agents on a shared board |
+| [Patching the TUI](packages/code/docs/tui-plugins.md) | Wrapping any footer, block, panel or seam from a plugin row |
 
 **ctx-term** (`packages/term/docs/`): API reference for every public symbol — terminal, painting, text/layout, widgets, markdown, HTML, LaTeX, and graphics. Start at the [API reference index](packages/term/docs/api-reference.md).
 

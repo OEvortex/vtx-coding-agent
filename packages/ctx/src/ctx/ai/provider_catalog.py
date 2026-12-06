@@ -303,7 +303,9 @@ def _get_builtin_oauth_providers() -> dict[str, ProviderInfo]:
             fetch_models=True,
             # The fetcher collapses "/v1/../client-version" -> "/client-version".
             models_endpoint="/../client-version",
-            headers={"x-client-version": "0.6.18", "x-session-id": "ctx"},
+            # Kept level with ``ctx.ai.oauth.freepi.CLIENT_VERSION``: the server
+            # gates on this to pick a creative layout, never on the build.
+            headers={"x-client-version": "0.6.30", "x-session-id": "ctx"},
         ),
         "junie": ProviderInfo(
             slug="junie",

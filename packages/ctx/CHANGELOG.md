@@ -4,6 +4,34 @@ All notable changes to ctx-sdk are documented in this file. The format is based 
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.4] - 2026-12-06
+
+### Added
+
+- **`ctx.ai.oauth.freepi` mirrors free-pi-cli 0.6.30** — the credential file's
+  `issuer` now sets the API origin (`FREEPI_BASE_URL` still overrides it), so a
+  token minted for another deployment is used against the deployment that issued
+  it. `fetch_freepi_ad()`, `fetch_freepi_me()` and `fetch_freepi_client_version()`
+  expose the endpoints the CLI uses.
+- **`/me` and `/client-version`** — read helpers for the account's standing
+  (credits left of the day's allowance, dollar cap, tier, lane, refill time) and
+  the client version document (`min`, `latest`, offered models).
+
+### Changed
+
+- **Ad requests carry the client the service was built for** — `/ads/next` now
+  sends `x-client-version`, `x-client-os`, `x-client-arch`, `x-ad-layout: 2`,
+  `x-turn-id`, `x-client-timezone`, `x-client-locale` and the base64url
+  `x-ad-context` prompt context, capped at the 1 KB the server reads.
+- **Impressions are acknowledged the CLI's way** — the Gravity `imp_url` is fired
+  only for a `source: "gravity"` ad on a `trygravity.ai`/`.com` host, and
+  `/ads/impression` is posted with `imp_fired` only after it actually fired.
+- **`ensure_freepi_ad_impression` is now the TTL wrapper** over `fetch_freepi_ad`,
+  so the ad-fetch and impression path has one implementation instead of two.
+- **`ctx.ai.providers.openai_sdk`** passes the last user turn as creative
+  targeting context on a FreePi turn.
+- **`ctx.ai.provider_catalog`** reports `x-client-version` 0.6.30 for FreePi.
+
 ## [0.1.0] - 2026-11-24
 
 ### Added

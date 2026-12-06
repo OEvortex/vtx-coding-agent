@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 
 from ctx.code.brand import ITALIC_BRAND
+from ctx.code.tui.ext import seam
 from ctx.term import ansi, cache, markdown
 from ctx.term import theme as _theme
 
@@ -698,6 +699,7 @@ def _short(text: str, limit: int = 70) -> str:
     return flat[: limit - 1] + "…" if len(flat) > limit else flat
 
 
+@seam("blocks.spacing")
 def spacing(previous: str | None, kind: str) -> int:
     """Blank rows vx leaves between two transcript blocks.
 

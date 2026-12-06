@@ -59,4 +59,5 @@ Exit codes:
 - [docs/swarm.md](docs/swarm.md) — parallel agents on a shared board
 - [docs/permissions.md](docs/permissions.md) — ask/auto modes, grants, and gating
 - [docs/skills.md](docs/skills.md) — bundled and on-disk skill discovery
+- [docs/tui-plugins.md](docs/tui-plugins.md) — patching any footer, block or panel from a plugin row
 - [CHANGELOG.md](CHANGELOG.md) — release notes

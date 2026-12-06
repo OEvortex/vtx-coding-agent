@@ -24,6 +24,7 @@ import zlib
 from dataclasses import dataclass, field
 from typing import Any
 
+from ctx.code.tui.ext import seam
 from ctx.term import ansi, theme
 
 #: Below this a board is a diagram of a board: it says what it needs instead.
@@ -96,6 +97,7 @@ def _family(name: str) -> tuple[str, str]:
     return "⚙", "tool"
 
 
+@seam("swarm.tool_glyph")
 def tool_glyph(name: str) -> str:
     """The one cell that says which family of tool this call belongs to."""
     return _family(name)[0]
@@ -106,6 +108,7 @@ def tool_style(name: str) -> str:
     return getattr(theme.current().swarm, _family(name)[1])
 
 
+@seam("swarm.spinner")
 def spinner(now: float) -> str:
     """A frame of the running-call spinner.
 
@@ -116,6 +119,7 @@ def spinner(now: float) -> str:
     return SPINNER[index]
 
 
+@seam("swarm.duration")
 def duration(secs: float) -> str:
     """A tool call's length in the fewest cells that still read as seconds."""
     secs = max(0.0, secs)
@@ -163,6 +167,7 @@ def state_style(state: str) -> str:
     }.get(state, palette.waiting)
 
 
+@seam("swarm.person_style")
 def person_style(name: str, index: int | None = None) -> str:
     """A member's own colour, fixed by its name so it never moves between frames.
 

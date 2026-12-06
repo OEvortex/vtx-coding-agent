@@ -13,6 +13,11 @@ DeepAI Code desktop app's t3code server):
   refusal, the next call echoes it back with ``X-DeepAI-Code-Check-In`` plus a
   ``X-DeepAI-Code-Beacon`` heartbeat, and only a completed check-in earns the
   real model branch (an unchecked-in client falls onto the substitute branch);
+  the check-in itself is signed by the app's native ``--attest`` helper and
+  sent as ``X-DeepAI-Code-Proof`` (lane 8);
+- the machine header is ``sha256`` of the OS machine id (never a random value),
+  and is omitted when no id is readable — the upstream then answers
+  ``machine_required``;
 - upstream 3xx (invalid key → login page) is normalized to an auth error
   instead of being followed;
 - error bodies are classified into the upstream's terminal/retryable codes
@@ -31,6 +36,9 @@ import contextlib
 import hashlib
 import json
 import os
+import re
+import subprocess
+import sys
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -49,14 +57,14 @@ _DEEPAI_NATIVE_PATH = _DEEPAI_NATIVE_DIR / "deepai-account.bin"
 
 # ── Protocol constants (mirror the Go deepai package) ────────────────────────
 
-#: Billing lane. The upstream moved to 8 in desktop 0.3.52 and now rejects 7
-#: with 426 ``lane_version_unsupported`` (verified 2026-11-29) — the lane gate
-#: is a server-side window, not a constant, so this must track the desktop app.
+#: Billing lane. The lane gate is a server-side window, not a constant, so this
+#: must track the desktop app. Installed 0.3.56 sends ``X-DeepAI-Code-Theos: 8``
+#: (recon: apps/server/dist/binCli, ``DEEPAI_LANE_HEADERS``).
 LANE_VERSION = "8"
 
-#: Client version reported in the beacon ``v=`` field; the desktop app is on
-#: 0.3.53, which is wire-identical to 0.3.52 apart from this number.
-APP_VERSION = "0.3.53"
+#: Client version reported in the beacon ``v=`` field; the installed desktop app
+#: is 0.3.56 (resources/app.asar package.json).
+APP_VERSION = "0.3.58"
 
 ORIGIN = "https://api.deepai.org"
 MODEL_BASE = "/deepai_code"
@@ -79,6 +87,7 @@ HEADER_AFFINITY = "X-Session-Affinity"
 HEADER_INSTANCE = "X-DeepAI-Code-Instance"
 HEADER_CHECK_IN = "X-DeepAI-Code-Check-In"
 HEADER_BEACON = "X-DeepAI-Code-Beacon"
+HEADER_PROOF = "X-DeepAI-Code-Proof"
 
 # Upstream error codes (see Go ``internal/deepai/types.go``).
 CODE_SESSION_BUSY = "session_busy"
@@ -91,6 +100,12 @@ CODE_INVALID_API_KEY = "invalid_api_key"
 CODE_INVALID_REQ = "invalid_request_error"
 CODE_CHECK_IN_REFUSED = "check_in_refused"
 CODE_THEOS_EXHAUSTED = "theos_exhausted"
+CODE_THEOS_INSUFFICIENT = "theos_insufficient"
+CODE_MACHINE_BOUND = "machine_bound"
+CODE_NETWORK_BOUND = "network_bound"
+CODE_PRO_REQUIRED = "pro_required"
+CODE_RATE_LIMIT = "rate_limit_exceeded"
+CODE_NOT_AVAILABLE = "not_available"
 #: The two measured wordings of the "not a DeepAI Code request body" 400.
 CODE_NOT_DEEPAI_CODE_MSG = "not one deepai code sends"
 CODE_NOT_ACCEPTED_MSG = "this request cannot be accepted"
@@ -101,10 +116,10 @@ MAX_JSON_BYTES = 8 << 20
 #: Catalog fetch budget. The desktop raised ``/models`` from 5s to 30s in 0.3.44.
 MODELS_TIMEOUT = 30.0
 
-#: Default budget for the pre-inference check-in. The Go gateway defaults to
-#: 10s; its telemetry showed 53 waits hitting that cap, so CTX defaults lower.
-#: ``DEEPAI_CHECKIN_BUDGET`` (seconds, float) overrides.
-DEFAULT_CHECK_IN_BUDGET = 5.0
+#: Default budget for the pre-inference check-in. ``DEEPAI_CHECKIN_BUDGET``
+#: (seconds, float) overrides. The desktop's own cap for the whole /theos call
+#: is 30s, so this is a fail-fast value for the interactive path.
+DEFAULT_CHECK_IN_BUDGET = 10.0
 
 #: ``/theos`` call budget for direct probes (quota checks, catalog path).
 THEOS_TIMEOUT = 10.0
@@ -119,6 +134,22 @@ DESKTOP_INFERENCE_HEADERS: dict[str, str] = {
     "Accept-Language": "*",
     "Sec-Fetch-Mode": "cors",
 }
+
+#: Native helper that signs the lane proof (``<app>/resources/resource-monitor/
+#: t3-resource-monitor --attest``). Overridable with ``DEEPAI_ATTEST_HELPER``.
+_ATTEST_HELPER_PATHS: tuple[Path, ...] = (
+    Path("/opt/DeepAI Code/resources/resource-monitor/t3-resource-monitor"),
+    Path("/Applications/DeepAI Code.app/Contents/Resources/resource-monitor/t3-resource-monitor"),
+    Path.home()
+    / "AppData"
+    / "Local"
+    / "Programs"
+    / "DeepAI Code"
+    / "resources"
+    / "resource-monitor"
+    / "t3-resource-monitor.exe",
+)
+ATTEST_TIMEOUT = 5.0
 
 
 def get_origin() -> str:
@@ -151,6 +182,10 @@ def get_instance_id() -> str:
 
 #: Unix timestamp of the last inference request, for the beacon's ``pi`` bit.
 _LAST_RELAY_AT: float = 0.0
+
+#: Process start, for the beacon's ``up`` (Node ``process.uptime()``). Per-object
+#: ``DeepAICredentials.process_start`` would reset on every reload.
+_PROCESS_START: float = time.monotonic()
 
 
 def mark_relay() -> None:
@@ -186,13 +221,65 @@ class DeepAICredentials:
 # ── Machine fingerprint helpers ──────────────────────────────────────────────
 
 
-def _detect_machine_raw() -> str:
-    """Detect the machine's raw identifier (Linux: /etc/machine-id).
+_MACHINE_UUID = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE
+)
+_SMBIOS_PLACEHOLDERS = {
+    "00000000-0000-0000-0000-000000000000",
+    "ffffffff-ffff-ffff-ffff-ffffffffffff",
+    "03000200-0400-0500-0006-000700080009",
+}
 
-    Mirrors the desktop's 0.3.41+ logic: systemd machine-id only, 32-char
-    lowercase hex, all-zero rejected (``/sys/class/dmi/id/product_uuid`` is
-    deliberately not used — firmware placeholders make it unstable).
+
+def _run_machine_probe(command: list[str]) -> str:
+    try:
+        return subprocess.run(
+            command, capture_output=True, text=True, timeout=10, check=False
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _valid_machine_uuid(value: str) -> str:
+    match = _MACHINE_UUID.search(value)
+    if not match:
+        return ""
+    found = match.group(0).lower()
+    return "" if found in _SMBIOS_PLACEHOLDERS else found
+
+
+def _detect_machine_raw() -> str:
+    """Detect the machine's raw identifier (desktop ``detect()``).
+
+    - macOS: IOPlatformUUID (survives reinstalling the app and the OS);
+    - Windows: SMBIOS UUID, else MachineGuid when the firmware ships a
+      placeholder;
+    - Linux: systemd machine-id only, 32-char lowercase hex, all-zero rejected
+      (``/sys/class/dmi/id/product_uuid`` is deliberately not used — firmware
+      placeholders make it unstable).
     """
+    if sys.platform == "darwin":
+        output = _run_machine_probe(["ioreg", "-rd1", "-c", "IOPlatformExpertDevice"])
+        match = re.search(r'"IOPlatformUUID"\s*=\s*"([^"]+)"', output)
+        return _valid_machine_uuid(match.group(1)) if match else ""
+    if sys.platform == "win32":
+        output = _run_machine_probe(
+            [
+                "powershell",
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "(Get-CimInstance Win32_ComputerSystemProduct).UUID",
+            ]
+        )
+        found = _valid_machine_uuid(output)
+        if found:
+            return found
+        output = _run_machine_probe(
+            ["reg", "query", "HKLM\\SOFTWARE\\Microsoft\\Cryptography", "/v", "MachineGuid"]
+        )
+        match = re.search(r"MachineGuid\s+REG_SZ\s+(\S+)", output)
+        return _valid_machine_uuid(match.group(1)) if match else ""
     for path in ("/etc/machine-id", "/var/lib/dbus/machine-id"):
         try:
             raw = Path(path).read_text().strip().lower()
@@ -223,27 +310,27 @@ def _detected_fingerprint() -> str:
 
 
 def get_machine_id() -> str:
-    """Return the machine fingerprint, or a stable fallback if detection fails.
+    """Return sha256(OS machine id), or ``""`` when no id is readable.
 
-    A detection failure falls back to the persisted install UUID (§ machine
-    identity) rather than a throwaway one: the upstream grants free Theos once
-    per machine per day, so a rotating fingerprint silently loses that grant.
+    Mirrors the desktop: there is no fallback value. A build that cannot read
+    the id omits ``X-DeepAI-Code-Machine``, and the upstream answers metered
+    calls with ``machine_required`` rather than silently binding an unrelated
+    (per-install) fingerprint, which would also forfeit the daily per-machine
+    Theos grant.
     """
-    return _detected_fingerprint() or machine_fingerprint(get_machine_identity()[1])
+    return _detected_fingerprint()
 
 
 # ── Machine identity (persisted) ─────────────────────────────────────────────
 #
 # Two values, written once to ``~/.ctx/deepai_machine.json``:
 #
-#   machine_id   sha256(/etc/machine-id) — the real machine, or a random-but-
-#                fixed value when the OS id cannot be read
-#   machine_uuid per-install random UUID; ``X-DeepAI-Code-Machine`` is its
-#                sha256. The desktop derives this from the machine, but any
-#                stable per-install value gets the daily grant.
+#   machine_id   sha256(/etc/machine-id) — empty when the OS id is unreadable
+#   machine_uuid legacy per-install UUID (older builds); no longer used for any
+#                wire header, kept only so existing auth files keep parsing.
 #
-# Persisting them is the whole point. They used to be regenerated on every
-# credentials load, which meant every request carried a different fingerprint.
+# The machine header itself is recomputed from the OS id on every load: the
+# installed desktop sends sha256(machine id), never a stored random value.
 
 _MACHINE_IDENTITY: tuple[str, str] | None = None
 
@@ -282,13 +369,13 @@ def _load_machine_identity() -> tuple[str, str]:
             if isinstance(loaded, dict):
                 data = loaded
 
-    machine_id = str(data.get("machine_id") or "").strip()
+    stored_id = str(data.get("machine_id") or "").strip()
     machine_uuid = str(data.get("machine_uuid") or "").strip()
 
-    changed = False
-    if not machine_id:
-        machine_id = _detected_fingerprint() or machine_fingerprint(str(uuid.uuid4()))
-        changed = True
+    # Always recompute: an auth file written by an older CTX may hold a
+    # fingerprint of a random UUID, which is not the value the server expects.
+    machine_id = _detected_fingerprint()
+    changed = machine_id != stored_id
     if not _is_uuid(machine_uuid):
         machine_uuid = str(uuid.uuid4())
         changed = True
@@ -298,7 +385,11 @@ def _load_machine_identity() -> tuple[str, str]:
 
 
 def get_machine_identity() -> tuple[str, str]:
-    """Return the memoized ``(machine_id, machine_uuid)`` pair."""
+    """Return the memoized ``(machine_id, machine_uuid)`` pair.
+
+    ``machine_id`` is the current OS fingerprint (possibly ``""``);
+    ``machine_uuid`` is legacy state and is not sent upstream.
+    """
     global _MACHINE_IDENTITY
     if _MACHINE_IDENTITY is None:
         _MACHINE_IDENTITY = _load_machine_identity()
@@ -330,12 +421,12 @@ def _load_native_credentials() -> DeepAICredentials | None:
         api_key = str(data.get("apiKey") or "").strip()
         if not api_key:
             return None
-        machine_id, machine_uuid = get_machine_identity()
+        _, machine_uuid = get_machine_identity()
         return DeepAICredentials(
             api_key=api_key,
             username=data.get("username"),
             is_pro=bool(data.get("isPro", False)),
-            machine_id=machine_id,
+            machine_id=get_machine_id(),
             machine_uuid=machine_uuid,
         )
     except (OSError, json.JSONDecodeError, TypeError):
@@ -354,7 +445,7 @@ def load_deepai_credentials() -> DeepAICredentials | None:
     ``~/.ctx/deepai_machine.json``, so every request presents the same
     fingerprint — the upstream grants free Theos per machine per day.
     """
-    machine_id, machine_uuid = get_machine_identity()
+    machine_id, machine_uuid = get_machine_id(), get_machine_identity()[1]
     env_key = os.environ.get("DEEPAI_API_KEY", "").strip()
 
     # 1. CTX cache
@@ -368,7 +459,7 @@ def load_deepai_credentials() -> DeepAICredentials | None:
                     api_key=env_key or cached_key,
                     username=data.get("username"),
                     is_pro=bool(data.get("is_pro", False)),
-                    machine_id=str(data.get("machine_id") or machine_id),
+                    machine_id=machine_id,
                     machine_uuid=str(data.get("machine_uuid") or machine_uuid),
                 )
         except (OSError, json.JSONDecodeError, TypeError):
@@ -481,9 +572,29 @@ class DeepAIHTTPError(Exception):
 
         400 / 404 / 422 are request problems; the policy codes are terminal.
         """
-        if self.code in (CODE_SOCIAL_LOGIN, CODE_MACHINE_REQUIRED, CODE_LANE_UNSUPPORTED):
+        if self.code in (
+            CODE_SOCIAL_LOGIN,
+            CODE_MACHINE_REQUIRED,
+            CODE_MACHINE_BOUND,
+            CODE_NETWORK_BOUND,
+            CODE_PRO_REQUIRED,
+            CODE_LANE_UNSUPPORTED,
+            CODE_THEOS_EXHAUSTED,
+            CODE_THEOS_INSUFFICIENT,
+            CODE_CHECK_IN_REFUSED,
+        ):
             return False
-        if self.status in (401, 403, 409, 429, 500, 502, 503, 504):
+        if self.code == CODE_RATE_LIMIT or self.status in (
+            401,
+            403,
+            408,
+            409,
+            429,
+            500,
+            502,
+            503,
+            504,
+        ):
             return True
         return self.status >= 500
 
@@ -499,7 +610,11 @@ class DeepAIHTTPError(Exception):
 
     @property
     def machine_required(self) -> bool:
-        return self.code == CODE_MACHINE_REQUIRED
+        return self.code in (CODE_MACHINE_REQUIRED, CODE_MACHINE_BOUND, CODE_NETWORK_BOUND)
+
+    @property
+    def pro_required(self) -> bool:
+        return self.code == CODE_PRO_REQUIRED
 
     @property
     def email_unverified(self) -> bool:
@@ -526,7 +641,7 @@ class DeepAIHTTPError(Exception):
     @property
     def quota_exhausted(self) -> bool:
         """Account's daily quota is spent (paid models / negative balance)."""
-        return self.code == CODE_THEOS_EXHAUSTED
+        return self.code in (CODE_THEOS_EXHAUSTED, CODE_THEOS_INSUFFICIENT)
 
     @property
     def check_in_refused(self) -> bool:
@@ -595,6 +710,21 @@ def _request(
             return resp.status, resp.read(MAX_JSON_BYTES)
     except HTTPError as exc:
         raw = exc.read(MAX_JSON_BYTES)
+        # The country block answers 401 with one plain sentence. The desktop
+        # surfaces it as an ``error`` object with code ``not_available``; do the
+        # same so callers see the reason instead of an opaque status.
+        content_type = (exc.headers.get("Content-Type") or "") if exc.headers else ""
+        if exc.code == 401 and content_type.startswith("text/plain"):
+            message = raw.decode("utf-8", "replace").strip()
+            return 401, json.dumps(
+                {
+                    "error": {
+                        "type": CODE_NOT_AVAILABLE,
+                        "code": CODE_NOT_AVAILABLE,
+                        "message": message,
+                    }
+                }
+            ).encode()
         if 300 <= exc.code < 400:
             # Mirror the Go gateway: 3xx means the key is invalid; surface a
             # recognizable auth_required 401 instead of a bare redirect.
@@ -646,11 +776,16 @@ def _request_json(
 
 # ── Check-in (the /theos channel) ────────────────────────────────────────────
 
-#: Minimum interval between two check-in attempts (matches the Go gateway).
+#: Window in which a server that answered /theos without a check-in is treated
+#: as a legacy server (desktop ``legacyServer``).
 CHECK_IN_MIN_INTERVAL = 30.0
 
-#: Silent lock after ``check_in_refused``: the upstream's own wording is
-#: "Try again tomorrow"; inference keeps working, only re-check-in is barred.
+#: Retry delay after a transient check-in failure while the previous challenge
+#: is still fresh (desktop ``retryCheckInAt``).
+CHECK_IN_RETRY_INTERVAL = 5.0
+
+#: Silent lock after ``check_in_refused`` when the refusal carries no new
+#: challenge. Retained for the legacy helper API; the desktop does not lock.
 CHECK_IN_REFUSED_LOCK = 6 * 3600.0
 
 
@@ -681,13 +816,16 @@ class CheckInOutcome:
 
 @dataclass
 class _CheckInState:
-    """Per-account check-in state (keyed by API key, like the Go store)."""
+    """Per-account check-in state (keyed by API key, like the desktop)."""
 
     check_in: CheckIn | None = None
     noted_at: float = 0.0  # when the challenge was captured
+    sent_at: float = 0.0  # when the /theos that produced it was sent
     attempt_at: float = 0.0  # last proactive check-in attempt
-    acked_nonce: str = ""  # nonce already echoed back to upstream
-    acked_at: float = 0.0  # when the echo completed — the cadence anchor
+    retry_at: float = 0.0  # earliest retry after a transient failure
+    legacy_at: float = 0.0  # last /theos answer without a challenge (current lane)
+    acked_nonce: str = ""  # nonce already echoed back to upstream (legacy view)
+    acked_at: float = 0.0
     refused_until: float = 0.0  # check_in_refused silent lock expiry
 
 
@@ -702,32 +840,31 @@ def _check_in_state(api_key: str) -> _CheckInState:
     return _CHECK_IN_STORE.setdefault(api_key, _CheckInState())
 
 
-def _capture_check_in(api_key: str, body: bytes) -> None:
-    """Eat the ``check_in`` challenge from a ``/theos`` body (200 or 403)."""
-    try:
-        payload = json.loads(body.decode("utf-8", "replace"))
-    except (json.JSONDecodeError, UnicodeDecodeError):
-        return
-    if not isinstance(payload, dict):
-        return
-    raw = payload.get("check_in")
-    if not isinstance(raw, dict):
-        return
-    ci = CheckIn(nonce=str(raw.get("nonce") or ""), seconds=int(raw.get("seconds") or 0))
-    if not ci.valid:
-        return
-    st = _check_in_state(api_key)
-    st.check_in = ci
-    st.noted_at = time.time()
-
-
 def _mark_check_in_acked(api_key: str, nonce: str) -> None:
-    """Record that ``nonce`` was echoed back — only that counts as checked in."""
+    """Record that ``nonce`` was echoed back (legacy per-credentials view)."""
     if not nonce:
         return
     st = _check_in_state(api_key)
     st.acked_nonce = nonce
     st.acked_at = time.time()
+
+
+def _captured_check_in(body: bytes | str) -> CheckIn | None:
+    """The valid ``check_in`` challenge in a /theos body, or ``None``."""
+    try:
+        payload = json.loads(body if isinstance(body, str) else body.decode("utf-8", "replace"))
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    raw = payload.get("check_in")
+    if not isinstance(raw, dict):
+        return None
+    try:
+        ci = CheckIn(nonce=str(raw.get("nonce") or ""), seconds=int(raw.get("seconds") or 0))
+    except (TypeError, ValueError):
+        return None
+    return ci if ci.valid else None
 
 
 def _lock_check_in(api_key: str) -> None:
@@ -796,25 +933,45 @@ def theos(creds: DeepAICredentials, timeout: float = THEOS_TIMEOUT) -> Allowance
     """Query the account's free quota / balance — and run the check-in handshake.
 
     ``/theos`` is the check-in channel: success *and* refusal bodies carry the
-    next ``check_in`` challenge. A nonce we sent back is marked acked (that —
-    not merely receiving it — completes the check-in), the fresh challenge is
-    captured either way, and ``check_in_refused`` puts the account under a
-    6-hour silent lock.
+    next ``check_in`` challenge. The cadence is anchored to when this request
+    was *sent* (desktop ``lastCheckInAt = sentAt``), not to a client-side ack.
+    A 2xx without a fresh challenge on the current lane marks a legacy server
+    for 30s so the client does not re-check-in in a loop.
     """
     global _UPSTREAM_LANE_VERSION
     st = _check_in_state(creds.api_key)
     # The nonce we are about to echo (per-object override wins, then the store).
     sent_nonce = creds.check_in_nonce or (st.check_in.nonce if st.check_in else "")
-    headers = build_theos_headers(creds)
+    headers = build_theos_headers(creds, nonce=sent_nonce)
+    sent_at = time.time()
 
     status, raw = _request(
         creds, "GET", PATH_THEOS, extra_headers=headers, timeout=timeout, op="theos"
     )
     _mark_check_in_acked(creds.api_key, sent_nonce)
-    _capture_check_in(creds.api_key, raw)
+    fresh = _captured_check_in(raw)
+    if fresh is not None:
+        st.check_in = fresh
+        st.noted_at = time.time()
+        st.sent_at = sent_at
+    else:
+        payload: dict[str, Any] = {}
+        with contextlib.suppress(json.JSONDecodeError, UnicodeDecodeError):
+            loaded = json.loads(raw.decode("utf-8", "replace"))
+            if isinstance(loaded, dict):
+                payload = loaded
+        enabled = payload.get("enabled")
+        lane = payload.get("lane_version")
+        try:
+            lane_number = int(lane) if lane is not None else None
+        except (TypeError, ValueError):
+            lane_number = None
+        if enabled is False or lane_number is None or lane_number < int(LANE_VERSION):
+            st.legacy_at = sent_at
+
     if not 200 <= status < 300:
         err = DeepAIHTTPError("theos", status, raw)
-        if err.check_in_refused:
+        if err.check_in_refused and fresh is None:
             _lock_check_in(creds.api_key)
         raise err
     allowance = Allowance.from_json(raw)
@@ -823,18 +980,33 @@ def theos(creds: DeepAICredentials, timeout: float = THEOS_TIMEOUT) -> Allowance
     return allowance
 
 
+def _check_in_due(st: _CheckInState, now: float) -> bool:
+    """Desktop cadence: half-life, transient retry window, legacy window."""
+    if st.legacy_at and now - st.legacy_at < CHECK_IN_MIN_INTERVAL:
+        return False
+    ci = st.check_in
+    if ci is not None and ci.valid and st.sent_at:
+        age = now - st.sent_at
+        if age < ci.seconds / 2:
+            return False
+        if age < ci.seconds and now < st.retry_at:
+            return False
+    return True
+
+
 def ensure_check_in(creds: DeepAICredentials, budget: float | None = None) -> CheckInOutcome:
     """Complete the check-in before inference (desktop ``ensureCheckedIn``).
 
-    Cadence mirrors the Go gateway:
+    Cadence mirrors the installed app:
 
-    - a ``check_in_refused`` lock skips the attempt entirely (inference still
-      goes out — it just stays on the substitute branch until tomorrow);
-    - once a nonce has been echoed back, re-check-in at ``seconds/2``
-      (default 300s) measured from the *ack* time — measuring from the note
-      time caused a 30s check-in storm in the Go gateway's 2026-11-13 incident;
-    - a 30s minimum interval guards the cold-start window;
-    - any failure is swallowed: check-in is context, not admission.
+    - after a challenge, re-check-in at ``seconds/2`` measured from when the
+      /theos request that produced it was *sent*;
+    - while the challenge is still fresh, a transient failure (5xx) is
+      retried after 5s instead of surfacing;
+    - a 2xx without a challenge on the current lane marks a legacy server for
+      30s (no re-check-in loop);
+    - failures are returned in :class:`CheckInOutcome` rather than raised, so
+      the caller keeps its existing contract.
     """
     out = CheckInOutcome()
     if creds is None or not creds.api_key:
@@ -843,10 +1015,7 @@ def ensure_check_in(creds: DeepAICredentials, budget: float | None = None) -> Ch
     now = time.time()
     if st.refused_until and now < st.refused_until:
         return out
-    ci = st.check_in
-    if ci is not None and ci.valid and st.acked_at and now - st.acked_at < ci.seconds / 2:
-        return out
-    if st.attempt_at and now - st.attempt_at < CHECK_IN_MIN_INTERVAL:
+    if not _check_in_due(st, now):
         return out
     st.attempt_at = now
 
@@ -857,6 +1026,15 @@ def ensure_check_in(creds: DeepAICredentials, budget: float | None = None) -> Ch
     except Exception as exc:
         out.err = exc
         out.timed_out = _is_timeout(exc)
+        # The previous challenge is still usable: a server error, or a refusal
+        # that carries a fresh challenge, is context — not admission failure.
+        ci = st.check_in
+        valid_mark = ci is not None and ci.valid and st.sent_at and now - st.sent_at < ci.seconds
+        renewable = isinstance(exc, DeepAIHTTPError) and _captured_check_in(exc.body) is not None
+        if valid_mark and (not isinstance(exc, DeepAIHTTPError) or exc.status >= 500 or renewable):
+            if not isinstance(exc, DeepAIHTTPError) or exc.status >= 500:
+                st.retry_at = time.time() + CHECK_IN_RETRY_INTERVAL
+            out.err = None
     out.waited = time.time() - start
     return out
 
@@ -950,15 +1128,12 @@ def _sync_creds_check_in(creds: DeepAICredentials) -> None:
 
 
 def needs_check_in(creds: DeepAICredentials) -> bool:
-    """True when the account should attempt a check-in now (Go cadence)."""
+    """True when the account should attempt a check-in now (desktop cadence)."""
     st = _check_in_state(creds.api_key)
     now = time.time()
     if st.refused_until and now < st.refused_until:
         return False
-    ci = st.check_in
-    if ci is not None and ci.valid and st.acked_at and now - st.acked_at < ci.seconds / 2:
-        return False
-    return not (st.attempt_at and now - st.attempt_at < CHECK_IN_MIN_INTERVAL)
+    return _check_in_due(st, now)
 
 
 def is_check_in_locked(creds: DeepAICredentials) -> bool:
@@ -968,10 +1143,11 @@ def is_check_in_locked(creds: DeepAICredentials) -> bool:
 
 
 def acknowledge_check_in(creds: DeepAICredentials, nonce: str, seconds: int) -> None:
-    """Record a successful check-in response (challenge + ack)."""
+    """Record a successful check-in response (challenge + send anchor)."""
     st = _check_in_state(creds.api_key)
     st.check_in = CheckIn(nonce=nonce, seconds=max(int(seconds), int(CHECK_IN_MIN_INTERVAL)))
     st.noted_at = time.time()
+    st.sent_at = st.noted_at
     _mark_check_in_acked(creds.api_key, nonce)
     _sync_creds_check_in(creds)
 
@@ -980,6 +1156,85 @@ def lock_check_in(creds: DeepAICredentials) -> None:
     """Lock check-in after a refusal (6-hour cooldown)."""
     _lock_check_in(creds.api_key)
     creds.check_in_refused_until = time.time() + CHECK_IN_REFUSED_LOCK
+
+
+# ── Lane proof (X-DeepAI-Code-Proof) ────────────────────────────────────────
+#
+# The installed desktop signs every check-in and every model call with a native
+# helper (``t3-resource-monitor --attest``, lane 8). The helper holds this
+# build's key; the algorithm is not reimplemented here. We ask the helper the
+# same way the app does, and simply omit the header when it is not installed —
+# the desktop treats a missing proof as `null` and still sends the request.
+
+
+def _attest_helper_path() -> Path | None:
+    """The installed ``--attest`` helper, or ``None`` when it is not present."""
+    override = os.environ.get("DEEPAI_ATTEST_HELPER", "").strip()
+    candidates = [Path(override)] if override else []
+    candidates.extend(_ATTEST_HELPER_PATHS)
+    for path in candidates:
+        with contextlib.suppress(OSError):
+            if path.is_file() and os.access(path, os.X_OK):
+                return path
+    return None
+
+
+def _attest(request: dict[str, Any]) -> str:
+    """One ``--attest`` request, or ``""`` when no helper can answer."""
+    helper = _attest_helper_path()
+    if helper is None:
+        return ""
+    try:
+        completed = subprocess.run(
+            [str(helper), "--attest"],
+            input=json.dumps(request) + "\n",
+            capture_output=True,
+            text=True,
+            timeout=ATTEST_TIMEOUT,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    for line in completed.stdout.splitlines():
+        answer = line.strip()
+        if re.fullmatch(r"[0-9a-f]{24,64}", answer):
+            return answer
+    return ""
+
+
+def _account_id(api_key: str) -> str:
+    """Desktop ``deepAIAccountId``: sha256 of the API key, hex."""
+    return hashlib.sha256(api_key.encode()).hexdigest()
+
+
+def check_in_proof_request(creds: DeepAICredentials, nonce: str | None = None) -> dict[str, Any]:
+    """The proof payload the desktop sends on ``/theos``."""
+    return {
+        "n": nonce or "",
+        "a": _account_id(creds.api_key),
+        "m": creds.machine_id or get_machine_id(),
+        "i": get_instance_id(),
+        "v": APP_VERSION,
+    }
+
+
+def call_proof_request(nonce: str, body: bytes) -> dict[str, Any]:
+    """The tag payload the desktop sends on a model call."""
+    return {"n": nonce, "b": hashlib.sha256(body).hexdigest()}
+
+
+def build_call_proof(creds: DeepAICredentials, payload: dict[str, Any]) -> str:
+    """``X-DeepAI-Code-Proof`` for a model call, or ``""`` before any check-in.
+
+    ``aiohttp`` serializes ``json=payload`` with ``json.dumps(payload)``, so the
+    digest is taken over exactly those bytes.
+    """
+    st = _CHECK_IN_STORE.get(creds.api_key)
+    nonce = creds.check_in_nonce or (st.check_in.nonce if st and st.check_in else "")
+    if not nonce:
+        return ""
+    body = json.dumps(payload).encode("utf-8")
+    return _attest(call_proof_request(nonce, body))
 
 
 # ── Headers builder ──────────────────────────────────────────────────────────
@@ -993,51 +1248,64 @@ def build_headers(
     Mirrors the desktop app, which sends ``Api-Key`` plus the lane headers on
     every JSON request and lets Node's ``fetch`` supply the User-Agent family.
 
-    - ``X-DeepAI-Code-Machine`` prefers the per-install UUID's sha256 and falls
-      back to the machine-id fingerprint when no UUID is known.
+    - ``X-DeepAI-Code-Machine`` is sha256 of the OS machine id (recommputed from
+      the OS, never a stored random value) and is omitted when unreadable.
     - ``X-DeepAI-Code-Instance`` is process-scoped, not per request.
-    - ``X-DeepAI-Code-Check-In`` / ``X-DeepAI-Code-Beacon`` are **not** sent here:
-      the desktop only attaches them to ``/theos`` (see :func:`build_theos_headers`).
+    - ``X-DeepAI-Code-Check-In`` / ``-Beacon`` / ``-Proof`` are **not** sent here:
+      the desktop only attaches them to ``/theos`` (see
+      :func:`build_theos_headers`) or to model calls via
+      :func:`build_call_proof`.
     """
     lane = lane_version or _ACTIVE_LANE or LANE_VERSION
-    machine_fp = machine_fingerprint(creds.machine_uuid) or creds.machine_id
+    machine_fp = creds.machine_id or get_machine_id()
 
     headers: dict[str, str] = {
         "Content-Type": "application/json",
         HEADER_KEY_NAME: creds.api_key,
         HEADER_LANE: lane,
-        HEADER_MACHINE: machine_fp,
         HEADER_INSTANCE: instance_id or get_instance_id(),
         **DESKTOP_INFERENCE_HEADERS,
     }
+    if machine_fp:
+        headers[HEADER_MACHINE] = machine_fp
     return headers
 
 
 def build_theos_headers(
-    creds: DeepAICredentials, lane_version: str | None = None, instance_id: str | None = None
+    creds: DeepAICredentials,
+    lane_version: str | None = None,
+    instance_id: str | None = None,
+    nonce: str | None = None,
 ) -> dict[str, str]:
-    """Build headers for a /theos request (adds the check-in nonce and beacon).
+    """Build headers for a /theos request (check-in nonce, beacon, proof).
 
-    The beacon is ``v=<version>;up=<uptime>;pi=<0|1>``, where ``pi`` reports
-    whether this process forwarded an inference request within the current
-    check-in window (``seconds``, default 600). The nonce comes from the
-    per-key check-in store, with the per-credentials field as an override.
+    The beacon is ``v=<version>;up=<uptime>;pi=<0|1>``, where ``up`` is process
+    uptime (the desktop's ``process.uptime()``) and ``pi`` reports whether this
+    process forwarded an inference request within the current check-in window
+    (``seconds``, default 600). ``focus`` is omitted: the CLI has no window
+    focus to report, and the desktop leaves unknown facts out too.
     """
     headers = build_headers(creds, lane_version, instance_id)
 
     st = _CHECK_IN_STORE.get(creds.api_key)
     store_ci = st.check_in if st else None
-    nonce = creds.check_in_nonce or (store_ci.nonce if store_ci else "")
-    if nonce:
-        headers[HEADER_CHECK_IN] = nonce
+    presented = nonce if nonce is not None else creds.check_in_nonce
+    if presented is None:
+        presented = store_ci.nonce if store_ci else ""
+    if presented:
+        headers[HEADER_CHECK_IN] = presented
 
     seconds = creds.check_in_seconds
     if store_ci is not None and store_ci.seconds > 0:
         seconds = store_ci.seconds
     window = seconds if seconds > 0 else 600
-    uptime = int(time.time() - creds.process_start)
+    uptime = max(int(time.monotonic() - _PROCESS_START), 0)
     pi = 1 if _LAST_RELAY_AT and time.time() - _LAST_RELAY_AT < window else 0
     headers[HEADER_BEACON] = f"v={APP_VERSION};up={uptime};pi={pi}"
+
+    proof = _attest(check_in_proof_request(creds, presented))
+    if proof:
+        headers[HEADER_PROOF] = proof
 
     return headers
 
@@ -1126,6 +1394,42 @@ def get_last_models_error() -> str:
     return _last_models_error
 
 
+_THEOS_AMOUNT = re.compile(r"^\d+(?:\.\d+)?$")
+
+
+def _is_theos_amount(value: Any) -> bool:
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, (int, float)):
+        return value >= 0 and value == value and value != float("inf")
+    return isinstance(value, str) and bool(_THEOS_AMOUNT.fullmatch(value))
+
+
+def is_deepai_model_metered(model: dict[str, Any], premier: bool) -> bool:
+    """Desktop ``hasMeteredRate`` / ``isDeepAIModelMetered``.
+
+    An explicit per-request price wins; otherwise per-second rates decide;
+    when neither is a valid amount the bundled ``premier`` flag is all we know.
+    A price is metered when it contains a non-zero digit (``"0"`` is free).
+    """
+    amount = model.get("theosPerRequest")
+    if _is_theos_amount(amount):
+        return _amount_is_nonzero(amount)
+    rates = model.get("theosPerSecond")
+    if isinstance(rates, dict) and rates:
+        values = list(rates.values())
+        if all(_is_theos_amount(rate) for rate in values):
+            return any(_amount_is_nonzero(rate) for rate in values)
+    return premier
+
+
+def _amount_is_nonzero(value: Any) -> bool:
+    """``"0"``, ``"0.00"`` and numeric ``0`` are free; anything else costs."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value) != 0.0
+    return bool(re.search(r"[1-9]", str(value)))
+
+
 def list_deepai_models_sync() -> list[dict[str, Any]]:
     """Fetch the model list from DeepAI Code using the proper lane headers.
 
@@ -1133,11 +1437,14 @@ def list_deepai_models_sync() -> list[dict[str, Any]]:
     ``max_tokens``, ``supports_images``, ``supports_thinking``, ``api`` and
     ``is_free``. The upstream returns ``contextWindow``, ``maxTokens``,
     ``reasoning``, ``input`` (list), ``premier`` (bool), ``theosPerRequest``
-    (string cost) and ``api`` (per-model endpoint, e.g. ``openai-responses``).
+    (string cost), ``theosPerSecond`` (per-thinking-level rates) and ``api``
+    (per-model endpoint, e.g. ``openai-responses``).
 
-    Free-model rule mirrors the Go ``Model.Free()``: an explicit
-    ``theosPerRequest`` decides (``"0"`` / ``"0.0"`` / ``"0.00"`` = free),
-    and only when the field is absent does ``premier`` decide.
+    Free-model rule mirrors the desktop ``isDeepAIModelMetered``: a per-request
+    price decides, else any per-second rate, else ``premier``. A price is
+    metered when it contains a non-zero digit (``"0"``, ``"0.00"`` are free).
+    ``gpt-oss-120b`` is filtered and the current DeepSeek name is normalized,
+    exactly as the installed app does.
     """
     global _last_models_error
 
@@ -1180,7 +1487,12 @@ def list_deepai_models_sync() -> list[dict[str, Any]]:
     seen: set[str] = set()
     for m in raw_models:
         model_id = str(m.get("id") or "")
-        if not model_id or model_id in seen:
+        if (
+            not model_id
+            or model_id in seen
+            or model_id == "gpt-oss-120b"
+            or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,128}", model_id)
+        ):
             continue
         seen.add(model_id)
 
@@ -1188,22 +1500,37 @@ def list_deepai_models_sync() -> list[dict[str, Any]]:
         if not isinstance(input_mods, list) or not input_mods:
             input_mods = ["text"]
 
+        try:
+            context_length = int(m.get("contextWindow") or 0)
+            max_tokens = int(m.get("maxTokens") or 0)
+        except (TypeError, ValueError):
+            continue
+        if context_length <= 0 or max_tokens <= 0 or max_tokens > context_length:
+            continue
+
+        # Desktop decodeDeepAIModels: only /responses models carry `api`.
+        api = m.get("api")
+        if api is not None and api != "openai-responses":
+            continue
+
         premier = bool(m.get("premier", False))
-        theos = str(m.get("theosPerRequest") or "")
-        is_free = theos in ("0", "0.0", "0.00") if theos else not premier
+        is_free = not is_deepai_model_metered(m, premier)
+        name = str(m.get("name") or model_id)
+        if model_id == "deepseek-v4.1-flash" and name == "DeepSeek V4.1 Flash":
+            name = "DeepSeek V4.1 Flash 1017"
 
         models.append(
             {
                 "id": model_id,
-                "name": str(m.get("name") or model_id),
-                "max_tokens": int(m.get("maxTokens") or 0),
-                "context_length": int(m.get("contextWindow") or 0),
+                "name": name,
+                "max_tokens": max_tokens,
+                "context_length": context_length,
                 "supports_images": "image" in input_mods,
                 "supports_thinking": bool(m.get("reasoning", False)),
                 # Per-model endpoint: the upstream only serves
                 # `api: openai-responses` models on /responses; everything
                 # else 400s with model_not_found there.
-                "api": str(m.get("api") or ""),
+                "api": str(api or ""),
                 "is_free": is_free,
             }
         )
@@ -1312,6 +1639,13 @@ def register_deepai_headers_listener() -> None:
         # branch to the real one; it is cadence-gated and failure-tolerant.
         await asyncio.to_thread(ensure_check_in, creds)
         h = build_headers(creds)
+        # Model calls carry a tag over the exact body sent, signed with the
+        # nonce of the last check-in (desktop ``callProof``).
+        payload = context.get("payload")
+        if isinstance(payload, dict):
+            proof = await asyncio.to_thread(build_call_proof, creds, payload)
+            if proof:
+                h[HEADER_PROOF] = proof
         # Remove the default "Authorization: Bearer" header — DeepAI uses Api-Key
         headers["Authorization"] = None  # type: ignore[index]
         headers.update(h)  # type: ignore[arg-type]

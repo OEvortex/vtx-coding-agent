@@ -3,6 +3,13 @@
 The frame is built bottom-up: transcript, ``─`` rule,
 composer, ``─`` rule, hint row. Overlays (approval, questions, pickers) take
 the composer's place instead of printing into the transcript.
+
+Rows may also *contribute* to the frame: ``ctx.tui`` carries a frame-rows
+contributor, a statusline segment and a ticker, and this module asks for all
+three by handing over a :class:`ctx.code.tui.ext.Frame` — what model is in use,
+how much room there is, what the person last said. Nothing provider-specific is
+decided here; the composition decides. ``ads`` and ``credits`` are the rows that
+use it, and removing them removes the panel.
 """
 
 from __future__ import annotations
@@ -24,7 +31,7 @@ from ctx.code import prefs, titles
 from ctx.code.atpath import expand_paths, list_candidates, parse_at
 from ctx.code.brand import VERSION
 from ctx.code.permissions import BUILTIN_MODES, PermissionRuntime
-from ctx.code.tui import blocks, footer, panels, sidebar
+from ctx.code.tui import blocks, ext, footer, panels, sidebar
 from ctx.code.tui.viewport import Viewport
 from ctx.term import ansi, chrome, theme
 from ctx.term.canvas import Painter
@@ -132,6 +139,10 @@ class VxApp(_CommandBase):
         self.term = terminal or Terminal()
         self._term_ready = terminal is not None
         self.viewport = Viewport()
+        # A patch that changes what the TUI draws repaints through this, so a
+        # plugin loaded mid-session (or unloaded) is visible on the next tick.
+        with suppress(Exception):
+            ext.set_invalidator(self.viewport.invalidate)
         # The scrollback is ours to bound: the alternate screen gives the
         # terminal none of its own, so this is vx's history-limit.
         with suppress(Exception):
@@ -2926,6 +2937,7 @@ class VxApp(_CommandBase):
                 await asyncio.sleep(1 / rate)
                 try:
                     self._watch_swarm_idle()
+                    ext.tick(self._facts())
                     self._drain_events()
                     self._refresh_stats()
                     self._maybe_recap()
@@ -3007,6 +3019,10 @@ class VxApp(_CommandBase):
             self._input, self._cursor, cols, input_rows, secret=prompt is not None, scroll=scroll
         )
         rows: list[str] = []
+        # Whatever the composition wants shown above the composer. It comes out
+        # of the transcript's rows, which is why a contributor is told the height
+        # and may fold itself down to one line on a short terminal.
+        rows.extend(ext.frame_rows(self._facts(cols=cols, height=height, prompt=True)))
         if prompt is not None:
             rows.append(chrome.rule(cols))
             rows.append(prompt_row(str(prompt.get("label") or ""), cols))
@@ -3117,6 +3133,31 @@ class VxApp(_CommandBase):
         rows.append(self._hint(cols))
         return rows, caret
 
+    def _facts(self, *, cols: int = 0, height: int = 0, prompt: bool = False) -> ext.Frame:
+        """What the frame is, for the rows that contribute to it.
+
+        Facts only: which provider and model are in use, how much room the frame
+        has, and — when a contributor asks for it — the last human turn. A
+        contributor decides for itself whether any of that concerns it.
+        """
+        rt = self.runtime
+        size = self._last_size or (0, 0)
+        return ext.Frame(
+            cols=cols or size[1] or 80,
+            height=height or size[0] or 24,
+            provider=getattr(rt, "model_provider", "") or "",
+            model=getattr(rt, "model", "") or "",
+            prompt=self._last_user_prompt() if prompt else None,
+        )
+
+    def _last_user_prompt(self) -> str | None:
+        """The last human turn, which is the only targeting signal the ad API takes."""
+        for block in reversed(self.viewport.blocks):
+            text = getattr(block, "text", None)
+            if isinstance(block, blocks.UserTurn) and isinstance(text, str) and text.strip():
+                return text.strip()
+        return None
+
     def _hint(self, cols: int) -> str:
         rt = self.runtime
         right = ""
@@ -3152,6 +3193,7 @@ class VxApp(_CommandBase):
             workspace=workspace,
             branch=_git_branch(self.cwd),
             right=right,
+            extra=ext.status_segments(self._facts(cols=cols)),
         )
 
     def _overlay(self, rows: list[str]) -> list[str]:

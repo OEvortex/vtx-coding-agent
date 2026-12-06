@@ -8,6 +8,7 @@ interactivity sits on the rows instead of in a sentence under them.
 
 from dataclasses import dataclass, field
 
+from ctx.code.tui.ext import seam
 from ctx.term import ansi, theme
 
 #: Below these the panel costs more than it shows: a canvas narrower than a diff
@@ -25,6 +26,7 @@ MINUS = "\u2212"
 SIDEBAR_CHROME = 2
 
 
+@seam("sidebar.cols")
 def sidebar_cols(cols: int, rows: int) -> int:
     """The panel's width, or 0 when the terminal is too small to hold both.
 
@@ -76,6 +78,7 @@ class Sidebar:
         """Anything worth a column: a plan, or a command still running."""
         return bool(self.todos or self.jobs)
 
+    @seam("sidebar.rows")
     def rows(self, width: int, height: int) -> list[str]:
         """Exactly ``height`` rows: the plan, the terminals, then air."""
         t = theme.current()

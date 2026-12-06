@@ -288,6 +288,11 @@ def _parse_models(
             max_output = limits.output
 
         raw_api = raw.get("api")
+        # A provider that reports its own free/metered flag wins (DeepAI marks
+        # zero-Theos models in the normalized catalog); benchmark pricing is
+        # only a fallback for the providers that publish it.
+        reported_free = raw.get("is_free")
+        is_free = reported_free if isinstance(reported_free, bool) else _is_free_model(raw)
         models.append(
             FetchedModel(
                 id=model_id,
@@ -298,7 +303,7 @@ def _parse_models(
                 api_model_id=api_model_id,
                 supports_thinking=supports_thinking,
                 thinking_level_map=thinking_level_map,
-                is_free=_is_free_model(raw),
+                is_free=is_free,
                 api=str(raw_api).strip().lower() if isinstance(raw_api, str) and raw_api else "",
             )
         )

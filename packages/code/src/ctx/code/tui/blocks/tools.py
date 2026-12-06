@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ctx.code.tui.blocks.base import Block, _duration, _elapsed_label, _short, expanded
+from ctx.code.tui.ext import seam
 from ctx.term import ansi, markdown
 from ctx.term import theme as _theme
 from ctx.term.cache import Revisioned
@@ -204,6 +205,7 @@ def _display_path(path: str) -> str:
     return path
 
 
+@seam("blocks.tool_row")
 def _tool_row(block: ToolRow, width: int, lead: str) -> str:
     """``● Ran … ✓``: the body is clipped before the mark, never after it.
 
@@ -304,6 +306,7 @@ def _group_states(calls: list[ToolRow]) -> str:
     return out
 
 
+@seam("blocks.tool_group_header")
 def _group_header(calls: list[ToolRow], width: int) -> str:
     """The group's one-line header, clipped like vx: parts that do not fit
     drop from the end, and " …" says the header goes on."""

@@ -10,11 +10,13 @@ from __future__ import annotations
 
 from ctx.code.brand import ITALIC_BRAND, VERSION
 from ctx.code.tui import footer
+from ctx.code.tui.ext import seam
 from ctx.term import ansi, chrome, theme
 from ctx.term.canvas import Painter
 from ctx.term.terminal import Terminal
 
 
+@seam("splash.welcome")
 def _welcome_rows(width: int) -> list[str]:
     """The welcome line, drawn without importing ``ctx.code.tui.blocks`` (~55 ms).
 
@@ -30,6 +32,7 @@ def _welcome_rows(width: int) -> list[str]:
     )
 
 
+@seam("splash.paint")
 def paint(term: Terminal, *, cwd: str, note: str = "starting") -> Painter:
     """Draw the boot frame and return the painter it left behind."""
     theme.apply_theme()

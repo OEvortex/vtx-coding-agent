@@ -483,8 +483,9 @@ def _normalize_deepai_models(raw_models: list[dict[str, Any]]) -> list[dict[str,
     """Transform DeepAI's API response to the standard format _parse_models expects.
 
     DeepAI returns: contextWindow, maxTokens, reasoning, input (list),
-    premier (bool), theosPerRequest (string). This maps them to:
-    context_length, max_completion_tokens, supports_reasoning, modalities, etc.
+    premier (bool), theosPerRequest (string), theosPerSecond (per-level rates).
+    This maps them to context_length, max_completion_tokens, supports_reasoning,
+    modalities, etc., and applies the desktop's free-model rule.
     """
     normalized: list[dict[str, Any]] = []
     for m in raw_models:
@@ -503,11 +504,13 @@ def _normalize_deepai_models(raw_models: list[dict[str, Any]]) -> list[dict[str,
         # Map input list -> modalities
         if "input" in entry and isinstance(entry["input"], list):
             entry["modalities"] = {"input": entry.pop("input")}
-        # Mark free models (premier=False and theosPerRequest=="0")
+        # Same rule as the desktop (isDeepAIModelMetered): an explicit
+        # per-request price wins, else any per-second rate, else ``premier``.
+        # A price is free only when it has no non-zero digit ("0", "0.00").
+        from ctx.ai.oauth.deepai import is_deepai_model_metered
+
         premier = bool(entry.get("premier", False))
-        theos = str(entry.get("theosPerRequest", "1"))
-        if not premier and theos == "0":
-            entry["is_free"] = True
+        entry["is_free"] = not is_deepai_model_metered(entry, premier)
         normalized.append(entry)
     return normalized
 
@@ -857,10 +860,12 @@ def _parse_models(
         if supports_images is None:
             supports_images = _supports_images(raw)
 
-        # If the provider already set is_free (e.g. DeepAI's premier field),
-        # respect it; otherwise fall back to the pricing/name heuristic.
-        if raw.get("is_free") is True:
-            is_free = True
+        # A provider-reported is_free wins in both directions (DeepAI marks
+        # zero-Theos models free and metered ones not); otherwise fall back to
+        # the pricing/name heuristic.
+        reported_free = raw.get("is_free")
+        if isinstance(reported_free, bool):
+            is_free = reported_free
         else:
             is_free = _is_free_model(name, prompt_cost, completion_cost, pricing_known)
 

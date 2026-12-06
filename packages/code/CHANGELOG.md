@@ -6,8 +6,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- No changes yet.
+
+## [2.0.3] - 2026-12-06
+
 ### Changed
 
+- **`footer.hint_row` takes `extra`** — a sequence of segments appended after the
+  context meter and before the workspace identity, so a contributor can add to the
+  statusline without patching the function. Empty segments cost no separator.
 - **Bash runs a fresh process again** — the kept-open pty shell, `ctx.code.terminals`,
   the `t1` task ids and the `terminal` action are gone: every call is its own
   process tree, killed with the call, with `wait_ms` promoting it to a job
@@ -30,6 +37,40 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A patchable TUI** — `ctx.code.tui.ext` names every drawing point a plugin may
+  rewrite: 24 seams (`footer.hint_row`, `footer.context_meter`, `sidebar.rows`,
+  `panels.rule`, `blocks.tool_row`, `blocks.spacing`, `splash.paint`,
+  `swarm.spinner`, `styles.sheet`, `width.resolve`, …) plus
+  `patch_attr("module:attr")` for anything without one — class methods and plain
+  values included. Three ops (`wrap`/`replace`/`observe`) apply in registration
+  order, each returns a disposer, every accepted op repaints, and a patch that
+  cannot be built or that raises falls back to the unpatched callable instead of
+  taking the frame down.
+- **Frame contributions** — `ctx.tui.frame_rows`, `ctx.tui.status_segment` and
+  `ctx.tui.tick` let a row add rows above the composer, a statusline segment and a
+  ticker pass without importing vx. They are handed an `ext.Frame` fact sheet
+  (provider, model, room, last human turn) and decide for themselves whether a
+  frame concerns them, which is what keeps provider-specific pixels out of
+  `app.py`.
+- **`tui-ext`, `ads` and `credits` rows** — vx contributes its own rows to the
+  harness's `tui` bundle at boot, so a profile that stacks `tui` has `ctx.tui`,
+  `ctx.ads` and `ctx.credits` available to every row above them.
+- **FreePi sponsor card** — while the turn is served by FreePi, the frame draws
+  free-pi-cli's `pi-ads` card above the input bar: five rows, the `AD ░▒▓` label, a
+  bold headline, the body, a right-aligned `▸ cta`, every row an OSC-8 link to the
+  creative's `click_url`. Below 60 columns or 20 rows it folds to the CLI's
+  one-line `AD ▚ …` form, and the ticket for the ad that actually **painted** rides
+  the next FreePi request as `x-freepi-ad-token`, once. An empty slot draws nothing
+  and says why in `Banner.note`.
+- **FreePi credit meter** — the statusline carries `4k/4k cr` (or the dollar cap
+  when credits are not reported) from `GET /me`, and says `refills 42m` inside the
+  last hour; the day rolling over forces a fresh read instead of ageing
+  yesterday's numbers.
+- **`ctx.code.tui.freepi`** — one gate for both: the provider must be FreePi *and*
+  the model must be one it serves, answered from FreePi's own catalog and falling
+  back to the provider's word only for an id no catalog knows.
+- **`docs/tui-plugins.md`** — the seams, the three ops, frame contributions, the
+  sponsor card and the credit meter, with the run-and-snapshot recipe.
 - **Sub-agents** — the `delegate_subagent` tool runs one isolated agent (own
   session and tools) for a self-contained side task and returns its final text,
   in the foreground or as a background task. Dispatch machinery stays in the
