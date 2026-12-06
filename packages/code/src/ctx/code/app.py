@@ -75,6 +75,10 @@ SCROLL_STEP = 3
 #: wider -- a divider you can pull still must not eat the reader's view.
 _MIN_TRANSCRIPT_COLS = 24
 
+#: Blank columns between the transcript text and the sidebar's rule, so wrapped
+#: lines stop short of the divider instead of butting against it.
+_RULE_GAP = 2
+
 #: Bound in ``run``: importing asyncio before the first frame would put ~85 ms
 #: of module loading in front of the keyboard.
 asyncio: Any = None
@@ -731,7 +735,8 @@ class VxApp(_CommandBase):
         """A click on the panel: fold a section, or open that terminal."""
         from ctx.code.jobs import REGISTRY
 
-        if not self._side_cols or x <= self._side_main + sidebar.SIDEBAR_CHROME - 1:
+        panel_start = self._side_main + _RULE_GAP + sidebar.SIDEBAR_CHROME
+        if not self._side_cols or (x - 1) < panel_start:
             return False
         row = y - 1
         if row == self._sidebar.tasks_header_row:
@@ -757,10 +762,11 @@ class VxApp(_CommandBase):
         row = y - 1
         if not 0 <= row < self._body_rows:
             return False
-        # The rule is at 0-based column _side_main; x is 1-based. Grab only the
-        # rule cell (and one cell to its left), so a panel click just past the
-        # divider is not stolen by the resize handle.
-        return (x - 1) in (self._side_main - 1, self._side_main)
+        # The rule is at 0-based column _side_main + _RULE_GAP; x is 1-based.
+        # Grab only the rule cell (and one cell to its left, in the gap), so a
+        # panel click just past the divider is not stolen by the resize handle.
+        rule_col = self._side_main + _RULE_GAP
+        return (x - 1) in (rule_col - 1, rule_col)
 
     def _drag_sidebar_to(self, x: int) -> None:
         """Resize the panel from a divider drag to 1-based column ``x``.
@@ -772,8 +778,9 @@ class VxApp(_CommandBase):
         the pointer smoothly.
         """
         _rows, cols = _fit_size(self.term.size())
-        width = cols - sidebar.SIDEBAR_CHROME - max(1, x - 1)
-        ceiling = cols - sidebar.SIDEBAR_CHROME - _MIN_TRANSCRIPT_COLS
+        main = max(1, (x - 1) - _RULE_GAP)
+        width = cols - sidebar.SIDEBAR_CHROME - _RULE_GAP - main
+        ceiling = cols - sidebar.SIDEBAR_CHROME - _RULE_GAP - _MIN_TRANSCRIPT_COLS
         width = max(sidebar.SIDEBAR_MIN_WIDTH, min(width, ceiling))
         if width == self._sidebar_width:
             return
@@ -2616,7 +2623,7 @@ class VxApp(_CommandBase):
         auto = sidebar.sidebar_cols(cols, rows)
         if auto == 0 or self._sidebar_width is None:
             return auto
-        max_panel = cols - sidebar.SIDEBAR_CHROME - _MIN_TRANSCRIPT_COLS
+        max_panel = cols - sidebar.SIDEBAR_CHROME - _RULE_GAP - _MIN_TRANSCRIPT_COLS
         return max(sidebar.SIDEBAR_MIN_WIDTH, min(self._sidebar_width, max_panel))
 
     def _note_result(self, result: Any, file_changes: Any = None) -> None:
@@ -3330,7 +3337,7 @@ class VxApp(_CommandBase):
         self._sidebar.jobs = _job_rows()
         self._sync_sidebar()
         panel_cols = self._panel_cols(cols, rows)
-        main = cols - (panel_cols + sidebar.SIDEBAR_CHROME) if panel_cols else cols
+        main = cols - (panel_cols + sidebar.SIDEBAR_CHROME + _RULE_GAP) if panel_cols else cols
         foot, caret = self._footer(main, rows)
         foot = foot[-max(1, rows - 1) :]
         area = max(1, rows - len(foot))
@@ -3358,11 +3365,13 @@ class VxApp(_CommandBase):
             transcript = self._overlay(transcript)
         if panel_cols:
             rule = f"{theme.current().dim_style}\u2502{ansi.RESET} "
+            gap = " " * _RULE_GAP
             panel = self._sidebar.rows(panel_cols, len(transcript))
             # The viewport leaves short rows short -- the painter pads them --
-            # so the gap to the rule has to be made up here.
+            # so the gap and the space before the rule are made up here.
             transcript = [
-                f"{_pad_to(row, main)}{rule}{panel[index]}" for index, row in enumerate(transcript)
+                f"{_pad_to(row, main)}{gap}{rule}{panel[index]}"
+                for index, row in enumerate(transcript)
             ]
         frame = transcript + foot
         frame = frame[:rows] if len(frame) > rows else frame + [""] * (rows - len(frame))

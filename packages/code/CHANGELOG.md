@@ -27,6 +27,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **The sidebar's Terminals list shows only running tasks** — a finished task
   drops off the list the moment it exits while the panel stays open. The
   registry still keeps finished jobs so `bash` status can read their output.
+- **A gap between the transcript and the sidebar rule** — the panel sits two
+  columns off the transcript, so wrapped lines stop short of the divider instead
+  of butting against it. Adjustable via `_RULE_GAP` in `app.py`.
 - **The composer stops at the sidebar's rule** — when the panel is open the
   input bar and its rules are laid out to the transcript column instead of
   running full-width underneath the sidebar.

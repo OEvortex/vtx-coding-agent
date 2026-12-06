@@ -5,7 +5,7 @@ from typing import cast
 
 import pytest
 from ctx.code import prefs
-from ctx.code.app import _MIN_TRANSCRIPT_COLS, VxApp, _job_rows
+from ctx.code.app import _MIN_TRANSCRIPT_COLS, _RULE_GAP, VxApp, _job_rows
 from ctx.code.jobs import REGISTRY, Job
 from ctx.code.tui import blocks
 from ctx.code.tui.sidebar import JobRow, Sidebar, Todo, sidebar_cols
@@ -244,11 +244,11 @@ def test_the_panel_sits_beside_the_transcript_and_the_composer_stops_at_the_rule
     assert len(frame) == 26
     assert all(ansi.width(row) <= 100 for row in frame)
     assert "PLAN" in frame[0]
-    # The rule is one column past the transcript, on every body row.
+    # The rule sits _RULE_GAP columns past the transcript, on every body row.
+    rule_col = app._side_main + _RULE_GAP
     for row in frame[: app._body_rows]:
-        assert ansi.strip_ansi(row)[73] == "│"
-    # The composer no longer runs under the panel: it stops at the rule.
-    assert app._side_main == 73
+        assert ansi.strip_ansi(row)[rule_col] == "│"
+    # The composer no longer runs under the panel: it stops at the transcript.
     assert all(ansi.width(row) <= app._side_main for row in frame[app._body_rows :])
 
 
@@ -309,7 +309,8 @@ def test_a_fresh_session_draws_no_panel():
 
 
 def sidebar_x(app: VxApp) -> int:
-    return app._side_main + 2
+    # First column of the panel's content: past the gap and the rule.
+    return app._side_main + _RULE_GAP + 3
 
 
 def test_clicking_a_terminal_row_opens_its_drawer():
@@ -362,7 +363,7 @@ def test_dragging_the_divider_widens_the_panel():
     app = give_plan(make_app(100, 26), Todo("read", "active"))
     app._draw(force=True)
     start = app._side_main
-    app._mouse_key(f"mouse:left:{start + 1}:5")
+    app._mouse_key(f"mouse:left:{start + _RULE_GAP + 1}:5")
     app._mouse_key(f"mouse:move:{start - 10}:5")
     app._mouse_key("mouse:release:1:5")
     app._draw(force=True)
@@ -373,7 +374,7 @@ def test_dragging_the_divider_narrows_the_panel():
     app = give_plan(make_app(100, 26), Todo("read", "active"))
     app._draw(force=True)
     start = app._side_main
-    app._mouse_key(f"mouse:left:{start + 1}:5")
+    app._mouse_key(f"mouse:left:{start + _RULE_GAP + 1}:5")
     app._mouse_key(f"mouse:move:{start + 15}:5")
     app._mouse_key("mouse:release:1:5")
     app._draw(force=True)
@@ -383,7 +384,7 @@ def test_dragging_the_divider_narrows_the_panel():
 def test_the_divider_drag_leaves_the_transcript_a_floor():
     app = give_plan(make_app(100, 26), Todo("read", "active"))
     app._draw(force=True)
-    app._mouse_key(f"mouse:left:{app._side_main + 1}:5")
+    app._mouse_key(f"mouse:left:{app._side_main + _RULE_GAP + 1}:5")
     app._mouse_key("mouse:move:1:5")
     app._mouse_key("mouse:release:1:5")
     app._draw(force=True)
