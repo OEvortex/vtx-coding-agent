@@ -14,6 +14,7 @@ The composer's full key map, as listed under the commands in `/help` (`KEY_BINDI
 | Keys | Action |
 |---|---|
 | `ctrl+g` | Fold the sidebar's sections |
+| `alt+t` | Hide / show the whole sidebar for this session |
 | `ctrl+f` | Search the transcript |
 | `n` / `N` | Next / previous search match |
 | `ctrl+end` | Jump to the latest message |

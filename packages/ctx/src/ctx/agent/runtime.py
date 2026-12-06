@@ -69,7 +69,7 @@ def _active_plugin_host() -> Any:
         from ctx.plugins.bootstrap import active_host
 
         return active_host()
-    except Exception:  # pragma: no cover - a broken composition must not brick the runtime  # noqa: BLE001
+    except Exception:  # pragma: no cover - broken composition  # noqa: BLE001
         return None
 
 

@@ -201,6 +201,9 @@ class VxApp(_CommandBase):
         #: The panel belongs to the work: it opens when the agent has a plan or
         #: terminals, and closes when it has neither.
         self._show_sidebar = False
+        #: A session-scoped override that hides the panel outright, on top of the
+        #: automatic show-when-there-is-content rule. Toggled with alt+t.
+        self._sidebar_hidden = False
         #: The terminal drawer: one running job, open over the transcript until
         #: it is closed. Clicking a terminal in the panel opens its drawer.
         self._terminal: panels.TerminalPanel | None = None
@@ -1105,6 +1108,12 @@ class VxApp(_CommandBase):
             self._sidebar.todos_open = fold
             self._sidebar.jobs_open = fold
             self._save_folds()
+            return
+        if key == "alt+t":
+            # Hide or show the whole panel for the rest of the session; the
+            # per-section folds (ctrl+g) are left as they were.
+            self._sidebar_hidden = not self._sidebar_hidden
+            self._sync_sidebar()
             return
         if key == "ctrl+y":
             if self._kill_ring:
@@ -2531,8 +2540,9 @@ class VxApp(_CommandBase):
         self._sync_sidebar()
 
     def _sync_sidebar(self) -> None:
-        """The panel is there exactly when it has something to show."""
-        wanted = self._sidebar.has_content()
+        """The panel is there exactly when it has something to show -- unless the
+        session has hidden it with ctrl+b."""
+        wanted = self._sidebar.has_content() and not self._sidebar_hidden
         if wanted != self._show_sidebar:
             self._show_sidebar = wanted
             self.viewport.touch()

@@ -467,7 +467,7 @@ class Agent:
                     StopReason.LENGTH if stop_reason == StopReason.TOOL_USE else stop_reason
                 )
 
-        except Exception as e:  # intentionally broad — top-level boundary; crash = broken TUI  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001  -- top-level boundary; a crash would break the TUI
             yield ErrorEvent(error=format_error(e))
             stop_reason = StopReason.ERROR
 

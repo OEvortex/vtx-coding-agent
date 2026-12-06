@@ -72,6 +72,7 @@ KEY_BINDINGS: list[tuple[str, str]] = [
     ("left", "open the swarm board (empty composer), then esc to leave"),
     ("alt+s", "open the swarm board from anywhere"),
     ("ctrl+g", "fold the sidebar's sections"),
+    ("alt+t", "hide / show the whole sidebar for this session"),
     ("ctrl+f", "search the transcript"),
     ("n / N", "next / previous search match"),
     ("ctrl+end", "jump to the latest message"),

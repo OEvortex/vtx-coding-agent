@@ -239,6 +239,27 @@ def test_ctrl_g_closes_both_sections():
     assert app._sidebar.todos_open and app._sidebar.jobs_open
 
 
+def test_alt_t_hides_and_restores_the_whole_panel():
+    app = give_plan(make_app(100, 26), Todo("read", "active"))
+    assert has_panel(app)
+    app._handle_key("alt+t")
+    assert not has_panel(app)
+    # While hidden, new work does not force the panel back open.
+    give_plan(app, Todo("read", "active"), Todo("write", "active"))
+    assert not has_panel(app)
+    app._handle_key("alt+t")
+    assert has_panel(app)
+
+
+def test_alt_t_is_session_scoped():
+    app = give_plan(make_app(100, 26), Todo("read", "active"))
+    app._handle_key("alt+t")
+    assert not has_panel(app)
+    # A fresh session is not born hidden.
+    fresh = give_plan(make_app(100, 26), Todo("read", "active"))
+    assert has_panel(fresh)
+
+
 def test_a_small_terminal_hides_the_panel_without_losing_it():
     app = give_plan(make_app(90, 26), Todo("read", "active"))
     assert not has_panel(app)
