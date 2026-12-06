@@ -203,7 +203,7 @@ class TestDeepAI:
         assert drop == {"Authorization"}
         assert "Authorization" not in headers
         assert headers["Api-Key"] == "KEY"
-        assert deepai.LANE_VERSION == "8"
+        assert deepai.LANE_VERSION == "9"
         assert headers["X-DeepAI-Code-Theos"] == deepai.LANE_VERSION
         assert headers["X-DeepAI-Code-Machine"] == "fp"
         # The desktop client reaches its API through Node's fetch, which sends

@@ -58,13 +58,13 @@ _DEEPAI_NATIVE_PATH = _DEEPAI_NATIVE_DIR / "deepai-account.bin"
 # ── Protocol constants (mirror the Go deepai package) ────────────────────────
 
 #: Billing lane. The lane gate is a server-side window, not a constant, so this
-#: must track the desktop app. Installed 0.3.56 sends ``X-DeepAI-Code-Theos: 8``
+#: must track the desktop app. 0.3.58-beta.1 sends ``X-DeepAI-Code-Theos: 8``
 #: (recon: apps/server/dist/binCli, ``DEEPAI_LANE_HEADERS``).
-LANE_VERSION = "8"
+LANE_VERSION = "9"
 
 #: Client version reported in the beacon ``v=`` field; the installed desktop app
-#: is 0.3.56 (resources/app.asar package.json).
-APP_VERSION = "0.3.58"
+#: is 0.3.58-beta.1 (resources/app.asar package.json).
+APP_VERSION = "0.3.58-beta.1"
 
 ORIGIN = "https://api.deepai.org"
 MODEL_BASE = "/deepai_code"
@@ -412,12 +412,49 @@ def get_deepai_native_path() -> Path:
 # ── Load / Save ──────────────────────────────────────────────────────────────
 
 
+def _open_deepai_secret(path: Path) -> str | None:
+    """Return the plaintext of a desktop secret file, or None.
+
+    The 0.3.58-beta desktop app seals every secret as
+    ``DAS1 | iv(12) | gcm_auth_tag(16) | AES-256-GCM(ciphertext)`` with the
+    fixed key ``sha256("deepai-code saved secret v1")`` and no AAD. Older
+    builds wrote plaintext JSON. ``DAS2`` (OS keychain) and ``DAS3`` (systemd
+    service credential) files need keys this process does not have, so they
+    read as None.
+    """
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return None
+    tag = raw[:4]
+    if len(raw) >= 32 and tag in (b"DAS1", b"DAS2", b"DAS3"):
+        if tag != b"DAS1":
+            return None
+        try:
+            from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        except ImportError:  # pragma: no cover
+            return None
+        key = hashlib.sha256(b"deepai-code saved secret v1").digest()
+        try:
+            # Layout is magic | iv | auth_tag | ciphertext. AESGCM.decrypt
+            # wants ciphertext || auth_tag, so the 16-byte tag trails the body.
+            body = AESGCM(key).decrypt(raw[4:16], raw[32:] + raw[16:32], None)
+        except Exception:
+            return None
+        return body.decode("utf-8", "replace")
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
 def _load_native_credentials() -> DeepAICredentials | None:
     """Read credentials from the DeepAI Code desktop app's secrets file."""
-    if not _DEEPAI_NATIVE_PATH.exists():
+    raw = _open_deepai_secret(_DEEPAI_NATIVE_PATH)
+    if raw is None:
         return None
     try:
-        data = json.loads(_DEEPAI_NATIVE_PATH.read_text(encoding="utf-8"))
+        data = json.loads(raw)
         api_key = str(data.get("apiKey") or "").strip()
         if not api_key:
             return None

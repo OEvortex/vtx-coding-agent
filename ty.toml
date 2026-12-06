@@ -1,7 +1,10 @@
-# ``ctx`` is a namespace package rooted at packages/ctx/src/ctx. The legacy
-# term/code/mcp/codemode subpackages were consolidated into ``ctx.code``
-# under packages/code/src/ctx/code; the old symlink views of them are
-# kept only where they still resolve.
+# ``ctx`` is a shared namespace package (``pkgutil.extend_path``) spread
+# across the three workspace members, each contributing disjoint
+# subpackages: ``ctx.agent``/``ctx.ai``/... from packages/ctx/src,
+# ``ctx.code`` from packages/code/src, and ``ctx.term`` (e.g.
+# ``ctx.term.canvas``) from packages/term/src. All three source roots
+# must be listed here: ty cannot rely on the editable installs in
+# ``.venv`` to resolve cross-package imports.
 [src]
 exclude = [
     ".venv/",
@@ -11,4 +14,5 @@ exclude = [
 extra-paths = [
     "packages/ctx/src",
     "packages/code/src",
+    "packages/term/src",
 ]

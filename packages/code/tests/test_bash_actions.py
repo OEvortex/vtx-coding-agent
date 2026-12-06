@@ -137,11 +137,14 @@ class TestPromotion:
     @pytest.mark.asyncio
     async def test_a_command_that_outlives_the_wait_becomes_a_task(self):
         started = time.monotonic()
-        result = await BashTool().execute(BashParams(command="sleep 30", wait_ms=600, timeout=30))
+        result = await BashTool().execute(BashParams(command="sleep 30", wait_ms=600))
         assert time.monotonic() - started < 5
         assert result.success
         assert "still running after 1s" in (result.result or "")
         assert "Task: j1" in (result.result or "")
+        # Auto-backgrounded, not timed out/killed: the job is still running.
+        job = REGISTRY.get("j1")
+        assert job is not None and job.status == "running"
 
     @pytest.mark.asyncio
     async def test_a_command_that_finishes_inside_the_wait_reads_like_a_run(self):

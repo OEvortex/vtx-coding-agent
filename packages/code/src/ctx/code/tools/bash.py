@@ -1,13 +1,10 @@
 """Bash tool for vx — run shell commands, and manage the ones still running.
 
-Three ways to run something, all of them fresh processes:
+Three ways to run something, all of them fresh processes, none with a timeout:
 
-* ``bash(command=...)`` — blocked on until it exits or ``timeout`` runs out.
-* ``bash(command=..., wait_ms=N)`` — the same, but the caller stops waiting after
-  N ms and gets a task id back (agy's ``WaitMsBeforeAsync``): the command is
-  already a job by then, and the sync call was only a wait on it.
-* ``bash(command=..., background=True)`` — a job immediately, for dev servers and
-  watchers.
+* ``bash(command=..., wait_ms=N)`` — foreground for N ms, then a background task.
+* ``bash(command=..., background=True)`` — a background task at once.
+* ``bash(command=..., wait_ms=0)`` — foreground until it exits.
 
 And four actions on those jobs, in agy's vocabulary: ``status``, ``list``,
 ``send_input``, ``kill``.
@@ -36,7 +33,7 @@ from ctx.agent.tools.base import BaseTool
 from ctx.code.notifications import FINISHED, NOTICES, drain_text
 from ctx.protocol.types import ToolResult
 
-DEFAULT_TIMEOUT = 180
+DEFAULT_WAIT_MS = 30_000
 MAX_OUTPUT_BYTES = 50 * 1024
 MAX_OUTPUT_LINES = 2000
 _SUBPROCESS_DRAIN_TIMEOUT_SECONDS = 1.0
@@ -189,8 +186,9 @@ async def _wait_exit(proc: asyncio.subprocess.Process, timeout: float | None = N
     ``Process.wait()`` looks like the obvious way to know a command finished,
     and it is a trap: asyncio only resolves it once *every* pipe is closed, so a
     command that leaves a daemon in the background -- ``npm run dev &``,
-    ``sleep 300 &``, a server started by a test -- blocks it until the timeout.
-    That is what a transcript stuck on "running bash" for three minutes was.
+    ``sleep 300 &``, a server started by a test -- blocks it until that daemon
+    lets go of the pipes. That is what a transcript stuck on "running bash"
+    for three minutes was.
     ``returncode`` is set the moment the child is reaped, so that is the clock.
     """
     deadline = None if timeout is None else time.monotonic() + timeout
@@ -262,14 +260,11 @@ class BashParams(BaseModel):
         ),
     )
     command: str = Field(default="", description="The command line; required unless action is set")
-    timeout: int = Field(
-        description=f"Timeout in seconds (default {DEFAULT_TIMEOUT})", default=DEFAULT_TIMEOUT
-    )
     wait_ms: int = Field(
-        default=0,
+        default=DEFAULT_WAIT_MS,
         description=(
-            "Wait this long, then hand back a task id; 0 blocks until it exits or `timeout`. "
-            "A command that outlives the wait keeps running and notifies you."
+            f"Foreground wait in ms (default {DEFAULT_WAIT_MS}); then auto-backgrounds as a "
+            "task. 0 blocks until exit. For status: wait for output."
         ),
     )
     background: bool = Field(
@@ -302,9 +297,9 @@ class BashTool(BaseTool):
         f"Output truncated to last {MAX_OUTPUT_LINES} lines/{MAX_OUTPUT_BYTES // 1024}KB "
         "(full saved to a log). Not for reading/listing (use read), searching "
         "(use search), editing (use apply_patch), or fetching URLs (use web). "
-        "Long-lived work goes in the background: background=true returns a task id, then "
-        "action=status/send_input/kill reads, answers or stops it, and action=list reports "
-        "them. The fields below carry the rest."
+        "No timeout: wait_ms keeps a run foreground (default 30s), then it "
+        "auto-backgrounds as a task; background=true backgrounds at once. "
+        "action=status/send_input/kill/list manage tasks."
     )
 
     def format_call(self, params: BashParams) -> str:
@@ -315,7 +310,7 @@ class BashTool(BaseTool):
             extra = f" · {params.input}" if params.input else ""
             return f"{action} {params.target()}{extra}".strip()
         prefix = "background: " if params.background else ""
-        suffix = f" · wait {params.wait_ms}ms" if params.wait_ms else ""
+        suffix = f" · wait {params.wait_ms}ms" if params.wait_ms != DEFAULT_WAIT_MS else ""
         return f"{prefix}{params.command}{suffix}"
 
     # -- entry --------------------------------------------------------------
@@ -405,7 +400,8 @@ class BashTool(BaseTool):
     async def _job_status(self, job, params: BashParams) -> ToolResult:
         from ctx.code.jobs import REGISTRY
 
-        if params.wait_ms:
+        # The 30s default is for runs; a status poll waits only if asked to.
+        if "wait_ms" in params.model_fields_set and params.wait_ms:
             await REGISTRY.wait_for(job, params.wait_ms / 1000.0)
         lines = job.take_unread()
         dropped = 0
@@ -616,41 +612,28 @@ class BashTool(BaseTool):
             else:
                 comm_task = asyncio.create_task(proc.communicate())
 
-            try:
-                if cancel_event:
-                    cancel_wait = asyncio.create_task(cancel_event.wait())
-                    done, pending = await asyncio.wait(
-                        [comm_task, cancel_wait],
-                        timeout=params.timeout,
-                        return_when=asyncio.FIRST_COMPLETED,
-                    )
+            # No timeout: wait until exit or user abort.
+            if cancel_event:
+                cancel_wait = asyncio.create_task(cancel_event.wait())
+                done, pending = await asyncio.wait(
+                    [comm_task, cancel_wait], return_when=asyncio.FIRST_COMPLETED
+                )
 
-                    if not done:
-                        await _cancel_all(pending)
-                        await _kill_process_tree(proc, group)
-                        return self._timeout(params)
-
-                    if cancel_wait in done and cancel_event.is_set():
-                        await _kill_process_tree(proc, group)
-                        await _drain_comm(comm_task)
-                        return ToolResult(
-                            success=False,
-                            result="Command aborted",
-                            ui_summary="[yellow]Command aborted by user[/yellow]",
-                        )
-
+                if cancel_wait in done and cancel_event.is_set():
                     await _cancel_all(pending)
-
-                    stdout_bytes, stderr_bytes = comm_task.result()
-                else:
-                    stdout_bytes, stderr_bytes = await asyncio.wait_for(
-                        comm_task, timeout=params.timeout
+                    await _kill_process_tree(proc, group)
+                    await _drain_comm(comm_task)
+                    return ToolResult(
+                        success=False,
+                        result="Command aborted",
+                        ui_summary="[yellow]Command aborted by user[/yellow]",
                     )
 
-            except TimeoutError:
-                await _kill_process_tree(proc, group)
-                await _drain_comm(comm_task)
-                return self._timeout(params)
+                await _cancel_all(pending)
+
+                stdout_bytes, stderr_bytes = comm_task.result()
+            else:
+                stdout_bytes, stderr_bytes = await comm_task
 
             stdout_raw = stdout_bytes.decode("utf-8", errors="replace")
             stderr_raw = stderr_bytes.decode("utf-8", errors="replace")
@@ -705,12 +688,6 @@ class BashTool(BaseTool):
     @staticmethod
     def _fail(msg: str) -> ToolResult:
         return ToolResult(success=False, result=msg, ui_summary=f"[red]{msg}[/red]")
-
-    @staticmethod
-    def _timeout(params: BashParams) -> ToolResult:
-        return ToolResult(
-            success=False, ui_summary=f"[red]Command timed out after {params.timeout}s[/red]"
-        )
 
     @staticmethod
     def _summary_for(exit_code: int | None, body: str) -> str:
