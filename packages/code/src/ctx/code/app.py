@@ -3394,12 +3394,18 @@ def _fit_size(size: tuple[int, int]) -> tuple[int, int]:
 
 
 def _job_rows() -> list[sidebar.JobRow]:
-    """The registry as the panel draws it: four fields, no process."""
+    """The tasks still running, as the panel draws them: four fields, no process.
+
+    A finished task drops out of the panel the moment it exits -- this list is
+    what is live right now, not a log of everything the session ran. The
+    registry keeps finished jobs so ``bash`` status still reads their output;
+    the panel simply does not show them.
+    """
     from ctx.code.jobs import REGISTRY
 
     return [
         sidebar.JobRow(id=job.id, command=job.command, status=job.status, label=job.label())
-        for job in REGISTRY.all()
+        for job in REGISTRY.running()
     ]
 
 

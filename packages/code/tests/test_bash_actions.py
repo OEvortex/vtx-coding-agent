@@ -127,6 +127,28 @@ class TestActions:
         assert "cancelled" in (killed.result or "")
 
     @pytest.mark.asyncio
+    async def test_status_without_task_id_reads_the_latest_running(self):
+        await BashTool().execute(BashParams(command="sleep 5", background=True))
+        result = await BashTool().execute(BashParams(action="status"))
+        assert (result.result or "").startswith("Task: j1")
+        assert "Status: RUNNING" in (result.result or "")
+
+    @pytest.mark.asyncio
+    async def test_kill_without_task_id_stops_the_latest_running(self):
+        await BashTool().execute(BashParams(command="sleep 30", background=True))
+        result = await BashTool().execute(BashParams(action="kill"))
+        assert 'Task "j1" cancelled.' in (result.result or "")
+        assert REGISTRY.get("j1").status == "stopped"
+
+    @pytest.mark.asyncio
+    async def test_status_without_a_running_task_says_to_pass_an_id(self):
+        # A finished job stays in the registry, but it is not the latest *running*.
+        await BashTool().execute(BashParams(command="echo quick", wait_ms=5000))
+        result = await BashTool().execute(BashParams(action="status"))
+        assert not result.success
+        assert "No running task" in (result.result or "")
+
+    @pytest.mark.asyncio
     async def test_an_unknown_action_is_refused(self):
         result = await BashTool().execute(BashParams(action="explode"))
         assert not result.success

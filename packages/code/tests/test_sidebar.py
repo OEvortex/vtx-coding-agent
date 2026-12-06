@@ -203,6 +203,24 @@ def test_the_registry_is_what_the_panel_draws():
     assert _job_rows()[0].status == "running"
 
 
+def test_the_panel_lists_only_running_tasks():
+    # A finished task must not linger in the panel beside the running ones.
+    REGISTRY.jobs["j1"] = Job(id="j1", command="npm run dev", proc=None, group=None)
+    REGISTRY.jobs["j2"] = Job(id="j2", command="uv run pytest -q", proc=None, group=None)
+    REGISTRY.jobs["j2"].status = "done"
+    REGISTRY._next = 2
+    assert [row.id for row in _job_rows()] == ["j1"]
+
+
+def test_a_finished_task_leaves_the_panel():
+    app = make_app(100, 26)
+    REGISTRY.jobs["j1"] = Job(id="j1", command="npm run dev", proc=None, group=None)
+    REGISTRY._next = 1
+    assert has_panel(app)  # running: it is the work in progress
+    REGISTRY.jobs["j1"].status = "done"
+    assert not has_panel(app)  # finished: the panel gives the column back
+
+
 # -- the frame -------------------------------------------------------------
 
 

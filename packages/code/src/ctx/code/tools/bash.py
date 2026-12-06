@@ -274,7 +274,11 @@ class BashParams(BaseModel):
         ),
     )
     task_id: str = Field(
-        default="", description="Task or terminal id status/kill/send_input act on"
+        default="",
+        description=(
+            "Task or terminal id status/kill/send_input act on; omit to use the "
+            "latest running task"
+        ),
     )
     input: str = Field(default="", description="Text to deliver to that task or terminal.")
 
@@ -342,13 +346,18 @@ class BashTool(BaseTool):
             return self._fail(f"Unknown action “{action}”; use status, list, send_input or kill")
         if action == "send_input" and not params.input:
             return self._fail("send_input needs input")
-        if not params.target():
-            return self._fail(f"The {action} action needs a task_id")
         from ctx.code.jobs import REGISTRY
 
-        job = REGISTRY.get(params.target())
+        # Omitting task_id acts on the most recent *running* task -- the one a
+        # person is watching -- instead of making them copy a jN out of `list`.
+        target = params.target()
+        job = REGISTRY.get(target) if target else REGISTRY.latest_running()
         if job is None:
-            return self._unknown_target(params.target())
+            if target:
+                return self._unknown_target(target)
+            return self._fail(
+                f'No running task to {action}; pass a task_id (see bash(action="list")).'
+            )
         return await self._job_action(action, job, params)
 
     def _list(self) -> ToolResult:
