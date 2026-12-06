@@ -26,31 +26,6 @@ MINUS = "\u2212"
 #: The columns the panel and its rule need: the rule plus one space.
 SIDEBAR_CHROME = 2
 
-#: Eighth-block sparkline glyphs, low to high -- one row, eight vertical steps.
-_SPARKS = "\u2581\u2582\u2583\u2584\u2585\u2586\u2587\u2588"
-_BAR_FULL = "\u2588"
-_BAR_EMPTY = "\u2591"
-
-
-def _spark(values: list[float], width: int) -> str:
-    """A row of ``width`` blocks for the last ``width`` samples, newest at the
-    right. Short series pad on the left so the newest sample stays pinned."""
-    if width <= 0:
-        return ""
-    vals = list(values)[-width:]
-    if not vals:
-        return " " * width
-    high = max(vals) or 1.0
-    row = "".join(_SPARKS[min(7, int(v / high * 7))] for v in vals)
-    return row.rjust(width)
-
-
-def _bar(frac: float | None, cells: int) -> str:
-    """A ratio drawn as ``cells`` blocks: filled, then empty."""
-    f = 0.0 if frac is None else max(0.0, min(1.0, frac))
-    filled = round(f * cells)
-    return _BAR_FULL * filled + _BAR_EMPTY * (cells - filled)
-
 
 def _rate(value: float) -> str:
     """A tokens/sec figure, compact past a thousand."""
@@ -95,21 +70,18 @@ class JobRow:
 class Stats:
     """Live turn telemetry for the STATS section: a snapshot, not a source.
 
-    The app measures these; the panel only draws them. ``tps``/``ttft`` are the
-    current (or last) turn, ``tps_series`` is the per-turn history the sparkline
-    draws, and ``waiting`` means the first token has not arrived yet, so ``ttft``
-    is a running count rather than a settled figure.
+    The app measures these; the panel only draws them. ``tps`` is the current
+    (or last) turn's decode speed and ``tps_series`` the per-turn history the
+    sparkline draws. ``cache`` is the prompt-cache hit rate of the last request.
     """
 
     tps: float | None = None
-    ttft: float | None = None
     cache: float | None = None  # 0..1
     live: bool = False
-    waiting: bool = False
     tps_series: list[float] = field(default_factory=list)
 
     def has_data(self) -> bool:
-        return self.tps is not None or self.ttft is not None or bool(self.tps_series)
+        return self.tps is not None or bool(self.tps_series)
 
 
 @dataclass
@@ -128,117 +100,61 @@ class Sidebar:
     stats: Stats = field(default_factory=Stats)
     stats_open: bool = True
     stats_header_row: int | None = None
+    #: Set once a finished plan has lingered long enough: the plan is closed, so
+    #: the section hides even though the todos are still held (a click to reopen
+    #: is not offered -- a closed plan is done, not folded).
+    tasks_hidden: bool = False
 
     def has_content(self) -> bool:
-        """Anything worth a column: a plan, a command running, or live stats."""
-        return bool(self.todos or self.jobs or self.stats.live or self.stats.has_data())
+        """Anything worth a column: a live plan, a command running, or live stats."""
+        plan = bool(self.todos) and not self.tasks_hidden
+        return bool(plan or self.jobs or self.stats.live or self.stats.has_data())
 
     @seam("sidebar.rows")
     def rows(self, width: int, height: int) -> list[str]:
-        """Exactly ``height`` rows: the plan, the terminals, the stats, then air."""
+        """Exactly ``height`` rows: the plan, the terminals, then the stats line."""
         body = max(0, height - 1)
-        stats_h = min(self._stats_height(), body)
-        avail = max(0, body - stats_h)
+        self.job_hits = {}
+        self.stats_header_row = None
         # A folded section keeps its header and one line; an open plan needs a
         # header, its rail and one task before the rows are worth spending. No
         # plan at all is no section at all: the terminals get the whole panel.
-        floor = 0 if not self.todos else (2 if not self.todos_open else 4)
-        jobs_h = min(self._jobs_height(), max(0, avail - floor))
-        jobs = self._terminals(width, jobs_h)
-        self.job_hits = {}
-        self.stats_header_row = None
-        if self.todos:
-            out = self._tasks(width, avail - len(jobs))
+        show_tasks = bool(self.todos) and not self.tasks_hidden
+        floor = 0 if not show_tasks else (2 if not self.todos_open else 4)
+        jobs_h = min(self._jobs_height(), max(0, body - floor))
+        jobs = self._terminals(width, jobs_h)  # size the section
+        self.job_hits = {}  # the sizing pass used base 0; the real one sets it
+        out: list[str] = []
+        if show_tasks:
+            out.extend(self._tasks(width, body - len(jobs)))
         else:
             self.tasks_header_row = None
-            out = []
         out.extend(self._terminals(width, jobs_h, base=len(out)))
-        if stats_h:
-            # Stats pin to the bottom of the panel, under the plan.
-            while len(out) < height - stats_h:
-                out.append("")
-            out.extend(self._stats_rows(width, stats_h, base=len(out)))
         while len(out) < height:
             out.append("")
+        # The stats are one quiet line at the foot of the panel, not a section.
+        footer = self._stats_footer(width)
+        if footer and height:
+            out[height - 1] = footer
         return out[:height]
 
     # -- the live stats ----------------------------------------------------
 
-    def _stats_height(self) -> int:
-        """Rows the section wants: a header and two metre rows, or just the head."""
-        if not (self.stats.live or self.stats.has_data()):
-            return 0
-        return 3 if self.stats_open else 1
-
-    def _stats_rows(self, width: int, height: int, base: int = 0) -> list[str]:
+    def _stats_footer(self, width: int) -> str:
+        """``182 tok/s · 92%`` -- the numbers only, no header, no bars."""
         st = self.stats
+        if st.tps is None and st.cache is None:
+            return ""
         t = theme.current()
-        if st.live:
-            meta, meta_style = "\u25cf live", t.tag_style
-        elif st.has_data():
-            meta, meta_style = "idle", t.dim_style
-        else:
-            meta, meta_style = "\u2014", t.dim_style
-        out = [self._head("Stats", meta, width, self.stats_open, meta_style)]
-        self.stats_header_row = base
-        if not self.stats_open or height < 2:
-            return out[:height]
-        out.append(self._hero_row(width))
-        if height >= 3:
-            out.append(self._pair_row(width))
-        return out[:height]
-
-    def _hero_row(self, width: int) -> str:
-        """The hero: tokens/sec, then its per-turn sparkline."""
-        t = theme.current()
-        st = self.stats
-        if st.tps is None:
-            num, unit = "\u2014", ""
-        else:
-            num, unit = _rate(st.tps), " tok/s"
-        left_plain = f"  {num}{unit}"
-        spark_w = width - ansi.width(left_plain) - 2
-        spark = _spark(st.tps_series, spark_w) if spark_w >= 3 else ""
-        left = f"  {t.tag_style}{num}{ansi.RESET}{t.dim_style}{unit}{ansi.RESET}"
-        if not spark:
-            return ansi.clip(left, width)
-        return ansi.clip(f"{left}  {t.hint_style}{spark}{ansi.RESET}", width)
-
-    def _pair_row(self, width: int) -> str:
-        """Two-up: time-to-first-token on the left, cache hit on the right."""
-        t = theme.current()
-        st = self.stats
-        if st.ttft is None:
-            tv = "\u2014"
-        elif st.waiting:
-            tv = f"{st.ttft:.1f}s\u2026"
-        else:
-            tv = f"{st.ttft:.2f}s"
-        pv = "\u2014" if st.cache is None else f"{round(st.cache * 100)}%"
-        bar = _bar(st.cache, 4) if st.cache is not None else ""
-
-        # Fit the row: full -> drop the bar -> drop the cache label -> bare %.
-        if width >= 28 and bar:
-            lplain, rplain = f" ttft {tv}", f"cache {bar} {pv}"
-        elif ansi.width(f" ttft {tv}") + ansi.width(f"cache {pv}") + 2 <= width:
-            lplain, rplain, bar = f" ttft {tv}", f"cache {pv}", ""
-        else:
-            lplain, rplain, bar = f" t {tv}", f"{pv}", ""
-
-        lstr = f" {t.dim_style}{lplain.split(' ')[1]}{ansi.RESET} {t.tag_style}{tv}{ansi.RESET}"
-        if rplain.startswith("cache"):
-            rlab = rplain.split(" ", 1)[0]
-            if bar:
-                rstr = (
-                    f"{t.dim_style}{rlab}{ansi.RESET} {t.green_style}{bar}{ansi.RESET} "
-                    f"{t.tag_style}{pv}{ansi.RESET}"
-                )
-            else:
-                rstr = f"{t.dim_style}{rlab}{ansi.RESET} {t.green_style}{pv}{ansi.RESET}"
-        else:
-            rstr = f"{t.green_style}{pv}{ansi.RESET}"
-        gap = max(1, width - ansi.width(lplain) - ansi.width(rplain))
-        return ansi.clip(f"{lstr}{' ' * gap}{rstr}", width)
+        parts: list[str] = []
+        if st.tps is not None:
+            parts.append(
+                f"{t.tag_style}{_rate(st.tps)}{ansi.RESET}{t.dim_style} tok/s{ansi.RESET}"
+            )
+        if st.cache is not None:
+            parts.append(f"{t.green_style}{round(st.cache * 100)}%{ansi.RESET}")
+        sep = f" {t.dim_style}\u00b7{ansi.RESET} "
+        return ansi.clip(" " + sep.join(parts), width)
 
     # -- chrome ------------------------------------------------------------
 
@@ -271,7 +187,7 @@ class Sidebar:
 
     # -- the plan ---------------------------------------------------------
 
-    def _tasks(self, width: int, height: int) -> list[str]:
+    def _tasks(self, width: int, height: int, base: int = 0) -> list[str]:
         t = theme.current()
         marks = {
             "done": ("✓", t.dim_style),
@@ -281,7 +197,7 @@ class Sidebar:
         }
         done = sum(1 for todo in self.todos if todo.status == "done")
         out = [self._head("Plan", f"{done}/{len(self.todos)}", width, self.todos_open)]
-        self.tasks_header_row = 0
+        self.tasks_header_row = base
         if not self.todos_open:
             # Folded, the section keeps the one line that is the point of it:
             # what the run is doing now. The count is already in the header.

@@ -21,13 +21,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   at least 24 columns). The width resets with the session. While dragging, the
   transcript is rendered at its last width and reflowed once on release, so the
   edge tracks the pointer without re-wrapping the whole transcript per motion.
-- **A live STATS section in the sidebar** — a hero tokens/sec figure with an
-  eighth-block sparkline of per-turn throughput, and a two-up row of
-  time-to-first-token and prompt-cache hit rate (with a segmented fill bar). It
+- **Live turn stats as a quiet footer line** — the foot of the sidebar shows
+  `182 tok/s · 92%` (decode speed and prompt-cache hit), no header or bars. It
   streams while a turn runs (tps counts from a char estimate until the provider
-  reports real usage) and keeps the last turn's numbers, dimmed, when idle. It
-  folds with `ctrl+g` or a click like the other sections, and its fold is
-  remembered.
+  reports real usage) and keeps the last turn's numbers when idle; it disappears
+  when there is nothing measured yet.
 - **`bash` takes a `cwd`** — run a command in another directory with `cwd=`
   instead of prefixing `cd … && …`; relative paths resolve against the session
   cwd, and a missing directory is refused. It applies to foreground runs, the
@@ -35,9 +33,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- **The sidebar's Terminals list shows only running tasks** — a finished task
-  drops off the list the moment it exits while the panel stays open. The
+- **A finished terminal lingers, then drops** — a task that exits stays in the
+  Terminals list for a few seconds so its final state is readable, then drops;
+  once nothing is running or lingering the section hides on its own. The
   registry still keeps finished jobs so `bash` status can read their output.
+- **A finished plan leaves the panel on its own** — once the model closes the
+  plan (every step done, or cleared) the PLAN section lingers a few seconds so
+  the final state is readable, then hides. A new open plan brings it back; the
+  panel itself stays open.
 - **A gap between the transcript and the sidebar rule** — the panel sits two
   columns off the transcript, so wrapped lines stop short of the divider instead
   of butting against it. Adjustable via `_RULE_GAP` in `app.py`.
@@ -57,7 +60,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **A single interrupt shows one `⊘ interrupted` notice** — the agent emits
   `InterruptedEvent` from more than one layer, so a ctrl+c could stack two or
   three identical notices. The panel now collapses them to one per run.
-
+- **The cache bar no longer fakes 100%** — the hit rate is
+  `cache_read / (input + cache_read + cache_write)` from the last request. A
+  provider that reports cache reads but omits the uncached prompt count gave a
+  denominator of just the cached tokens, pinning it to 100%. That ambiguous
+  sample is now skipped instead of drawn.
 ## [2.0.3] - 2026-12-06
 
 ### Changed

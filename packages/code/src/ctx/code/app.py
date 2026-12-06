@@ -79,6 +79,15 @@ _MIN_TRANSCRIPT_COLS = 24
 #: lines stop short of the divider instead of butting against it.
 _RULE_GAP = 2
 
+#: How long a finished plan stays in the panel before it hides. The model closes a
+#: plan by marking every step done (or clearing it); a moment of "all done" is
+#: worth seeing, a finished plan parked in the corner forever is not.
+_PLAN_LINGER_SECONDS = 6.0
+
+#: The same grace for the terminals: a finished job lingers so its final state is
+#: readable, then drops, and with no jobs left the section hides on its own.
+_TERMINAL_LINGER_SECONDS = 6.0
+
 #: Bound in ``run``: importing asyncio before the first frame would put ~85 ms
 #: of module loading in front of the keyboard.
 asyncio: Any = None
@@ -194,6 +203,8 @@ class VxApp(_CommandBase):
         #: read off real state -- a tool result, or the job registry. Nothing to
         #: drift.
         self._sidebar = sidebar.Sidebar()
+        #: When a closed plan should stop being drawn (monotonic), or None.
+        self._plan_hide_at: float | None = None
         #: The swarm board page: ``left`` (or /swarm, or alt+s) opens it. It is a
         #: whole page, not a docked column, because a room needs the width.
         self._swarm: Any = None
@@ -265,7 +276,6 @@ class VxApp(_CommandBase):
         self._tel_out_chars = 0
         self._tel_tps_now = 0.0
         self._tps_history: deque[float] = deque(maxlen=12)
-        self._ttft_history: deque[float] = deque(maxlen=12)
         self._cache_history: deque[float] = deque(maxlen=12)
 
         # Overlays
@@ -2636,6 +2646,8 @@ class VxApp(_CommandBase):
     def _reset_sidebar(self) -> None:
         """A new conversation has no plan of its own yet."""
         self._sidebar.todos.clear()
+        self._sidebar.tasks_hidden = False
+        self._plan_hide_at = None
         self._sync_sidebar()
 
     def _sync_sidebar(self) -> None:
@@ -2679,7 +2691,27 @@ class VxApp(_CommandBase):
                 for item in ui_data["todos"]
                 if isinstance(item, dict) and item.get("text")
             ]
+            # A plan the model finished (every step done, or cleared) lingers a
+            # moment, then its section hides. A fresh open plan cancels that and
+            # shows again.
+            closed = not self._sidebar.todos or all(
+                todo.status == "done" for todo in self._sidebar.todos
+            )
+            if closed:
+                self._plan_hide_at = time.monotonic() + _PLAN_LINGER_SECONDS
+            else:
+                self._plan_hide_at = None
+                self._sidebar.tasks_hidden = False
         self._sync_sidebar()
+
+    def _expire_plan(self) -> None:
+        """Hide a finished plan once its linger has run out."""
+        if self._plan_hide_at is None or time.monotonic() < self._plan_hide_at:
+            return
+        self._plan_hide_at = None
+        if not self._sidebar.tasks_hidden:
+            self._sidebar.tasks_hidden = True
+            self.viewport.touch()
 
     def _stream_patch(
         self, tool_call_id: str, block: blocks.ApplyPatchToolStatus, args: dict[str, Any]
@@ -2759,38 +2791,32 @@ class VxApp(_CommandBase):
             self._tel_tps_now = (self._tel_out_chars / 4) / elapsed
 
     def _tel_finish_turn(self, usage: Any) -> None:
-        """Fold the turn's ttft, tps and cache hit into the rolling history."""
+        """Fold the turn's tps and cache hit into the rolling history."""
         now = time.monotonic()
         if self._tel_turn_start is not None and self._tel_first_token is not None:
-            ttft = max(0.0, self._tel_first_token - self._tel_turn_start)
-            self._ttft_history.append(ttft)
             decode = now - self._tel_first_token
             out = usage.output_tokens if usage and usage.output_tokens else self._tel_out_chars / 4
             if decode > 0.05 and out:
                 self._tel_tps_now = out / decode
                 self._tps_history.append(self._tel_tps_now)
         if usage:
-            denom = usage.input_tokens + usage.cache_read_tokens + usage.cache_write_tokens
-            if denom > 0:
-                self._cache_history.append(usage.cache_read_tokens / denom)
+            uncached = usage.input_tokens
+            cached = usage.cache_read_tokens
+            written = usage.cache_write_tokens
+            total = uncached + cached + written
+            # A provider that reports cache reads but omits the uncached prompt
+            # count gives uncached == written == 0; that is a missing
+            # denominator, not a measured 100% hit. Skip it so the bar cannot
+            # pin to a misleading full.
+            if cached and total and not (uncached == 0 and written == 0):
+                self._cache_history.append(cached / total)
         self._tel_turn_start = None
         self._tel_first_token = None
         self._tel_out_chars = 0
 
     def _stats_snapshot(self) -> sidebar.Stats:
         """The live STATS view: current turn while running, last turn when idle."""
-        now = time.monotonic()
         live = self._is_running
-        waiting = False
-        ttft: float | None = None
-        if live and self._tel_turn_start is not None:
-            if self._tel_first_token is None:
-                ttft = now - self._tel_turn_start  # counting until first token
-                waiting = True
-            else:
-                ttft = self._tel_first_token - self._tel_turn_start
-        elif self._ttft_history:
-            ttft = self._ttft_history[-1]
         if live and self._tel_tps_now:
             tps: float | None = self._tel_tps_now
         else:
@@ -2799,9 +2825,7 @@ class VxApp(_CommandBase):
         if live and self._tel_tps_now:
             series = [*series, self._tel_tps_now][-12:]
         cache = self._cache_history[-1] if self._cache_history else None
-        return sidebar.Stats(
-            tps=tps, ttft=ttft, cache=cache, live=live, waiting=waiting, tps_series=series
-        )
+        return sidebar.Stats(tps=tps, cache=cache, live=live, tps_series=series)
 
     def _finish_live(self) -> None:
         # A call still running when the turn ends was interrupted: vx marks it
@@ -3429,6 +3453,7 @@ class VxApp(_CommandBase):
         # is a summary, and a summary beside a two-word-wide transcript is not
         # worth the columns. It is a view of the registry, so it appears with the
         # first job and (see _sync_sidebar) stays until the user closes it.
+        self._expire_plan()
         self._sidebar.stats = self._stats_snapshot()
         self._sidebar.jobs = _job_rows()
         self._sync_sidebar()
@@ -3584,18 +3609,26 @@ def _fit_size(size: tuple[int, int]) -> tuple[int, int]:
 
 
 def _job_rows() -> list[sidebar.JobRow]:
-    """The tasks still running, as the panel draws them: four fields, no process.
+    """The tasks to draw: the running ones, plus any that just finished.
 
-    A finished task drops out of the list the moment it exits; the panel itself
-    stays open (see ``_sync_sidebar``). The registry keeps finished jobs so
-    ``bash`` status still reads their output.
+    A finished task lingers for a few seconds so its final state is readable,
+    then drops; with no running and no lingering jobs left the Terminals section
+    hides on its own. The registry keeps finished jobs for ``bash`` status.
     """
     from ctx.code.jobs import REGISTRY
 
-    return [
-        sidebar.JobRow(id=job.id, command=job.command, status=job.status, label=job.label())
-        for job in REGISTRY.running()
-    ]
+    now = time.monotonic()
+    rows: list[sidebar.JobRow] = []
+    for job in REGISTRY.all():
+        running = job.status == "running"
+        recent = job.ended is not None and (now - job.ended) <= _TERMINAL_LINGER_SECONDS
+        if running or recent:
+            rows.append(
+                sidebar.JobRow(
+                    id=job.id, command=job.command, status=job.status, label=job.label()
+                )
+            )
+    return rows
 
 
 def _pad_to(row: str, width: int) -> str:
