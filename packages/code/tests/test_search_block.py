@@ -109,24 +109,48 @@ class TestRow:
 
 
 class TestResults:
-    """The only thing drawn under a search row: which patterns hit."""
+    """Under a collapsed search row: nothing. Expanded: which patterns hit."""
 
     def detail(self, counts: tuple[tuple[str, int], ...]) -> blocks.SearchResults:
         return blocks.SearchResults(counts=counts)
+
+    def expanded_detail(self, block: blocks.SearchResults, width: int = 100) -> list[str]:
+        blocks.set_expanded(True)
+        try:
+            return [plain(r) for r in block.rows(width)]
+        finally:
+            blocks.set_expanded(False)
 
     def test_a_search_draws_no_hits(self):
         # A preview is a pager; the row already says how many were found.
         assert self.detail(()).rows(100) == []
         assert self.detail((("needle", 3),)).rows(100) == []
 
-    def test_the_zero_is_kept(self):
-        rows = [plain(r) for r in self.detail((("needle", 3), ("absent", 0))).rows(100)]
+    def test_the_summary_row_is_all_a_collapsed_search_draws(self):
+        # The per-alternative breakdown is detail, not summary: collapsed, a
+        # search is its one line -- "Searched x · 40 of 67 matches ..." -- and
+        # the counts stay behind ctrl+o instead of leaking under the row.
+        block = self.detail(
+            (("deepai", 50), ("load_deepai_credentials", 2), ("is_deepai_model", 0))
+        )
+        assert block.rows(100) == []
+        assert self.expanded_detail(block) == [
+            "  deepai 50 · load_deepai_credent… 2 · is_deepai_model 0"
+        ]
+
+    def test_the_zero_is_kept_when_expanded(self):
+        rows = self.expanded_detail(self.detail((("needle", 3), ("absent", 0))))
         assert rows == ["  needle 3 · absent 0"]
 
     @pytest.mark.parametrize("width", [20, 40, 60, 80, 100, 140, 200])
     def test_every_row_fits_every_width(self, width: int):
         detail = self.detail((("needle", 3), ("a-very-long-alternative-name", 0)))
-        for line in detail.rows(width):
+        blocks.set_expanded(True)
+        try:
+            rows = detail.rows(width)
+        finally:
+            blocks.set_expanded(False)
+        for line in rows:
             assert ansi.width(line) <= width
 
     def test_a_single_pattern_draws_nothing_until_asked(self):
@@ -136,10 +160,11 @@ class TestResults:
         assert block is not None  # placed, so ctrl+o has something to open
         assert block.rows(80) == []
 
-    def test_counts_are_drawn_below_the_search_row(self):
+    def test_counts_are_drawn_below_the_search_row_only_when_expanded(self):
         block = app._search_results({"counts": [["needle", 3], ["absent", 0]]})
         assert block is not None
-        assert [plain(r) for r in block.rows(80)] == ["  needle 3 · absent 0"]
+        assert block.rows(80) == []
+        assert self.expanded_detail(block, 80) == ["  needle 3 · absent 0"]
 
     def test_hits_come_back_only_when_expanded(self):
         ui = {
@@ -177,7 +202,7 @@ class TestGrouping:
         assert rows[1].startswith("├ Searched a")
         assert rows[2].startswith("└ Searched b")
 
-    def test_grouped_searches_show_counts_under_their_own_row(self):
+    def test_grouped_searches_show_counts_under_their_own_row_only_when_expanded(self):
         class StubTerminal:
             _fd = -1
 
@@ -205,7 +230,17 @@ class TestGrouping:
         app._place_detail("beta", blocks.SearchResults(counts=(("beta", 1), ("absent", 0))))
         app._place_detail("alpha", blocks.SearchResults(counts=(("alpha", 2), ("absent", 0))))
 
+        # Collapsed, the group is header + one row per search and nothing leaks.
         rows = [plain(line) for line in group.rows(100)]
+        assert len(rows) == 3
+        assert rows[1].startswith("├ Searched alpha")
+        assert rows[2].startswith("└ Searched beta")
+
+        blocks.set_expanded(True)
+        try:
+            rows = [plain(line) for line in group.rows(100)]
+        finally:
+            blocks.set_expanded(False)
         assert len(rows) == 5
         assert rows[1].startswith("├ Searched alpha")
         assert "alpha 2 · absent 0" in rows[2]

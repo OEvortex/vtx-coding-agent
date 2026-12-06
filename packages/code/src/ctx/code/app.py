@@ -3466,10 +3466,10 @@ def _search_error(block: blocks.SearchToolStatus, result: Any) -> None:
 
 
 def _search_results(ui_data: Any) -> blocks.SearchResults | None:
-    """A search's detail block: the counts line, and the hits when ctrl+o asks.
+    """A search's detail block: the counts line and the hits, when ctrl+o asks.
 
     Placed after every search, because ctrl+o has to have something to open;
-    the counts line always shows, the hits only when asked.
+    collapsed, a search is its one-line row alone and this draws nothing.
     """
     if not isinstance(ui_data, dict):
         return None

@@ -429,7 +429,10 @@ def _load_native_credentials() -> DeepAICredentials | None:
             machine_id=get_machine_id(),
             machine_uuid=machine_uuid,
         )
-    except (OSError, json.JSONDecodeError, TypeError):
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError, TypeError):
+        # The desktop app can store this file as an opaque encrypted blob
+        # (``DAS1`` magic), not plaintext JSON; degrade to "no credentials"
+        # instead of raising.
         return None
 
 

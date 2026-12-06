@@ -680,12 +680,14 @@ class SearchToolStatus(ToolRow):
 @dataclass
 @dataclass
 class SearchResults(Block):
-    """A search's detail block: the counts line, and hits when ctrl+o asks.
+    """A search's detail block: the counts line and the hits, behind ctrl+o.
 
-    The counts line says which alternative found nothing -- the one thing a
-    search row cannot. The hits stay hidden until ctrl+o, because a preview
-    of them pushes the conversation off the screen; a hit reads like a line
-    out of a file -- the file's own gutter width, its own code.
+    Collapsed, a search is its row alone -- ``Searched x · 40 of 67 matches
+    in 2 files · 592ms`` -- and nothing is drawn under it. Expanded, the
+    counts line says which alternative found nothing (the one thing a row
+    cannot), and the hits read like lines out of a file: the file's own
+    gutter width, its own code. A preview of either pushes the conversation
+    off the screen, so neither leaks into the collapsed summary.
     """
 
     counts: tuple[tuple[str, int], ...] = ()
@@ -695,6 +697,8 @@ class SearchResults(Block):
     kind: str = "detail"
 
     def rows(self, width: int) -> list[str]:
+        if not expanded():
+            return []
         t = _theme.current()
         out: list[str] = []
         if len(self.counts) > 1:
@@ -704,8 +708,7 @@ class SearchResults(Block):
                 label = f"{_short(name, 20)} {count}"
                 parts.append(label if count else f"{t.dim_style}{label}{ansi.RESET}")
             out.append(f"  {' · '.join(parts)}")
-        if expanded():
-            out.extend(self._hits(width, t))
+        out.extend(self._hits(width, t))
         return [ansi.clip_ellipsis(row, width) for row in out]
 
     def _hits(self, width: int, t: Any) -> list[str]:
