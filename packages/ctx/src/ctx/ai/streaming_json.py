@@ -529,7 +529,7 @@ def parse_tool_call_arguments(text: str | None) -> ParsedToolCallArguments:
         if not isinstance(parsed, dict):
             raise ValueError("Tool arguments must be a JSON object")
         return ParsedToolCallArguments(arguments=parsed)
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001
         return ParsedToolCallArguments(arguments_error=(f"{error}\n\nReceived arguments:\n{text}"))
 
 

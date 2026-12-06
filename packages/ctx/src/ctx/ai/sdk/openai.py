@@ -194,7 +194,7 @@ def _normalize_usage(usage: Any) -> dict[str, Any]:
     """
     try:
         data = usage.model_dump()
-    except Exception:
+    except Exception:  # noqa: BLE001
         data = dict(usage) if isinstance(usage, dict) else {}
     prompt = data.get("prompt_tokens", 0) or data.get("input_tokens", 0)
     completion = data.get("completion_tokens", 0) or data.get("output_tokens", 0)
@@ -424,8 +424,8 @@ async def _openai_stream_chunks(
                 from typing import cast as typing_cast
 
                 await typing_cast(Any, stream).close()
-            except BaseException:
-                pass
+            except BaseException:  # noqa: BLE001
+                logger.debug("error closing stream", exc_info=True)
 
 
 def _tool_param(tool: dict[str, Any]) -> dict[str, Any]:

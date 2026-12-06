@@ -209,7 +209,7 @@ async def ensure_tool(tool: ToolName, silent: bool = False) -> str | None:
         if not silent:
             log.info(f"{config.name} installed to {path}")
         return path
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         if not silent:
             log.error(f"Failed to download {config.name}: {e}")
         return None

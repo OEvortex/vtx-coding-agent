@@ -246,7 +246,7 @@ class AuthCommands(CommandSupport):
         self._notice(f"starting {provider_id} sign-in…", topic="login")
         try:
             result = await asyncio.to_thread(flow)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._fail(f"{provider_id} sign-in failed: {exc}", topic="login")
             return
         url = _first_url(result)
@@ -280,7 +280,7 @@ class AuthCommands(CommandSupport):
 
         try:
             count = await asyncio.to_thread(_run)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._fail(f"{provider_id}: could not fetch models: {exc}", topic="login")
             return
         self._ok(f"{provider_id}: {count} models available", topic="login")

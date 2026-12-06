@@ -48,7 +48,7 @@ def prefs_path() -> Path:
         from ctx.core.paths import get_config_dir
 
         return get_config_dir() / "vx-prefs.json"
-    except Exception:  # pragma: no cover - the config dir is there in practice
+    except Exception:  # pragma: no cover - the config dir is there in practice  # noqa: BLE001
         return Path.home() / ".config" / "ctx" / "vx-prefs.json"
 
 
@@ -60,7 +60,7 @@ def _read() -> dict[str, Any]:
         return {}
     try:
         value = json.loads(raw)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return {}
     return value if isinstance(value, dict) else {}
 

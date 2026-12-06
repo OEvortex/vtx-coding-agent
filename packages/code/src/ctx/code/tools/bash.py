@@ -676,7 +676,7 @@ class BashTool(BaseTool):
                 ui_summary=self._summary_for(proc.returncode, body),
             )
 
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             return self._fail(f"Error running command: {e}")
         finally:
             if proc is not None:

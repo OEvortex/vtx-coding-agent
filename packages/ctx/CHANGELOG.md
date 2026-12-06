@@ -32,6 +32,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   targeting context on a FreePi turn.
 - **`ctx.ai.provider_catalog`** reports `x-client-version` 0.6.30 and the pi
   user agent for FreePi.
+- **FreePi models report the client's limits** — `/client-version` publishes no
+  context or output sizes, so the `freepi` catalog now takes them from
+  free-pi-cli 0.6.30's own table (`FREEPI_CONTEXT_WINDOWS`,
+  `freepi_context_window()`): 420 000 for `particle` and the `deepseek-v4*` /
+  `glm-5.3-flash` group, 262 144 for anything unnamed, and the CLI's
+  32 768-token output cap — replacing models.dev's upstream figures
+  (`particle` had been 1 048 576 / 131 072).
 
 ### Fixed
 

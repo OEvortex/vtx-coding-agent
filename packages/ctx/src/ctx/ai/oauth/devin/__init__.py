@@ -90,7 +90,7 @@ def _jwt_exp(token: str) -> float | None:
         data = json.loads(base64.urlsafe_b64decode(payload.encode()))
         exp = data.get("exp")
         return float(exp) if isinstance(exp, (int, float)) else None
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
 
 
@@ -660,7 +660,7 @@ class DevinSDKProvider(BaseProvider):
                     err = "invalid JSON"
                 yield ToolCallEnd(index=idx, arguments=parsed, arguments_error=err)
             yield StreamDone(stop_reason=stop_reason)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             yield StreamError(error=format_error(e))
 
     def should_retry_for_error(self, error: Exception) -> bool:

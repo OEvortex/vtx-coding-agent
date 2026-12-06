@@ -146,7 +146,7 @@ class ContextLengthManager:
 
         try:
             rows, stamp = store.model_limits()
-        except Exception:
+        except Exception:  # noqa: BLE001
             return False
         if not rows:
             return False
@@ -159,7 +159,7 @@ class ContextLengthManager:
 
         try:
             store.replace_model_limits(_rows_from_models_dev(data), time.time())
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("Failed to save models.dev catalog: %s", exc)
 
     def _fetch_and_parse(self) -> None:
@@ -173,7 +173,7 @@ class ContextLengthManager:
                     self._save_to_cache(data)
                 self._stale = False
                 logger.info("Loaded model limits from models.dev")
-        except (URLError, Exception) as exc:
+        except (URLError, Exception) as exc:  # noqa: BLE001
             logger.debug("Failed to fetch model limits: %s", exc)
 
     def _parse_limits(self, data: dict[str, Any]) -> None:

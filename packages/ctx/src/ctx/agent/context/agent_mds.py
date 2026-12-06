@@ -6,12 +6,15 @@ Discovers AGENTS.md (or CLAUDE.md) files from:
 2. Ancestor directories from cwd up to git root or home directory (closest last)
 """
 
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 
 from ctx.core.paths import get_config_dir
 
 from ._xml import escape_xml
+
+logger = logging.getLogger(__name__)
 
 CONTEXT_FILE_CANDIDATES = ["AGENTS.md", "CLAUDE.md"]
 
@@ -58,8 +61,8 @@ def _load_context_from_dir(directory: Path) -> ContextFile | None:
             try:
                 content = filepath.read_text(encoding="utf-8")
                 return ContextFile(path=str(filepath), content=content)
-            except Exception:
-                pass
+            except Exception:  # noqa: BLE001
+                logger.debug("AGENTS.md read failed: %s", filepath, exc_info=True)
     return None
 
 

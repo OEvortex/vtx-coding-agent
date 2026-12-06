@@ -61,7 +61,7 @@ class HookRuntime:
         try:
             allowed = {"__builtins__": {}}
             return bool(eval(condition, allowed, dict(context)))
-        except Exception:
+        except Exception:  # noqa: BLE001
             log.warning("hook if_condition failed to evaluate; running hook: %r", condition)
             return True
 

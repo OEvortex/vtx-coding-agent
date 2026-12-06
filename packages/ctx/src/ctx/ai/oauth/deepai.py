@@ -439,7 +439,7 @@ def _open_deepai_secret(path: Path) -> str | None:
             # Layout is magic | iv | auth_tag | ciphertext. AESGCM.decrypt
             # wants ciphertext || auth_tag, so the 16-byte tag trails the body.
             body = AESGCM(key).decrypt(raw[4:16], raw[32:] + raw[16:32], None)
-        except Exception:
+        except Exception:  # noqa: BLE001
             return None
         return body.decode("utf-8", "replace")
     try:
@@ -1063,7 +1063,7 @@ def ensure_check_in(creds: DeepAICredentials, budget: float | None = None) -> Ch
     start = time.time()
     try:
         theos(creds, timeout=budget if budget and budget > 0 else _check_in_budget())
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         out.err = exc
         out.timed_out = _is_timeout(exc)
         # The previous challenge is still usable: a server error, or a refusal
@@ -1138,7 +1138,7 @@ def detect_lane(creds: DeepAICredentials, timeout: float = MODELS_TIMEOUT) -> st
             if 200 <= status < 300:
                 _ACTIVE_LANE = lane
                 return lane
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             last_err = exc
     if last_err is not None:
         raise last_err
@@ -1500,7 +1500,7 @@ def list_deepai_models_sync() -> list[dict[str, Any]]:
     except DeepAIHTTPError as exc:
         _last_models_error = str(exc)
         return []
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         _last_models_error = f"{type(exc).__name__} fetching /models: {exc}"
         return []
     if not 200 <= status < 300:

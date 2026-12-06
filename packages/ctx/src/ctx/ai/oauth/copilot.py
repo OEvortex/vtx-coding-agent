@@ -276,7 +276,7 @@ async def get_valid_token() -> str | None:
     if time.time() * 1000 >= creds.expires_at - 60_000:
         try:
             creds = await refresh_copilot_token(creds)
-        except Exception:
+        except Exception:  # noqa: BLE001
             # Token refresh failed, need to re-login
             return None
 
@@ -307,7 +307,7 @@ async def _enable_copilot_model(
             ) as response,
         ):
             return response.status < 400
-    except Exception:
+    except Exception:  # noqa: BLE001
         return False
 
 

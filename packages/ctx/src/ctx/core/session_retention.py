@@ -129,7 +129,7 @@ def prune_old_sessions(
         try:
             # Folds the tokens into the ledger and drops the rows together.
             store.delete_session(str(path))
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             result.errors.append(f"{path.name}: {exc}")
             continue
         result.deleted.append(path)

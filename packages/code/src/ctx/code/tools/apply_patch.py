@@ -313,7 +313,7 @@ class ApplyPatchTool(BaseTool):
                     errors.append(result)
                 else:
                     results.append(result)
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001
                 errors.append(f"Error editing {op.path}: {e}")
 
         if errors and not results:

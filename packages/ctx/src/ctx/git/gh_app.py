@@ -324,7 +324,7 @@ def committer_env_vars(cfg: GitHubAppConfig) -> dict[str, str]:
         return {}
     try:
         name, email, _ = committer_identity(cfg)
-    except Exception:
+    except Exception:  # noqa: BLE001
         # Never let identity resolution block a bash command. Fall back to the
         # user's existing git config instead of failing.
         return {}

@@ -211,7 +211,7 @@ class CommandsMixin(
             return True
         try:
             handler()
-        except Exception as exc:  # a broken command must not kill the app
+        except Exception as exc:  # a broken command must not kill the app  # noqa: BLE001
             self._fail(f"/{cmd} failed: {exc}")
         return True
 
@@ -240,7 +240,7 @@ class CommandsMixin(
 
         try:
             prompt = render_skill_prompt(skill, args)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._fail(f"skill /{name} failed: {exc}")
             return True
         self.viewport.add(blocks.UserTurn(text=f"/{name} {args}".strip()))
@@ -263,7 +263,7 @@ class CommandsMixin(
             return False
         try:
             outcome = command.handler(args)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._fail(f"agent command /{command.name} failed: {exc}")
             return True
         output = getattr(outcome, "output", "")

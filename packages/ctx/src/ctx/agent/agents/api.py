@@ -242,7 +242,7 @@ class AgentAPI:
             def _wrapper(args: str) -> CommandOutcome:
                 try:
                     return run(args)
-                except Exception:
+                except Exception:  # noqa: BLE001
                     traceback.print_exc(file=sys.stderr)
                     return CommandOutcome(output="(command raised an error)", success=False)
 

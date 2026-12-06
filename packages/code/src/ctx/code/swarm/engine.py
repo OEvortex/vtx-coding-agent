@@ -855,7 +855,7 @@ class SwarmEngine:
             from ctx.ai.models import get_all_models
 
             catalog = get_all_models(enrich=False)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             lines.append(f"(model catalog unavailable: {exc})")
             return "\n".join(lines)
         ids = sorted({getattr(m, "id", "") for m in catalog if getattr(m, "id", "")})
@@ -1069,7 +1069,7 @@ class SwarmEngine:
         member.awaiting = _call_summary(event)
         try:
             decision = await hook(member, event)
-        except Exception:
+        except Exception:  # noqa: BLE001
             log.warning("swarm approval hook failed for @%s", member.name, exc_info=True)
             return ApprovalResponse.APPROVE
         finally:
@@ -1214,7 +1214,7 @@ def _text_only_messages(source: Any, limit: int = 40, max_chars: int = 60_000) -
 
     try:
         messages = source.all_messages()
-    except Exception:
+    except Exception:  # noqa: BLE001
         return []
     out: list[Any] = []
     budget = max_chars

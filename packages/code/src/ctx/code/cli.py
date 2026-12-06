@@ -142,7 +142,7 @@ def _process_age() -> float | None:
         with open("/proc/uptime", encoding="utf-8") as fh:
             uptime = float(fh.read().split()[0])
         return uptime - start_ticks / os.sysconf("SC_CLK_TCK")
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
 
 
@@ -235,7 +235,7 @@ def _probe_ambiguous(term: Any) -> None:
 
     try:
         term.early_input += width_policy.resolve(term)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return
 
 

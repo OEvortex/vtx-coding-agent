@@ -95,7 +95,7 @@ def _read_cache(provider_slug: str, *, check_cooldown: bool = False) -> list[Fet
     data: dict | None = None
     try:
         data = store.get_catalog(f"fetch:{provider_slug}")
-    except Exception:
+    except Exception:  # noqa: BLE001
         data = None
     from_fallback = False
     if data is None:
@@ -105,7 +105,7 @@ def _read_cache(provider_slug: str, *, check_cooldown: bool = False) -> list[Fet
         # before the legacy JSON files.
         try:
             data = store.get_catalog(f"dynamic:{provider_slug}")
-        except Exception:
+        except Exception:  # noqa: BLE001
             data = None
         from_fallback = data is not None
     if data is None:
@@ -174,7 +174,7 @@ def _write_cache(provider_slug: str, models: list[FetchedModel], cooldown_minute
                 "models": [asdict(m) for m in models],
             },
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.warning("Failed to write model cache for %s: %s", provider_slug, exc)
 
 
@@ -190,11 +190,14 @@ def _resolve_api_key(provider) -> str | None:
         dyn = get_dynamic_api_key(provider.slug)
         if dyn:
             return dyn
-    except Exception:
-        pass
+    except Exception:  # noqa: BLE001
+        logger.debug("dynamic api key lookup failed", exc_info=True)
     if provider.api_key_optional:
         return "ctx-local"
     return None
+
+
+_FREEPI_SLUG = "freepi"
 
 
 def _reported_free(raw: dict[str, Any]) -> bool | None:
@@ -261,6 +264,13 @@ def _parse_models(
         if out_val is not None:
             with suppress(TypeError, ValueError):
                 max_output = int(out_val)
+
+        if (provider_slug or "").lower() == _FREEPI_SLUG:
+            # FreePi has no limits endpoint; take the numbers its client pins.
+            from ctx.ai.oauth.freepi import FREEPI_MAX_OUTPUT_TOKENS, freepi_context_window
+
+            context_length = freepi_context_window(api_model_id or model_id)
+            max_output = FREEPI_MAX_OUTPUT_TOKENS
 
         supports_images = False
         arch = raw.get("architecture")
@@ -358,7 +368,7 @@ def _fetch_devin_models(provider) -> list[FetchedModel]:
         import asyncio
 
         raw = asyncio.run(_run())
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Error fetching devin models: %s", exc)
         return []
     models = [
@@ -389,7 +399,7 @@ def _fetch_junie_models(provider) -> list[FetchedModel]:
         from ctx.ai.oauth.junie import list_junie_models_sync
 
         raw = list_junie_models_sync()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Error fetching junie models: %s", exc)
         return []
     models = [
@@ -445,8 +455,8 @@ def _fetch_models_sync(provider) -> list[FetchedModel]:
                     ):
                         if k in lane:
                             headers[k] = lane[k]
-            except Exception:
-                pass
+            except Exception:  # noqa: BLE001
+                logger.debug("lane header build failed", exc_info=True)
         else:
             headers["Authorization"] = f"Bearer {api_key}"
 
@@ -477,7 +487,7 @@ def _fetch_models_sync(provider) -> list[FetchedModel]:
                 logger.debug("Failed to fetch models for %s: %s", provider.slug, resp.status)
                 return []
             payload = json.loads(resp.read().decode("utf-8"))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Error fetching models for %s: %s", provider.slug, exc)
         return []
 
@@ -489,8 +499,8 @@ def _fetch_models_sync(provider) -> list[FetchedModel]:
             from ctx.ai.dynamic_models import _normalize_deepai_models
 
             raw_models = _normalize_deepai_models(raw_models)
-        except Exception:
-            pass
+        except Exception:  # noqa: BLE001
+            logger.debug("deepai model normalize failed", exc_info=True)
 
     models = _parse_models(raw_models, provider.model_parser, provider_slug=provider.slug)
     cooldown = provider.model_parser.cooldown_minutes
@@ -606,7 +616,7 @@ def _build_fetched_models(provider, *, enrich: bool = True) -> list[Model]:
             from ctx.ai.oauth.cline import get_cline_free_model_ids
 
             cline_free_ids = get_cline_free_model_ids(allow_fetch=False)
-        except Exception:
+        except Exception:  # noqa: BLE001
             cline_free_ids = set()
 
     models: list[Model] = []

@@ -396,7 +396,7 @@ class VxApp(_CommandBase):
 
         try:
             entries = prompt_history.load()
-        except Exception:
+        except Exception:  # noqa: BLE001
             return
         self._history = entries + self._history if self._history else entries
 
@@ -405,7 +405,7 @@ class VxApp(_CommandBase):
             await self._init_runtime()
         except asyncio.CancelledError:
             raise
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._notice(f"startup failed: {exc}", tone="error")
         finally:
             _release_boot_memory()
@@ -637,7 +637,7 @@ class VxApp(_CommandBase):
             return
         try:
             events = self.decoder.feed(data)
-        except Exception:
+        except Exception:  # noqa: BLE001
             return
         self._batching = True
         try:
@@ -856,7 +856,7 @@ class VxApp(_CommandBase):
         self._pump_swarm_asks()
         try:
             return await event.future
-        except Exception:
+        except Exception:  # noqa: BLE001
             return ApprovalResponse.DENY
 
     def _pump_swarm_asks(self) -> None:
@@ -1780,7 +1780,7 @@ class VxApp(_CommandBase):
             return
         try:
             levels = list(rt.effective_thinking_levels)
-        except Exception:
+        except Exception:  # noqa: BLE001
             return
         if not levels:
             return
@@ -1918,7 +1918,7 @@ class VxApp(_CommandBase):
         try:
             await rt.compact_now()
             self._notice("context compacted")
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             self._notice(f"compact failed: {e}", tone="error")
 
     def _handle_shell(self, text: str) -> None:
@@ -1970,7 +1970,7 @@ class VxApp(_CommandBase):
                     + block.output
                     + "\n```\n\nWhat would you like me to do with this?"
                 )
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             block.output = f"error: {e}"
             block.success = False
             block.done = True
@@ -2012,8 +2012,8 @@ class VxApp(_CommandBase):
             if perms is not None:
                 mode_map = {"ask": "prompt", "auto": "auto"}
                 perms.mode = mode_map.get(self._permission_runtime.mode, "prompt")
-        except Exception:
-            pass
+        except Exception:  # noqa: BLE001
+            logging.getLogger(__name__).debug("permission mode sync failed", exc_info=True)
         asyncio.get_running_loop().create_task(self._run_agent(agent, prompt, images))
 
     async def _run_agent(self, agent: Any, prompt: str, images: list[Any] | None = None) -> None:
@@ -2028,7 +2028,7 @@ class VxApp(_CommandBase):
                 self._events.put_nowait(event)
         except asyncio.CancelledError:
             raise
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             from ctx.core import ErrorEvent
 
             self._events.put_nowait(ErrorEvent(error=str(e)))
@@ -2490,8 +2490,10 @@ class VxApp(_CommandBase):
                     text = await generate_recap(context, provider)
                     if text:
                         return text
-            except Exception:
-                pass
+            except Exception:  # noqa: BLE001
+                logging.getLogger(__name__).debug(
+                    "provider recap generation failed", exc_info=True
+                )
         from ctx.code.commands.sessions import _local_recap
 
         return _local_recap(session)
@@ -2512,7 +2514,7 @@ class VxApp(_CommandBase):
             self._fill_recap(text)
         except asyncio.CancelledError:
             raise
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._dismiss_recap()
             self._fail(f"recap failed: {exc}", topic="recap")
         finally:
@@ -2948,10 +2950,10 @@ class VxApp(_CommandBase):
                             with suppress(Exception):
                                 self._handle_key(ev)
                     self._draw()
-                except Exception:
+                except Exception:  # noqa: BLE001
                     # Never let a single bad event or frame kill the ticker,
                     # which would freeze event draining and rendering.
-                    pass
+                    logging.getLogger(__name__).debug("event tick failed", exc_info=True)
         except asyncio.CancelledError:
             pass
 
@@ -3657,7 +3659,7 @@ def _parse_args(args: Any) -> dict:
             import json
 
             return json.loads(args) if args.strip().startswith("{") else {"value": args}
-        except Exception:
+        except Exception:  # noqa: BLE001
             return {"value": args}
     return {}
 
@@ -3772,7 +3774,7 @@ def _tool_target(name: str, args: Any) -> str:
             import json
 
             args = json.loads(args) if args.strip().startswith("{") else {"value": args}
-        except Exception:
+        except Exception:  # noqa: BLE001
             args = {"value": args}
     if not isinstance(args, dict):
         return ""
@@ -3884,5 +3886,5 @@ def _read_git_branch(cwd: str) -> str | None:
         if not branch or branch == "HEAD" or branch.startswith("No commits"):
             return None
         return branch + ("*" if len(lines) > 1 else "")
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None

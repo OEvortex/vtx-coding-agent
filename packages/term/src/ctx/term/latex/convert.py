@@ -57,7 +57,7 @@ def _style_enabled() -> bool:
         return False
     try:
         return sys.stdout.isatty()
-    except Exception:
+    except Exception:  # noqa: BLE001
         return False
 
 

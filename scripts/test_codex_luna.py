@@ -59,7 +59,7 @@ async def ensure_authenticated() -> None:
 
     try:
         creds = await login_with_device_code(on_user_code=on_user_code)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         print(f"[auth] Login failed: {exc}")
         sys.exit(1)
 
@@ -116,7 +116,7 @@ async def main() -> None:
         print(f"[api] Trying model={model!r}...")
         try:
             used_model, content, finish_reason, stream_error = await test_model(model)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             print(f"       FAILED: {exc}\n")
             continue
 

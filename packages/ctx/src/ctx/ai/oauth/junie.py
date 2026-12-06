@@ -166,7 +166,7 @@ def _decode_jwt_payload(token: str) -> dict[str, Any] | None:
             return None
         payload = parts[1] + "=" * (-len(parts[1]) % 4)
         return json.loads(b64.urlsafe_b64decode(payload.encode()))
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
 
 
@@ -526,7 +526,7 @@ async def _fetch_auth_info(creds: JunieCredentials) -> dict[str, Any] | None:
         }
         try:
             status, payload = await _get_json(_AUTH_TEST_URL, headers)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.debug("Junie /auth/test failed: %s", exc)
             return None
         if status != 200 or not isinstance(payload, dict):
@@ -571,7 +571,7 @@ async def get_valid_junie_credentials() -> JunieCredentials | None:
             return None
         try:
             creds = await _refresh_jba(creds)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.debug("Junie token refresh failed: %s", exc)
             return None
 
@@ -617,7 +617,7 @@ def get_valid_junie_token_sync() -> str | None:
             creds.account_id = account_id or creds.account_id
             creds.email = email or creds.email
             save_junie_credentials(creds)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.debug("Junie sync token refresh failed: %s", exc)
     return creds.token or None
 
@@ -799,7 +799,7 @@ async def _fetch_userinfo(access_token: str) -> tuple[str | None, str | None]:
             _USERINFO_URL,
             {"Authorization": f"Bearer {access_token}", "Accept": "application/json"},
         )
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None, None
     if status != 200 or not isinstance(payload, dict):
         return None, None
@@ -914,7 +914,7 @@ async def _probe_model(
         ) as resp:
             await resp.read()
             return key, resp.status == 200
-    except Exception:
+    except Exception:  # noqa: BLE001
         return key, False
 
 
@@ -975,7 +975,7 @@ async def _fetch_listing(
                 log.debug("Junie %s listing returned %s", vendor, resp.status)
                 return []
             payload = await resp.json(content_type=None)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         log.debug("Junie %s listing failed: %s", vendor, exc)
         return []
     if not isinstance(payload, dict):
@@ -1028,7 +1028,8 @@ def list_junie_models_sync() -> list[dict[str, Any]]:
             try:
                 with urllib.request.urlopen(req, timeout=10.0) as resp:
                     payload = json.loads(resp.read())
-            except Exception:
+            except Exception:  # noqa: BLE001
+                log.debug("vendor model listing fetch failed", exc_info=True)
                 continue
             if not isinstance(payload, dict):
                 continue

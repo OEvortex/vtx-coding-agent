@@ -48,6 +48,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import logging
 import math
 import random
 import re
@@ -60,6 +61,8 @@ from typing import TypeGuard
 from ctx.term import ansi, markdown
 from ctx.term import cache as _cache
 from ctx.term import theme as _theme
+
+logger = logging.getLogger(__name__)
 
 __all__ = ["GenUI", "Segment", "extract_segments", "parse_mouse_event", "render", "system_prompt"]
 
@@ -471,7 +474,7 @@ class _Evaluator:
         values = [self.eval(arg, local, cache) for arg in args]
         try:
             return fn(values)
-        except Exception:  # a bad argument makes a call null, as in OpenUI 1.0
+        except Exception:  # a bad argument makes a call null, as in OpenUI 1.0  # noqa: BLE001
             return None
 
     def _field(self, obj: object, name: str) -> object:
@@ -529,7 +532,7 @@ class _Evaluator:
             if isinstance(left_v, str) and isinstance(right_v, str):
                 return _apply_cmp(left_v, right_v, op)
             return None
-        except Exception:
+        except Exception:  # noqa: BLE001
             return None
 
 
@@ -3032,8 +3035,8 @@ class GenUI:
                 from ctx.term import clipboard
 
                 clipboard.copy_text(text)
-            except Exception:
-                pass
+            except Exception:  # noqa: BLE001
+                logger.debug("clipboard copy failed", exc_info=True)
         elif step.name == "OpenUrl":
             url = _str(evaluator.eval(args[0], local, cache)) if args else ""
             if url.startswith(("http://", "https://")):

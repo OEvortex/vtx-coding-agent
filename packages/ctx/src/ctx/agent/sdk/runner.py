@@ -602,11 +602,11 @@ class Runner:
                     if final_text
                     else schema.model_construct()
                 )
-            except Exception:
+            except Exception:  # noqa: BLE001
                 # Fallback: try plain JSON.
                 try:
                     final_output = schema.model_validate(json.loads(final_text))
-                except Exception:
+                except Exception:  # noqa: BLE001
                     final_output = schema.model_construct()
 
         result = RunResult(

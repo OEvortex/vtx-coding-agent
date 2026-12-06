@@ -142,8 +142,8 @@ def _load_raw_yaml() -> dict:
         data = yaml.safe_load(text)
         if isinstance(data, dict) and "providers" in data:
             return data
-    except Exception:
-        pass
+    except Exception:  # noqa: BLE001
+        logger.debug("provider.yaml load via ctx.ai resources failed", exc_info=True)
 
     # 2. Try importlib.resources under legacy ctx.llm
     try:
@@ -153,8 +153,8 @@ def _load_raw_yaml() -> dict:
         data = yaml.safe_load(text)
         if isinstance(data, dict) and "providers" in data:
             return data
-    except Exception:
-        pass
+    except Exception:  # noqa: BLE001
+        logger.debug("provider.yaml load via ctx.llm resources failed", exc_info=True)
 
     # 3. Try relative to __file__ and sibling/parent dirs
     candidates = [
@@ -169,8 +169,8 @@ def _load_raw_yaml() -> dict:
                     data = yaml.safe_load(f)
                 if isinstance(data, dict) and "providers" in data:
                     return data
-        except Exception:
-            pass
+        except Exception:  # noqa: BLE001
+            logger.debug("provider.yaml load via %s failed", p, exc_info=True)
 
     return {}
 
@@ -186,7 +186,7 @@ def _junie_headers() -> dict[str, str]:
         from ctx.ai.oauth.junie import junie_provider_headers
 
         return junie_provider_headers()
-    except Exception:
+    except Exception:  # noqa: BLE001
         return {"User-Agent": "junie-cli:26.11.3", "X-LLM-Model": "openai"}
 
 
@@ -204,7 +204,7 @@ def _freepi_headers() -> dict[str, str]:
 
         headers["x-client-version"] = CLIENT_VERSION
         headers["User-Agent"] = freepi_user_agent()
-    except Exception:
+    except Exception:  # noqa: BLE001
         headers["User-Agent"] = "pi"
     return headers
 
@@ -419,40 +419,40 @@ def detect_provider_from_env() -> ProviderInfo:
 
                 if is_cline_logged_in():
                     return p
-            except Exception:
-                pass
+            except Exception:  # noqa: BLE001
+                logger.debug("cline login probe failed", exc_info=True)
         elif slug in ("github-copilot", "copilot"):
             try:
                 from ctx.ai.oauth.copilot import is_copilot_logged_in
 
                 if is_copilot_logged_in():
                     return p
-            except Exception:
-                pass
+            except Exception:  # noqa: BLE001
+                logger.debug("copilot login probe failed", exc_info=True)
         elif slug == "codex":
             try:
                 from ctx.ai.oauth.codex import is_codex_logged_in
 
                 if is_codex_logged_in():
                     return p
-            except Exception:
-                pass
+            except Exception:  # noqa: BLE001
+                logger.debug("codex login probe failed", exc_info=True)
         elif slug == "devin":
             try:
                 from ctx.ai.oauth.devin import is_devin_logged_in
 
                 if is_devin_logged_in():
                     return p
-            except Exception:
-                pass
+            except Exception:  # noqa: BLE001
+                logger.debug("devin login probe failed", exc_info=True)
         elif slug == "junie":
             try:
                 from ctx.ai.oauth.junie import is_junie_logged_in
 
                 if is_junie_logged_in():
                     return p
-            except Exception:
-                pass
+            except Exception:  # noqa: BLE001
+                logger.debug("junie login probe failed", exc_info=True)
 
     for slug in order:
         p = providers[slug]
@@ -472,35 +472,35 @@ def is_provider_configured(p: ProviderInfo) -> bool:
             from ctx.ai.oauth.cline import is_cline_logged_in
 
             return is_cline_logged_in()
-        except Exception:
+        except Exception:  # noqa: BLE001
             return False
     if p.slug in ("github-copilot", "copilot"):
         try:
             from ctx.ai.oauth.copilot import is_copilot_logged_in
 
             return is_copilot_logged_in()
-        except Exception:
+        except Exception:  # noqa: BLE001
             return False
     if p.slug == "codex":
         try:
             from ctx.ai.oauth.codex import is_codex_logged_in
 
             return is_codex_logged_in()
-        except Exception:
+        except Exception:  # noqa: BLE001
             return False
     if p.slug == "devin":
         try:
             from ctx.ai.oauth.devin import is_devin_logged_in
 
             return is_devin_logged_in()
-        except Exception:
+        except Exception:  # noqa: BLE001
             return False
     if p.slug == "junie":
         try:
             from ctx.ai.oauth.junie import is_junie_logged_in
 
             return is_junie_logged_in()
-        except Exception:
+        except Exception:  # noqa: BLE001
             return False
     from ctx.ai.oauth.dynamic import has_api_key
 
@@ -679,7 +679,7 @@ def _load_custom_provider_files() -> list[ProviderInfo]:
             try:
                 with open(path, encoding="utf-8") as f:
                     data = yaml.safe_load(f)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 logger.warning("Failed to read custom provider file %s: %s", path, exc)
                 continue
             if not data:
@@ -795,7 +795,7 @@ def _sync_dynamic_provider(info: ProviderInfo) -> None:
                 openmodelendpoint=info.openmodelendpoint,
             )
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Could not sync custom provider %s to dynamic fetcher: %s", info.slug, exc)
 
 
@@ -851,8 +851,8 @@ def _unsync_dynamic_provider(slug: str) -> None:
         from ctx.ai.dynamic_models import DYNAMIC_PROVIDERS
 
         DYNAMIC_PROVIDERS.pop(slug, None)
-    except Exception:
-        pass
+    except Exception:  # noqa: BLE001
+        logger.debug("unsync dynamic provider failed", exc_info=True)
 
 
 # Auto-load custom provider files on first catalog access (lazily).

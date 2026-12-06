@@ -29,7 +29,7 @@ def session_title(path: Path) -> str:
 
     try:
         row = store.session_meta(str(path))
-    except Exception:
+    except Exception:  # noqa: BLE001
         return ""
     name = (row or {}).get("name")
     return name.strip() if isinstance(name, str) else ""
@@ -150,7 +150,7 @@ class SessionCommands(CommandSupport):
             return
         try:
             session = Session.continue_by_id(self.cwd, session_id)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._fail(f"failed to load session: {exc}")
             return
         if session.session_file is None:
@@ -164,7 +164,7 @@ class SessionCommands(CommandSupport):
             return
         try:
             session = rt.load_session(session_path)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._fail(f"failed to load session: {exc}")
             return
         self.viewport.clear()
@@ -263,7 +263,7 @@ class SessionCommands(CommandSupport):
             return
         try:
             result = rt.navigate_tree(item.value)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._fail(f"tree navigation failed: {exc}")
             return
         self.viewport.clear()
@@ -298,7 +298,7 @@ class SessionCommands(CommandSupport):
         self._activity = "reading usage…"
         try:
             report = await asyncio.to_thread(aggregate_usage)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._fail(f"could not read usage: {exc}", topic="usage")
             return
         finally:
@@ -337,7 +337,7 @@ class SessionCommands(CommandSupport):
         self._activity = "compacting…"
         try:
             result = await rt.compact_now(instructions or None)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._fail(f"compaction failed: {exc}", topic="compact")
             return
         finally:
@@ -367,7 +367,7 @@ class SessionCommands(CommandSupport):
             path = export_session_html(
                 cwd=self.cwd, session_id=session.id, output_dir=self.cwd, version=VERSION
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._fail(f"export failed: {exc}")
             return
         self._ok(f"session exported to {path.name}", topic="export")
@@ -383,7 +383,7 @@ class SessionCommands(CommandSupport):
             from ctx.term.clipboard import copy_text
 
             copy_text(text)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._fail(f"could not copy: {exc}")
             return
         self._ok(f"copied the last answer ({len(text):,} chars) to the clipboard")
@@ -498,7 +498,7 @@ class SessionCommands(CommandSupport):
             return
         try:
             result = await rt.create_handoff(query)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._fail(f"handoff failed: {exc}", topic="handoff")
             return
         self.viewport.clear()

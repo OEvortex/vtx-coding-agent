@@ -53,7 +53,7 @@ def _invalidated() -> None:
     if _INVALIDATOR is not None:
         try:
             _INVALIDATOR()
-        except Exception:
+        except Exception:  # noqa: BLE001
             log.debug("tui invalidator raised", exc_info=True)
 
 
@@ -94,7 +94,7 @@ def seam(slot: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
                 return fn(*args, **kwargs)
             try:
                 return impl(*args, **kwargs)
-            except Exception:
+            except Exception:  # noqa: BLE001
                 # A plugin's mistake costs its own patch, not the frame.
                 log.warning("tui seam %r failed; drawing unpatched", slot, exc_info=True)
                 return fn(*args, **kwargs)
@@ -130,7 +130,7 @@ def _impl(slot: str, *, fallback: Callable[..., Any] | None = None) -> Callable[
                 current = op.fn
             elif op.kind == "observe":
                 current = _observing(current, op.fn)
-        except Exception:
+        except Exception:  # noqa: BLE001
             log.warning("tui patch on %r could not be built; skipped", slot, exc_info=True)
     _IMPL[slot] = current
     _IMPL_GENERATION = generation
@@ -143,7 +143,7 @@ def _observing(inner: Callable[..., Any], fn: Callable[[Any], Any]) -> Callable[
         result = inner(*args, **kwargs)
         try:
             fn(result)
-        except Exception:
+        except Exception:  # noqa: BLE001
             log.warning("tui observer raised", exc_info=True)
         return result
 
@@ -165,7 +165,7 @@ def _ensure_slot(slot: str) -> bool:
         return False
     try:
         importlib.import_module(f"ctx.code.tui.{prefix}")
-    except Exception:
+    except Exception:  # noqa: BLE001
         log.debug("tui module for seam %r did not import", slot, exc_info=True)
         return False
     return slot in _SLOTS
@@ -281,7 +281,7 @@ def bind_block(block: Any) -> None:
         for op in list(_BLOCK_OPS):
             try:
                 changed = op.fn(_block, width, out)
-            except Exception:
+            except Exception:  # noqa: BLE001
                 log.warning("tui block transform failed", exc_info=True)
                 continue
             if changed is not None:
@@ -361,7 +361,7 @@ def frame_rows(frame: Frame) -> list[str]:
     for fn in list(_FRAME_ROWS):
         try:
             out.extend(fn(frame) or ())
-        except Exception:
+        except Exception:  # noqa: BLE001
             log.warning("a frame-rows contributor failed", exc_info=True)
     return out
 
@@ -372,7 +372,7 @@ def status_segments(frame: Frame) -> list[str]:
     for fn in list(_STATUS_SEGMENTS):
         try:
             segment = fn(frame)
-        except Exception:
+        except Exception:  # noqa: BLE001
             log.warning("a status-segment contributor failed", exc_info=True)
             continue
         if segment:
@@ -385,7 +385,7 @@ def tick(frame: Frame) -> None:
     for fn in list(_TICKS):
         try:
             fn(frame)
-        except Exception:
+        except Exception:  # noqa: BLE001
             log.warning("a ticker contributor failed", exc_info=True)
 
 

@@ -192,7 +192,7 @@ class KeyDecoder:
             self._in_paste = False
             try:
                 return "paste:" + text.decode("utf-8", errors="replace"), True
-            except Exception:
+            except Exception:  # noqa: BLE001
                 return "paste:", True
 
         if buf.startswith(_PASTE_START):

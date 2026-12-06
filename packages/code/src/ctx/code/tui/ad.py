@@ -31,6 +31,7 @@ service paid for a turn.
 from __future__ import annotations
 
 import contextlib
+import logging
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -40,6 +41,8 @@ from ctx.code.tui.poll import Polled
 from ctx.plugins.plugin import plugin
 from ctx.term import ansi
 from ctx.term import theme as _theme
+
+logger = logging.getLogger(__name__)
 
 #: A card narrower than this is a diagram of a card; the CLI folds at the same
 #: point and then renders its one-line form.
@@ -231,7 +234,7 @@ class Banner(Polled):
                 self.note = "not signed in to FreePi"
                 return self.shown
             ad = await fetch_freepi_ad(self.slot, session_id=session_id, prompt=prompt)
-        except Exception as exc:  # a banner never costs the frame
+        except Exception as exc:  # a banner never costs the frame  # noqa: BLE001
             self.note = f"ad fetch failed: {exc}"
             return self.shown
         if not ad:
@@ -317,8 +320,8 @@ def apply(ctx: Any, config: Any) -> None:
 
         register_headers_listener(stamp_headers)
         ctx.effect(lambda: _unregister(stamp_headers))
-    except Exception:  # headless compositions have no provider bridge
-        pass
+    except Exception:  # headless compositions have no provider bridge  # noqa: BLE001
+        logger.debug("provider bridge unavailable; ad header unstamped", exc_info=True)
 
 
 def _unregister(listener: Any) -> None:

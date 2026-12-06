@@ -111,5 +111,5 @@ async def title_session(
 
     try:
         return await asyncio.wait_for(generate_title(provider, session), timeout)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None

@@ -55,7 +55,7 @@ def _warm_model_catalog() -> None:
         from ctx.ai.models import get_all_models
 
         get_all_models()
-    except Exception:
+    except Exception:  # noqa: BLE001
         log.debug("model catalog warm-up failed", exc_info=True)
 
 
@@ -69,7 +69,7 @@ def _active_plugin_host() -> Any:
         from ctx.plugins.bootstrap import active_host
 
         return active_host()
-    except Exception:  # pragma: no cover - a broken composition must not brick the runtime
+    except Exception:  # pragma: no cover - a broken composition must not brick the runtime  # noqa: BLE001
         return None
 
 
@@ -638,7 +638,7 @@ class ConversationRuntime:
             key = str(getattr(session, "id", "") or "") or f"agent-{id(agent)}"
             service.register(agent, owner=self, key=key)
             self._agent_instance_key = key
-        except Exception:
+        except Exception:  # noqa: BLE001
             log.debug("agentInstances registration failed", exc_info=True)
 
     def _unregister_agent_instance(self) -> None:
@@ -650,7 +650,7 @@ class ConversationRuntime:
             return
         try:
             service.unregister(key)
-        except Exception:
+        except Exception:  # noqa: BLE001
             log.debug("agentInstances unregister failed", exc_info=True)
 
     def resolve_system_prompt(

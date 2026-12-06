@@ -110,7 +110,7 @@ async def load_hooks(
                 sources.append(
                     _normalize_source(_read_hooks_yaml(path), cast(HookSource, source), path=path)
                 )
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 log.debug("%s hook load skipped: %s", label, exc)
     if settings_hooks:
         events: dict[str, list[HookConfig]] = {}

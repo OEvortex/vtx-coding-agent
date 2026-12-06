@@ -236,7 +236,7 @@ def _entry_from_data(data: dict[str, Any]) -> SessionEntry | None:
         return None
     try:
         return model.model_validate(data)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
 
 

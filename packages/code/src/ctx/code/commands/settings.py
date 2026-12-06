@@ -188,7 +188,7 @@ class SettingsCommands(CommandSupport):
             return []
         try:
             return list(rt.effective_thinking_levels)
-        except Exception:
+        except Exception:  # noqa: BLE001
             return []
 
     def _handle_thinking_command(self, args: str) -> None:
@@ -263,7 +263,7 @@ class SettingsCommands(CommandSupport):
                 ]
                 if missing:
                     detail = f" (not offered: {', '.join(missing)})"
-        except Exception:
+        except Exception:  # noqa: BLE001
             detail = ""
         return f"effort for {model} — {len(levels)} levels available{detail}"
 
@@ -305,7 +305,7 @@ class SettingsCommands(CommandSupport):
         if applied.name not in ("vx-dark", "vx-light"):
             try:
                 set_theme(applied.name)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 self._warn(f"theme applied but not saved: {exc}")
         self._ok(f"theme changed to {applied.name}", topic="theme")
         self._draw(force=True)
@@ -340,7 +340,7 @@ class SettingsCommands(CommandSupport):
         thinking = "-"
         try:
             thinking = (rt.thinking_level if rt else None) or "off"
-        except Exception:
+        except Exception:  # noqa: BLE001
             thinking = "off"
         return [
             footer.MenuItem(

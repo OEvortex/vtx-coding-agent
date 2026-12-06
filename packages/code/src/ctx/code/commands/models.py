@@ -8,6 +8,7 @@ keep their ``↻`` prefix in the label.
 from __future__ import annotations
 
 import asyncio
+import logging
 import threading
 from contextlib import suppress
 from typing import Any
@@ -37,6 +38,8 @@ from ctx.ai.thinking import (
 from ctx.code.commands.base import CommandSupport
 from ctx.code.tui import footer
 from ctx.core.config import get_config, get_recent_models, set_model_provider_filter
+
+logger = logging.getLogger(__name__)
 
 #: The "clear the filter" row in the provider picker.
 ALL_PROVIDERS = "__all__"
@@ -68,7 +71,7 @@ def _levels_from_map(thinking_level_map: dict[str, str | None] | None, api: Any)
             provider_levels=THINKING_LEVELS,
             style=style,
         )
-    except Exception:
+    except Exception:  # noqa: BLE001
         return []
 
 
@@ -165,7 +168,7 @@ class ModelCommands(CommandSupport):
             if filter_slug and not scoped:
                 return [], f"filter:{filter_slug}"
             models = scoped if scoped is not None else list(get_all_models(enrich=False))
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._fail(f"failed to load model catalog: {exc}", topic="model")
             return None, ""
         if hidden_providers or hidden_combos or any(m.hidden for m in models):
@@ -526,8 +529,8 @@ class ModelCommands(CommandSupport):
                 getattr(rt, "thinking_level", None),
                 getattr(rt, "agent_name", None),
             )
-        except Exception:
-            pass
+        except Exception:  # noqa: BLE001
+            logger.debug("persist last-selected model failed", exc_info=True)
         self._ok(f"model changed to {model.id} ({model.provider})", topic="model")
         self._refresh_stats(force=True)
 
@@ -562,12 +565,12 @@ class ModelCommands(CommandSupport):
                 if is_dynamic:
                     try:
                         best = max(best, int(refresh_provider(provider)))
-                    except Exception as exc:
+                    except Exception as exc:  # noqa: BLE001
                         last_err = str(exc)
                 if is_legacy:
                     try:
                         best = max(best, int(refresh_legacy(provider)))
-                    except Exception as exc:
+                    except Exception as exc:  # noqa: BLE001
                         last_err = str(exc)
                 if best == 0 and last_err:
                     return {provider: -1, "_error": last_err}
@@ -575,7 +578,7 @@ class ModelCommands(CommandSupport):
 
             try:
                 dyn = dict(refresh_all_providers())
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 dyn = {"_error": str(exc)}
             try:
                 from ctx.ai.model_fetcher import refresh_all_provider_models
@@ -587,7 +590,7 @@ class ModelCommands(CommandSupport):
                     if p.fetch_models and p.slug not in dynamic_slugs
                 ]
                 legacy = dict(refresh_all_provider_models(legacy_only)) if legacy_only else {}
-            except Exception:
+            except Exception:  # noqa: BLE001
                 legacy = {}
             merged: dict[str, int | str] = {}
             for key, value in dyn.items():
@@ -603,7 +606,7 @@ class ModelCommands(CommandSupport):
 
         try:
             result = await asyncio.to_thread(_run)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._fail(f"refresh failed: {exc}", topic="model")
             return
 

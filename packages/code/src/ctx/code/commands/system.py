@@ -31,7 +31,7 @@ def _is_local_skill(skill: object) -> bool:
 
         global_dir = (get_agents_dir() / "skills").resolve(strict=False)
         return not Path(path).resolve(strict=False).is_relative_to(global_dir)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return False
 
 
@@ -168,7 +168,7 @@ class SystemCommands(CommandSupport):
         # 2. Config first: agent discovery reads it.
         try:
             reload_config()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._fail(f"config reload failed: {exc}")
 
         # 3. Custom provider files.
@@ -207,7 +207,7 @@ class SystemCommands(CommandSupport):
                 agent_registry=rt.agent_registry,
                 active_agent=active,
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._fail(f"rebind failed: {exc}")
         for tool in getattr(rt, "tools", []):
             refresh = getattr(tool, "refresh", None)
@@ -218,7 +218,7 @@ class SystemCommands(CommandSupport):
         # 7. Context and system prompt.
         try:
             rt.reload_context()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._fail(f"context reload failed: {exc}")
 
         after = self._reload_snapshot()
@@ -245,7 +245,7 @@ class SystemCommands(CommandSupport):
             from ctx.ai.provider_catalog import custom_provider_slugs
 
             return len(custom_provider_slugs())
-        except Exception:
+        except Exception:  # noqa: BLE001
             return 0
 
     def _reload_custom_providers(self) -> None:
@@ -253,7 +253,7 @@ class SystemCommands(CommandSupport):
             from ctx.ai.provider_catalog import reload_custom_providers
 
             reload_custom_providers()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._fail(f"provider reload failed: {exc}")
 
     def _report_reload(self, before: dict[str, Any], after: dict[str, Any]) -> None:
@@ -304,7 +304,7 @@ class SystemCommands(CommandSupport):
             from ctx.code.update import self_update
 
             ok, message = await asyncio.to_thread(self_update)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._fail(f"update failed: {exc}", topic="update")
             return
         if not ok:

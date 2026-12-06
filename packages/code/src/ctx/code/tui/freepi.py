@@ -15,8 +15,11 @@ stale list.
 
 from __future__ import annotations
 
+import logging
 import time
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 FREE_PROVIDER = "freepi"
 #: A positive id is stable for the life of the process; a negative one can go
@@ -57,13 +60,13 @@ def _serves_model(model: str) -> bool:
         info = get(FREE_PROVIDER)
         if info is not None and (model in fetched_ids(info) or model in info.known_models):
             return True
-    except Exception:
-        pass
+    except Exception:  # noqa: BLE001
+        logger.debug("freepi catalog membership check failed", exc_info=True)
     try:
         from ctx.ai.models import get_model
 
         resolved = get_model(model)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return True
     return resolved is None or is_freepi_provider(getattr(resolved, "provider", ""))
 

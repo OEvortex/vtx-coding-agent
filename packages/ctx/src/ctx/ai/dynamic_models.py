@@ -76,7 +76,7 @@ def _get_cline_free_ids() -> set[str]:
         _CLINE_FREE_IDS = ids
         _CLINE_FREE_IDS_AT = now
         return ids
-    except Exception:
+    except Exception:  # noqa: BLE001
         return _CLINE_FREE_IDS if _CLINE_FREE_IDS is not None else set()
 
 
@@ -196,7 +196,7 @@ def _ensure_dynamic_providers() -> None:
     _built_dynamic_providers = True
     try:
         built = _build_dynamic_providers()
-    except Exception:
+    except Exception:  # noqa: BLE001
         # During early import (e.g. pytest collection with a broken
         # provider.yaml) we prefer an empty registry over a crash.
         built = {}
@@ -328,7 +328,7 @@ def _read_cache(provider: str) -> CachedCatalog | None:
     data: dict[str, Any] | None = None
     try:
         data = store.get_catalog(_cache_name(provider))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Failed to read catalog for %s: %s", provider, exc)
     if data is None:
         # One-time migration from the per-provider JSON files this used to
@@ -358,7 +358,7 @@ def _write_cache(catalog: CachedCatalog) -> None:
 
     try:
         store.put_catalog(_cache_name(catalog.provider), catalog.to_dict())
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.warning("Failed to write catalog for %s: %s", catalog.provider, exc)
     # The legacy fetcher memoizes per-provider lists (empty ones included);
     # drop its memos or pickers keep serving the pre-refresh list all session.
@@ -587,7 +587,7 @@ async def _fetch_models_dev(client: aiohttp.ClientSession | None = None) -> dict
                 _models_dev_mem = cached
                 _models_dev_mem_at = time.time()
                 return cached
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Failed to read models.dev cache: %s", exc)
 
     async def _do_fetch(c: aiohttp.ClientSession) -> dict[str, Any] | None:
@@ -600,7 +600,7 @@ async def _fetch_models_dev(client: aiohttp.ClientSession | None = None) -> dict
                     _models_dev_mem = data
                     _models_dev_mem_at = time.time()
                     return data
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("Failed to fetch models.dev: %s", exc)
         return None
 
@@ -614,7 +614,7 @@ async def _fetch_models_dev(client: aiohttp.ClientSession | None = None) -> dict
                 fetched = await _do_fetch(_client)
                 if fetched is not None:
                     return fetched
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("Failed to fetch models.dev: %s", exc)
 
     if _models_dev_mem is not None:
@@ -647,8 +647,8 @@ def _load_flat_models_dev() -> dict[str, Any]:
         if path.exists():
             data = json.loads(path.read_text(encoding="utf-8"))
             return data if isinstance(data, dict) else {}
-    except Exception:
-        pass
+    except Exception:  # noqa: BLE001
+        logger.debug("models_dev flat cache read failed", exc_info=True)
     return {}
 
 
@@ -668,7 +668,7 @@ def _load_limits_models_dev() -> dict[str, Any]:
     try:
         if path.exists():
             data = json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
+    except Exception:  # noqa: BLE001
         return {}
     if not isinstance(data, dict):
         return {}
@@ -798,6 +798,13 @@ def _parse_models(
         if max_tokens is None and spec:
             spec_out = spec.get("limit", {}).get("output")
             max_tokens = int(spec_out) if spec_out else None
+
+        if (provider or "").lower() == "freepi":
+            # FreePi has no limits endpoint; take the numbers its client pins.
+            from ctx.ai.oauth.freepi import FREEPI_MAX_OUTPUT_TOKENS, freepi_context_window
+
+            context_window = freepi_context_window(model_id)
+            max_tokens = FREEPI_MAX_OUTPUT_TOKENS
 
         if context_window and max_tokens and context_window - max_tokens <= 8192:
             max_tokens = safe_max_output_tokens(context_window)
@@ -934,7 +941,7 @@ async def _async_fetch_catalog(
 
                 creds = DeepAICredentials(api_key=api_key, machine_id=get_machine_id())
                 headers = build_headers(creds)
-            except Exception:
+            except Exception:  # noqa: BLE001
                 # Fallback: use Api-Key header at minimum
                 headers["Api-Key"] = api_key
         else:
@@ -1055,7 +1062,7 @@ async def _async_fetch_catalog(
             from ctx.ai.oauth.deepai import register_deepai_model_limits
 
             register_deepai_model_limits()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("Error registering deepai model limits: %s", exc)
     _write_cache(catalog)
     return catalog
@@ -1230,8 +1237,8 @@ def _to_static_model(
             free_ids = cline_free_ids if cline_free_ids is not None else _get_cline_free_ids()
             if entry.id in free_ids:
                 is_free = True
-        except Exception:
-            pass
+        except Exception:  # noqa: BLE001
+            logger.debug("cline free-id lookup failed", exc_info=True)
 
     from ctx.ai.context_length import context_length_manager
 

@@ -230,7 +230,7 @@ async def check_overflow(
                 aborted=False,
             )
 
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         yield CompactionEndEvent(tokens_before=tokens_before, aborted=True, reason=format_error(e))
         if extensions is not None:
             await extensions.emit(

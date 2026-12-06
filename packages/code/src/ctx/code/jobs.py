@@ -228,7 +228,7 @@ class Job:
             self.proc.stdin.write(text.encode())
             self.note(f"[vx] input sent: {text.rstrip()}")
             return True
-        except Exception:
+        except Exception:  # noqa: BLE001
             return False
 
 

@@ -22,11 +22,14 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
 
 from ctx.core.paths import get_config_dir
+
+logger = logging.getLogger(__name__)
 
 # Default configuration
 AUTH_FILENAME = "dynamic_auth.json"
@@ -95,7 +98,7 @@ def _read_all() -> dict[str, str]:
 
     except (OSError, json.JSONDecodeError, ImportError):
         return {}
-    except Exception:
+    except Exception:  # noqa: BLE001
         return {}
 
     if not isinstance(data, dict):
@@ -149,7 +152,7 @@ def save_api_key(provider: str, key: str) -> None:
         from ctx.ai.dynamic_models import DYNAMIC_PROVIDERS
 
         in_dynamic = provider in DYNAMIC_PROVIDERS
-    except Exception:
+    except Exception:  # noqa: BLE001
         in_dynamic = False
     if not in_dynamic and get_provider_info(provider) is None:
         raise ValueError(f"Unknown provider: {provider}")
@@ -180,8 +183,8 @@ def _env_var_for(provider: str) -> str | None:
         config = DYNAMIC_PROVIDERS.get(provider)
         if config is not None:
             return config.env_var
-    except Exception:
-        pass
+    except Exception:  # noqa: BLE001
+        logger.debug("dynamic provider env var lookup failed", exc_info=True)
     from ctx.ai.provider_catalog import get as get_provider_info
 
     p = get_provider_info(provider)
@@ -208,8 +211,8 @@ def get_dynamic_api_key(provider: str) -> str | None:
             creds = load_codex_credentials()
             if creds is not None and creds.access:
                 return creds.access
-        except Exception:
-            pass
+        except Exception:  # noqa: BLE001
+            logger.debug("codex token lookup failed", exc_info=True)
 
     env_var = _env_var_for(provider)
     if env_var:
@@ -231,8 +234,8 @@ def get_dynamic_api_key(provider: str) -> str | None:
             creds = load_credentials()
             if creds is not None and creds.copilot_token:
                 return creds.copilot_token
-        except Exception:
-            pass
+        except Exception:  # noqa: BLE001
+            logger.debug("copilot token lookup failed", exc_info=True)
 
     if provider == "cline":
         try:
@@ -244,8 +247,8 @@ def get_dynamic_api_key(provider: str) -> str | None:
             creds = load_cline_credentials()
             if creds is not None and creds.access:
                 return creds.access
-        except Exception:
-            pass
+        except Exception:  # noqa: BLE001
+            logger.debug("cline token lookup failed", exc_info=True)
 
     if provider == "devin":
         try:
@@ -257,8 +260,8 @@ def get_dynamic_api_key(provider: str) -> str | None:
             creds = load_devin_credentials()
             if creds is not None and creds.token:
                 return creds.token
-        except Exception:
-            pass
+        except Exception:  # noqa: BLE001
+            logger.debug("devin token lookup failed", exc_info=True)
     if provider == "freepi":
         try:
             from ctx.ai.oauth.freepi import get_valid_freepi_token_sync, load_freepi_credentials
@@ -269,8 +272,8 @@ def get_dynamic_api_key(provider: str) -> str | None:
             creds = load_freepi_credentials()
             if creds is not None and creds.token:
                 return creds.token
-        except Exception:
-            pass
+        except Exception:  # noqa: BLE001
+            logger.debug("freepi token lookup failed", exc_info=True)
 
     if provider == "junie":
         try:
@@ -282,8 +285,8 @@ def get_dynamic_api_key(provider: str) -> str | None:
             creds = load_junie_credentials()
             if creds is not None and creds.token:
                 return creds.token
-        except Exception:
-            pass
+        except Exception:  # noqa: BLE001
+            logger.debug("junie token lookup failed", exc_info=True)
 
     if provider == "deepai":
         try:
@@ -295,8 +298,8 @@ def get_dynamic_api_key(provider: str) -> str | None:
             creds = load_deepai_credentials()
             if creds is not None and creds.api_key:
                 return creds.api_key
-        except Exception:
-            pass
+        except Exception:  # noqa: BLE001
+            logger.debug("deepai token lookup failed", exc_info=True)
 
     return None
 
@@ -307,49 +310,49 @@ def _check_oauth_stored(provider: str) -> bool:
             from ctx.ai.oauth.copilot import is_copilot_logged_in
 
             return is_copilot_logged_in()
-        except Exception:
+        except Exception:  # noqa: BLE001
             return False
     if provider == "cline":
         try:
             from ctx.ai.oauth.cline import is_cline_logged_in
 
             return is_cline_logged_in()
-        except Exception:
+        except Exception:  # noqa: BLE001
             return False
     if provider == "codex":
         try:
             from ctx.ai.oauth.codex import is_codex_logged_in
 
             return is_codex_logged_in()
-        except Exception:
+        except Exception:  # noqa: BLE001
             return False
     if provider == "devin":
         try:
             from ctx.ai.oauth.devin import is_devin_logged_in
 
             return is_devin_logged_in()
-        except Exception:
+        except Exception:  # noqa: BLE001
             return False
     if provider == "freepi":
         try:
             from ctx.ai.oauth.freepi import is_freepi_logged_in
 
             return is_freepi_logged_in()
-        except Exception:
+        except Exception:  # noqa: BLE001
             return False
     if provider == "junie":
         try:
             from ctx.ai.oauth.junie import is_junie_logged_in
 
             return is_junie_logged_in()
-        except Exception:
+        except Exception:  # noqa: BLE001
             return False
     if provider == "deepai":
         try:
             from ctx.ai.oauth.deepai import is_deepai_logged_in
 
             return is_deepai_logged_in()
-        except Exception:
+        except Exception:  # noqa: BLE001
             return False
     return False
 
@@ -364,7 +367,7 @@ def get_provider_status(provider: str) -> DynamicProviderStatus | None:
         from ctx.ai.dynamic_models import DYNAMIC_PROVIDERS
 
         config = DYNAMIC_PROVIDERS.get(provider)
-    except Exception:
+    except Exception:  # noqa: BLE001
         config = None
     if config is not None:
         env_var = config.env_var

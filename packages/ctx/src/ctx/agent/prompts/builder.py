@@ -128,7 +128,7 @@ def build_system_prompt(
     for section in prompt_sections():
         try:
             text = section.render(env)
-        except Exception:
+        except Exception:  # noqa: BLE001
             text = None
         if text:
             sections.append(text)

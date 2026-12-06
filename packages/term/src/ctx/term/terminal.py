@@ -564,7 +564,7 @@ class Terminal:
         if self._is_windows():
             try:
                 size = self._windows_console().size()
-            except Exception:
+            except Exception:  # noqa: BLE001
                 size = None
             if size and size[0] and size[1]:
                 return int(size[0]), int(size[1])

@@ -161,7 +161,7 @@ class Credits(Polled):
             from ctx.ai.oauth.freepi import fetch_freepi_me
 
             me = await fetch_freepi_me()
-        except Exception as exc:  # a meter never costs the frame
+        except Exception as exc:  # a meter never costs the frame  # noqa: BLE001
             self.note = f"credit lookup failed: {exc}"
             return self.known
         if not me:

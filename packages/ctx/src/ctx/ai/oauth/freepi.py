@@ -74,6 +74,52 @@ def freepi_user_agent() -> str:
     return f"pi ({system} {release}; {arch})"
 
 
+#: Output cap the CLI asks for, and the point where it reports a cut-off tool
+#: call (``src/output-limit.ts``). The server's own default matches.
+FREEPI_MAX_OUTPUT_TOKENS = 32768
+#: Window for the models below that the CLI pads to the proxy's ceiling.
+FREEPI_CONTEXT_WINDOW = 420000
+#: Anything the table doesn't name gets this, matching ``contextWindowFor``.
+FREEPI_UNKNOWN_MODEL_WINDOW = 262144
+#: ``CONTEXT_WINDOWS`` from the CLI's ``src/provider.ts`` (0.6.30). The service
+#: publishes no limits — ``/client-version`` carries ids, names and prices only
+#: — so this table is the only statement of what the client believes.
+FREEPI_CONTEXT_WINDOWS = {
+    "particle": 420000,
+    "deepseek-v4-flash": 420000,
+    "deepseek-v4-pro": 420000,
+    "glm-5.3-flash": 420000,
+    "hy4-flash": 420000,
+    "ling-3.1-flash": 420000,
+    "solar-mini-4": 420000,
+    "fusion": 420000,
+    "ling-3.0-tiny": 262144,
+    "ling-3.0-flash": 262144,
+    "qwen3.5-35b-darkbloom": 262144,
+    "gpt-oss-20b": 131072,
+    "qwen3.7-flash": 185000,
+    "gpt-6.2-astra": 195000,
+    "deepseek-v4.1-flash-1017-ultrafast": 200000,
+    "deepseek-v4.1-flash-600tps": 200000,
+    "abliterated-large-v2": 200000,
+}
+#: The CLI pads any id starting with one of these to the full 420 k window.
+_FREEPI_WIDE_PREFIXES = ("deepseek-v4.1-flash", "deepseek-v4-flash")
+
+
+def freepi_context_window(model_id: str) -> int:
+    """The context window the free-pi client uses for ``model_id``."""
+    if not model_id:
+        return FREEPI_UNKNOWN_MODEL_WINDOW
+    bare = model_id.rsplit("/", 1)[-1]
+    known = FREEPI_CONTEXT_WINDOWS.get(bare)
+    if known is not None:
+        return known
+    if bare.startswith(_FREEPI_WIDE_PREFIXES):
+        return FREEPI_CONTEXT_WINDOW
+    return FREEPI_UNKNOWN_MODEL_WINDOW
+
+
 @dataclass(frozen=True)
 class FreePiCredentials:
     token: str
@@ -103,7 +149,7 @@ def _jwt_exp(token: str) -> float | None:
         data = json.loads(base64.urlsafe_b64decode(payload.encode()))
         exp = data.get("exp")
         return float(exp) if isinstance(exp, (int, float)) else None
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
 
 
@@ -287,7 +333,7 @@ async def fetch_freepi_ad(
                 await _post_impression(client, base, token, session_id, ad)
             _ads_last[session_id] = time.monotonic()
             return ad
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
 
 
@@ -325,7 +371,7 @@ async def fetch_freepi_me() -> dict[str, Any] | None:
                 return None
             data = await res.json(content_type=None)
             return data if isinstance(data, dict) else None
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
 
 
@@ -348,5 +394,5 @@ async def fetch_freepi_client_version() -> dict[str, Any] | None:
                 return None
             data = await res.json(content_type=None)
             return data if isinstance(data, dict) else None
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None

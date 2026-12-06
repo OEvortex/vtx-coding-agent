@@ -343,7 +343,7 @@ async def _execute_tool(
             is_error=not result.success,
             file_changes=result.file_changes,
         ), result.file_changes
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         return ToolResultMessage(
             tool_call_id=tool_call.id,
             tool_name=tool_call.name,
@@ -792,7 +792,7 @@ class _TurnRunner:
                     request_messages, system_prompt=request_system_prompt, tools=request_tools
                 )
                 return
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001
                 extension_retry: float | int | bool | None = None
                 extension_abort = False
                 extension_compact = False
@@ -1666,7 +1666,7 @@ class _TurnRunner:
             # tools (e.g. ask_user) expose extra helpers on their params, so
             # keep this loosely typed.
             params: Any = pending.tool.params(**pending.tool_call.arguments)
-        except Exception as exc:  # ValidationError or similar
+        except Exception as exc:  # ValidationError or similar  # noqa: BLE001
             result = ToolResultMessage(
                 tool_call_id=pending.tool_call.id,
                 tool_name=pending.tool_call.name,
