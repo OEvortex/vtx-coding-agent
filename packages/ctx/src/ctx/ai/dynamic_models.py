@@ -452,10 +452,15 @@ def _entry_id(raw: dict[str, Any]) -> str:
 
 
 def _entry_name(raw: dict[str, Any], model_id: str) -> str:
+    # FreePi repeats its marketing line in "name" ("Particle-1 · 🔥 Free
+    # Unlimited: limited time") and keeps the plain label in display_name.
+    display = raw.get("display_name")
+    if isinstance(display, str) and display.strip():
+        return display.strip()
     name = raw.get("name")
     if isinstance(name, str) and name and name != model_id:
         # Some providers prefix the name with the model id; strip it.
-        if ":" in name:
+        if name.startswith(f"{model_id}:"):
             candidate = name.split(":", 1)[1].strip()
             if candidate:
                 return candidate
@@ -864,6 +869,11 @@ def _parse_models(
         # zero-Theos models free and metered ones not); otherwise fall back to
         # the pricing/name heuristic.
         reported_free = raw.get("is_free")
+        if not isinstance(reported_free, bool):
+            # FreePi marks the ad-funded lane as access/free rather than is_free.
+            from ctx.ai import model_fetcher as _fetcher
+
+            reported_free = _fetcher._reported_free(raw)
         if isinstance(reported_free, bool):
             is_free = reported_free
         else:

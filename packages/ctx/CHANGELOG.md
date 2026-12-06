@@ -30,7 +30,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   so the ad-fetch and impression path has one implementation instead of two.
 - **`ctx.ai.providers.openai_sdk`** passes the last user turn as creative
   targeting context on a FreePi turn.
-- **`ctx.ai.provider_catalog`** reports `x-client-version` 0.6.30 for FreePi.
+- **`ctx.ai.provider_catalog`** reports `x-client-version` 0.6.30 and the pi
+  user agent for FreePi.
+
+### Fixed
+
+- **FreePi's ad-funded models no longer spend credits** — the server leaves a
+  completion off the day's credit allowance only while its `User-Agent` is the
+  pi SDK's, so `particle`, DeepSeek V4.1 Flash and the other
+  `access: "free_unlimited"` models were billed from CTX while free-pi-cli ran
+  them for nothing. The `freepi` provider now sends
+  `pi (<os> <release>; <arch>)` from the new
+  `ctx.ai.oauth.freepi.freepi_user_agent()`.
+- **FreePi model metadata is read as published** — the catalog's `display_name`
+  is the label and `free`/`access` say which models are free, but both parsers
+  split the long `name` on its colon, listing `particle` as "limited time" with
+  `is_free` false.
 
 ## [0.1.0] - 2026-11-24
 

@@ -190,6 +190,25 @@ def _junie_headers() -> dict[str, str]:
         return {"User-Agent": "junie-cli:26.11.3", "X-LLM-Model": "openai"}
 
 
+def _freepi_headers() -> dict[str, str]:
+    """FreePi client headers: the CLI's version and the ``pi`` user agent.
+
+    ``x-client-version`` only picks the creative layout, but the ``User-Agent``
+    is the free lane: the server charges a completion against the day's
+    allowance unless it looks like the pi SDK, which is why ``particle`` and
+    the other "Free Unlimited" models were billing credits from CTX.
+    """
+    headers = {"x-client-version": "0.6.30", "x-session-id": "ctx"}
+    try:
+        from ctx.ai.oauth.freepi import CLIENT_VERSION, freepi_user_agent
+
+        headers["x-client-version"] = CLIENT_VERSION
+        headers["User-Agent"] = freepi_user_agent()
+    except Exception:
+        headers["User-Agent"] = "pi"
+    return headers
+
+
 def _get_builtin_oauth_providers() -> dict[str, ProviderInfo]:
     copilot_headers = {
         "User-Agent": "GitHubCopilotChat/0.35.0",
@@ -305,7 +324,7 @@ def _get_builtin_oauth_providers() -> dict[str, ProviderInfo]:
             models_endpoint="/../client-version",
             # Kept level with ``ctx.ai.oauth.freepi.CLIENT_VERSION``: the server
             # gates on this to pick a creative layout, never on the build.
-            headers={"x-client-version": "0.6.30", "x-session-id": "ctx"},
+            headers=_freepi_headers(),
         ),
         "junie": ProviderInfo(
             slug="junie",

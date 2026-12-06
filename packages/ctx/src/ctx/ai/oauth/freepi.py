@@ -11,6 +11,10 @@ ad's Gravity ``imp_url``, and posted ``/ads/impression``. The wire details below
 (the os/arch/layout headers, the 2 KB prompt-context budget, the trygravity-only
 impression allow list, the 2 s creative lifetime) are read off the CLI's
 ``pi-ads`` client so the server sees the client it was built for.
+
+Completions themselves are billed by the ``User-Agent``: only a request that
+announces itself as the pi SDK is left off the day's credit allowance, so
+``freepi_user_agent`` is what keeps the ad-funded models free.
 """
 
 from __future__ import annotations
@@ -51,6 +55,23 @@ _AD_CONTEXT_MAX_CHARS = 1000
 _AD_CONTEXT_BUDGET = 16 * 1024 - 2500
 
 _ads_last: dict[str, float] = {}
+
+
+def freepi_user_agent() -> str:
+    """``pi (<system> <release>; <arch>)``, the agent's own ``User-Agent``.
+
+    This header is the free lane. The server bills a completion against the
+    day's allowance unless it comes from the pi SDK, and the models the CLI
+    labels "Free Unlimited" (``access: "free_unlimited"``, e.g. ``particle``)
+    only stay free while the request carries it — same model, same token, and
+    the identical body is charged credits under ``python-requests``. The value
+    mirrors the SDK's format; only the leading ``pi`` is read.
+    """
+    system = (platform.system() or "Linux").lower()
+    release = platform.release() or ""
+    machine = (platform.machine() or "").lower()
+    arch = {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64"}.get(machine, machine or "x64")
+    return f"pi ({system} {release}; {arch})"
 
 
 @dataclass(frozen=True)

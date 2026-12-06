@@ -197,6 +197,22 @@ def _resolve_api_key(provider) -> str | None:
     return None
 
 
+def _reported_free(raw: dict[str, Any]) -> bool | None:
+    """A provider's own free/metered flag, or ``None`` when it states neither.
+
+    FreePi publishes ``access: "free_unlimited" | "free" | "premium_only"``
+    next to a plain ``free`` boolean; the other catalogs leave both out.
+    """
+    access = raw.get("access")
+    if isinstance(access, str):
+        if access in ("free", "free_unlimited"):
+            return True
+        if access == "premium_only":
+            return False
+    free = raw.get("free")
+    return free if isinstance(free, bool) else None
+
+
 def _is_free_model(raw: dict[str, Any]) -> bool:
     bp = raw.get("benchmark_pricing")
     if not isinstance(bp, dict):
@@ -223,7 +239,13 @@ def _parse_models(
             model_id = f"{model_id}-free"
 
         name = raw.get(parser_config.name_field, model_id)
-        if isinstance(name, str) and ":" in name:
+        # FreePi repeats its marketing line in "name" ("Particle-1 · 🔥 Free
+        # Unlimited: limited time") and keeps the plain label in display_name.
+        display = raw.get("display_name")
+        if isinstance(display, str) and display.strip():
+            name = display.strip()
+        elif isinstance(name, str) and name.startswith(f"{model_id}:"):
+            # Some providers prefix the name with the model id; strip it.
             candidate = name.split(":", 1)[1].strip()
             if candidate:
                 name = candidate
@@ -292,6 +314,9 @@ def _parse_models(
         # zero-Theos models in the normalized catalog); benchmark pricing is
         # only a fallback for the providers that publish it.
         reported_free = raw.get("is_free")
+        if not isinstance(reported_free, bool):
+            # FreePi marks the ad-funded lane as access/free rather than is_free.
+            reported_free = _reported_free(raw)
         is_free = reported_free if isinstance(reported_free, bool) else _is_free_model(raw)
         models.append(
             FetchedModel(
