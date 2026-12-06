@@ -569,11 +569,11 @@ def _stats_plain(panel: Sidebar, width: int = 30, height: int = 12) -> list[str]
 def test_stats_footer_shows_numbers_only():
     panel = Sidebar(
         todos=[Todo("a", "active")],
-        stats=Stats(tps=182.0, cache=0.91, live=True, tps_series=[1, 2]),
+        stats=Stats(tps=182.0, cache=0.912, live=True, tps_series=[1, 2]),
     )
     rows = "\n".join(_stats_plain(panel))
     assert "182 tok/s" in rows
-    assert "91%" in rows
+    assert "91.2%" in rows
     assert "STATS" not in rows  # no header
     assert "cache" not in rows  # no label or bar
 
@@ -605,6 +605,59 @@ def test_the_panel_opens_for_live_stats_without_a_plan():
 def test_stats_fold_preference_round_trips():
     prefs.set_sidebar_folds(True, False, False)
     assert prefs.sidebar_folds() == (True, False, False)
+
+
+# -- queued prompts and steering -------------------------------------------
+
+
+def test_queued_prompts_show_a_folded_summary():
+    app = make_app(100, 26)
+    app._is_running = True
+    app._pending_queue.extend(["switch to JWT", "then add the tests"])
+    rows = "\n".join(ansi.strip_ansi(row) for row in app._queue_rows(60))
+    assert "2 queued" in rows
+    assert "alt+q to view" in rows
+    assert "switch to JWT" not in rows  # folded: items hidden
+
+
+def test_alt_q_expands_the_queued_prompts():
+    app = make_app(100, 26)
+    app._pending_queue.extend(["switch to JWT", "then add the tests"])
+    app._handle_key("alt+q")
+    assert app._queue_open
+    rows = "\n".join(ansi.strip_ansi(row) for row in app._queue_rows(60))
+    assert "1  switch to JWT" in rows
+    assert "2  then add the tests" in rows
+    app._handle_key("alt+q")
+    assert not app._queue_open
+
+
+def test_alt_enter_steers_the_running_turn():
+    class FakeAgent:
+        def __init__(self):
+            self.steered: list[str] = []
+
+        def steer(self, text):
+            self.steered.append(text)
+
+    app = make_app(100, 26)
+    agent = FakeAgent()
+    app._live_agent = agent
+    app._is_running = True
+    app._input = "reuse the existing helper"
+    app._cursor = len(app._input)
+    app._handle_key("alt+enter")
+    assert agent.steered == ["reuse the existing helper"]
+    assert app._input == ""
+
+
+def test_alt_enter_is_a_newline_when_idle():
+    app = make_app(100, 26)
+    app._is_running = False
+    app._input = "a"
+    app._cursor = 1
+    app._handle_key("alt+enter")
+    assert app._input == "a\n"
 
 
 def test_an_interrupt_is_reported_once():

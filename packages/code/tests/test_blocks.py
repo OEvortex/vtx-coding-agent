@@ -218,3 +218,19 @@ class TestAssistantStreaming:
         block = blocks.Assistant(text=self.DOC, streaming=True)
         block.streaming = False
         assert block.rows(60) == blocks.Assistant(text=self.DOC).rows(60)
+
+
+def test_notice_has_a_gutter_and_a_fold_chip():
+    note = blocks.Notice(body="rate limited", tone="warning", detail="429 Too Many Requests")
+    blocks.set_expanded(False)
+    try:
+        folded = "\n".join(ansi.strip_ansi(row) for row in note.rows(60))
+        assert folded.splitlines()[0].startswith("│")
+        assert "▸ detail" in folded
+        assert "429" not in folded  # detail stays folded
+        blocks.set_expanded(True)
+        expanded = "\n".join(ansi.strip_ansi(row) for row in note.rows(60))
+        assert "▾ detail" in expanded
+        assert "429 Too Many Requests" in expanded
+    finally:
+        blocks.set_expanded(False)

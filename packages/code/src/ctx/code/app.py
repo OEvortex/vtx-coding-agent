@@ -191,6 +191,10 @@ class VxApp(_CommandBase):
         self._interrupt_noticed = False
         self._cancel_event: asyncio.Event | None = None
         self._pending_queue: deque[str] = deque()
+        #: The running agent, so a steer can reach this turn's next model call.
+        self._live_agent: Any = None
+        #: Whether the queued-prompts summary is expanded (alt+q).
+        self._queue_open = False
         #: Filled in ``run``: asyncio costs ~85 ms and none of it is needed to
         #: paint the frame or read a key.
         self._events: Any = None
@@ -1141,6 +1145,11 @@ class VxApp(_CommandBase):
             self._submit()
             return
         if key == "alt+enter":
+            # Mid-turn, alt+enter steers the running turn; otherwise it is a
+            # newline in the composer.
+            if self._is_running and self._input.strip():
+                self._steer_current()
+                return
             self._insert("\n")
             return
         if key == "backspace":
@@ -1192,6 +1201,12 @@ class VxApp(_CommandBase):
             return
         if key in ("ctrl+right", "alt+f"):
             self._cursor = self._word_end()
+            return
+        if key == "alt+q":
+            # Expand the queued-prompt summary to read what is waiting.
+            if self._pending_queue:
+                self._queue_open = not self._queue_open
+                self.viewport.touch()
             return
         if key == "ctrl+g":
             fold = not (
@@ -2120,11 +2135,52 @@ class VxApp(_CommandBase):
             logging.getLogger(__name__).debug("permission mode sync failed", exc_info=True)
         asyncio.get_running_loop().create_task(self._run_agent(agent, prompt, images))
 
+    def _queue_rows(self, cols: int) -> list[str]:
+        """The queued-prompt summary above the composer: one line, or the list."""
+        t = theme.current()
+        n = len(self._pending_queue)
+        if not self._queue_open:
+            return [ansi.clip(f"{t.dim_style}\u25b8 {n} queued (alt+q to view){ansi.RESET}", cols)]
+        rows = [ansi.clip(f"{t.dim_style}\u25be {n} queued (alt+q to hide){ansi.RESET}", cols)]
+        for index, prompt in enumerate(self._pending_queue, 1):
+            first = prompt.strip().splitlines()[0] if prompt.strip() else ""
+            rows.append(ansi.clip(f"{t.dim_style}  {index}  {first}{ansi.RESET}", cols))
+        return rows
+
+    def _steer_hint(self, cols: int) -> str:
+        """What the composer will do mid-turn: steer this turn or queue after."""
+        t = theme.current()
+        hint = "\u2937 alt+\u21b5 steer \u00b7 \u21b5 queue \u00b7 esc interrupt"
+        return ansi.clip(f"{t.dim_style}{hint}{ansi.RESET}", cols)
+
+    def _steer_current(self) -> None:
+        """Send the composer text into the running turn before its next model call."""
+        text = self._input.strip()
+        if not text:
+            return
+        self._input = ""
+        self._cursor = 0
+        self._undo_stack.clear()
+        self._input_scroll = None
+        agent = self._live_agent
+        if agent is not None and hasattr(agent, "steer"):
+            try:
+                agent.steer(text)
+            except Exception:  # noqa: BLE001
+                logging.getLogger(__name__).debug("steer failed", exc_info=True)
+            self._notice(text if len(text) <= 60 else f"{text[:57]}\u2026", topic="steer")
+            self.viewport.touch()
+            return
+        # No live agent to steer: fall back to queueing for after the turn.
+        self._pending_queue.append(expand_paths(text, self.cwd))
+        self._notice(f"queued \u00b7 {len(self._pending_queue)} pending")
+
     async def _run_agent(self, agent: Any, prompt: str, images: list[Any] | None = None) -> None:
         from ctx.code.cli import trace
 
         trace("turn task started")
         self._interrupt_noticed = False
+        self._live_agent = agent
         pump = asyncio.get_running_loop().create_task(self._pump_notices(agent))
         try:
             async for event in agent.run(
@@ -2141,6 +2197,7 @@ class VxApp(_CommandBase):
             pump.cancel()
             with suppress(asyncio.CancelledError, Exception):
                 await pump
+            self._live_agent = None
             self._events.put_nowait(_RunDone())
 
     async def _pump_notices(self, agent: Any) -> None:
@@ -2269,6 +2326,8 @@ class VxApp(_CommandBase):
             self._cancel_event = None
             if self._pending_queue:
                 self._enqueue_or_run(self._pending_queue.popleft())
+            else:
+                self._queue_open = False
             return
 
         if isinstance(ev, TurnStartEvent):
@@ -3233,6 +3292,10 @@ class VxApp(_CommandBase):
         # of the transcript's rows, which is why a contributor is told the height
         # and may fold itself down to one line on a short terminal.
         rows.extend(ext.frame_rows(self._facts(cols=cols, height=height, prompt=True)))
+        if self._is_running and self._pending_queue:
+            rows.extend(self._queue_rows(cols))
+        if self._is_running and prompt is None and self._input.strip():
+            rows.append(self._steer_hint(cols))
         if prompt is not None:
             rows.append(chrome.rule(cols))
             rows.append(prompt_row(str(prompt.get("label") or ""), cols))

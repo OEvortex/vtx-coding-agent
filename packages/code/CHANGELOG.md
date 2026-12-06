@@ -26,6 +26,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   streams while a turn runs (tps counts from a char estimate until the provider
   reports real usage) and keeps the last turn's numbers when idle; it disappears
   when there is nothing measured yet.
+- **Queued prompts and mid-turn steering** — while a turn runs, a prompt you
+  submit queues for after it (`↩`), shown as `▸ N queued (alt+q to view)` above
+  the composer; `alt+q` expands the list. `alt+enter` instead steers the running
+  turn (delivered before its next model call), and a hint line above the composer
+  says which key does which.
 - **`bash` takes a `cwd`** — run a command in another directory with `cwd=`
   instead of prefixing `cd … && …`; relative paths resolve against the session
   cwd, and a missing directory is refused. It applies to foreground runs, the
@@ -33,6 +38,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **Notices render as a gutter line** — a tone-coloured glyph behind a `│`
+  rule, with the body after it. When a notice has more (a log tail, an error
+  body) a right-aligned `▸ detail` chip folds it; `ctrl+o` expands it inline
+  under the rule and flips the chip to `▾`.
 - **A finished terminal lingers, then drops** — a task that exits stays in the
   Terminals list for a few seconds so its final state is readable, then drops;
   once nothing is running or lingering the section hides on its own. The

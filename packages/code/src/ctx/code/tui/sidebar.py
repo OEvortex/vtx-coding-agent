@@ -152,7 +152,8 @@ class Sidebar:
                 f"{t.tag_style}{_rate(st.tps)}{ansi.RESET}{t.dim_style} tok/s{ansi.RESET}"
             )
         if st.cache is not None:
-            parts.append(f"{t.green_style}{round(st.cache * 100)}%{ansi.RESET}")
+            pct = f"{st.cache * 100:.1f}".rstrip("0").rstrip(".")
+            parts.append(f"{t.green_style}{pct}%{ansi.RESET}")
         sep = f" {t.dim_style}\u00b7{ansi.RESET} "
         return ansi.clip(" " + sep.join(parts), width)
 
