@@ -8,7 +8,7 @@ from ctx.code import prefs
 from ctx.code.app import _MIN_TRANSCRIPT_COLS, _RULE_GAP, VxApp, _job_rows
 from ctx.code.jobs import REGISTRY, Job
 from ctx.code.tui import blocks
-from ctx.code.tui.sidebar import JobRow, Sidebar, Todo, sidebar_cols
+from ctx.code.tui.sidebar import JobRow, Sidebar, Stats, Todo, sidebar_cols
 from ctx.core.events import ToolResultEvent
 from ctx.protocol.types import TextContent, ToolResultMessage
 from ctx.term import ansi
@@ -468,19 +468,19 @@ def test_folded_sections_come_back_folded():
 
 def test_a_prefs_file_from_before_the_terminals_keeps_its_fold():
     prefs.prefs_path().write_text('{"sidebar_files_open": false}', encoding="utf-8")
-    _plan, jobs_open = prefs.sidebar_folds()
+    _plan, jobs_open, _stats = prefs.sidebar_folds()
     assert jobs_open is False
 
 
 def test_fold_preferences_survive_a_corrupt_file():
     prefs.prefs_path().write_text("{not json", encoding="utf-8")
-    assert prefs.sidebar_folds() == (True, True)
+    assert prefs.sidebar_folds() == (True, True, True)
     assert make_app(100, 26)._show_sidebar is False
 
 
 def test_a_non_boolean_fold_pref_falls_back_to_the_default():
     prefs.prefs_path().write_text('{"sidebar_plan_open": "yes"}', encoding="utf-8")
-    assert prefs.sidebar_folds() == (True, True)
+    assert prefs.sidebar_folds() == (True, True, True)
 
 
 # -- scrolling beside the panel ---------------------------------------------
@@ -543,3 +543,71 @@ def test_streaming_while_scrolled_back_holds_the_readers_row():
         app._draw()
     assert app._frame[2] == top
     assert app.viewport.unseen > 0
+
+
+# -- live stats ------------------------------------------------------------
+
+
+def _stats_plain(panel: Sidebar, width: int = 30, height: int = 12) -> list[str]:
+    return [ansi.strip_ansi(row) for row in panel.rows(width, height)]
+
+
+def test_stats_render_the_hero_ttft_and_cache_bar():
+    panel = Sidebar(stats=Stats(tps=182.0, ttft=0.42, cache=0.91, live=True, tps_series=[1, 2]))
+    rows = "\n".join(_stats_plain(panel))
+    assert "STATS" in rows
+    assert "182 tok/s" in rows
+    assert "ttft 0.42s" in rows
+    assert "91%" in rows
+    assert "\u25cf live" in rows
+
+
+def test_stats_idle_keeps_the_last_turn_and_dims():
+    panel = Sidebar(stats=Stats(tps=182.0, ttft=0.42, cache=0.91, live=False, tps_series=[1]))
+    rows = "\n".join(_stats_plain(panel))
+    assert "idle" in rows
+    assert "182 tok/s" in rows
+
+
+def test_stats_waiting_ttft_counts_up():
+    panel = Sidebar(stats=Stats(tps=None, ttft=0.3, cache=None, live=True, waiting=True))
+    rows = "\n".join(_stats_plain(panel))
+    assert "0.3s\u2026" in rows
+
+
+def test_the_panel_opens_for_live_stats_without_a_plan():
+    app = make_app(100, 26)
+    app._is_running = True
+    app._tel_turn_start = 1.0
+    app._draw(force=True)
+    assert app._show_sidebar
+    assert any("STATS" in ansi.strip_ansi(row) for row in app._frame)
+
+
+def test_clicking_the_stats_header_folds_it():
+    app = make_app(100, 26)
+    app._tps_history.append(180.0)
+    app._ttft_history.append(0.4)
+    app._draw(force=True)
+    header = app._sidebar.stats_header_row
+    assert header is not None and app._sidebar.stats_open
+    app._mouse_key(f"mouse:left:{sidebar_x(app)}:{header + 1}")
+    assert not app._sidebar.stats_open
+
+
+def test_stats_fold_preference_round_trips():
+    prefs.set_sidebar_folds(True, False, False)
+    assert prefs.sidebar_folds() == (True, False, False)
+
+
+def test_an_interrupt_is_reported_once():
+    from ctx.core import InterruptedEvent
+
+    app = make_app(100, 26)
+    app._is_running = True
+    for _ in range(3):
+        app._handle_event(InterruptedEvent())
+    notes = [
+        b for b in app.viewport.blocks if isinstance(b, blocks.Notice) and "interrupted" in b.body
+    ]
+    assert len(notes) == 1

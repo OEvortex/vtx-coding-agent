@@ -65,6 +65,18 @@ class TestExecute:
         assert "hello" in (result.result or "")
 
     @pytest.mark.asyncio
+    async def test_cwd_runs_the_command_in_that_directory(self, tmp_path):
+        result = await BashTool().execute(BashParams(command="pwd", wait_ms=0, cwd=str(tmp_path)))
+        assert result.success
+        assert os.path.realpath(str(tmp_path)) in result.result
+
+    @pytest.mark.asyncio
+    async def test_a_missing_cwd_is_refused(self):
+        result = await BashTool().execute(BashParams(command="pwd", wait_ms=0, cwd="/no/such/dir"))
+        assert not result.success
+        assert "does not exist" in (result.result or "")
+
+    @pytest.mark.asyncio
     async def test_pipeline_output_does_not_stall_command_completion(self):
         chunks = []
         result = await BashTool().execute(

@@ -21,6 +21,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   at least 24 columns). The width resets with the session. While dragging, the
   transcript is rendered at its last width and reflowed once on release, so the
   edge tracks the pointer without re-wrapping the whole transcript per motion.
+- **A live STATS section in the sidebar** — a hero tokens/sec figure with an
+  eighth-block sparkline of per-turn throughput, and a two-up row of
+  time-to-first-token and prompt-cache hit rate (with a segmented fill bar). It
+  streams while a turn runs (tps counts from a char estimate until the provider
+  reports real usage) and keeps the last turn's numbers, dimmed, when idle. It
+  folds with `ctrl+g` or a click like the other sections, and its fold is
+  remembered.
+- **`bash` takes a `cwd`** — run a command in another directory with `cwd=`
+  instead of prefixing `cd … && …`; relative paths resolve against the session
+  cwd, and a missing directory is refused. It applies to foreground runs, the
+  foreground-then-background promotion, and `background=true` jobs alike.
 
 ### Changed
 
@@ -40,6 +51,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   tools and TUI report at debug level (`exc_info=True`) instead of vanishing.
   `ruff`'s `S110`/`S112` now reject silent handlers, and `BLE001` requires every
   remaining broad catch to carry an explicit `# noqa: BLE001` justification.
+
+### Fixed
+
+- **A single interrupt shows one `⊘ interrupted` notice** — the agent emits
+  `InterruptedEvent` from more than one layer, so a ctrl+c could stack two or
+  three identical notices. The panel now collapses them to one per run.
 
 ## [2.0.3] - 2026-12-06
 

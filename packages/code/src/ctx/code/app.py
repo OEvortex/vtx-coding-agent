@@ -176,6 +176,10 @@ class VxApp(_CommandBase):
         self._is_running = False
         self._run_label = "working"
         self._run_started = 0.0
+        #: The agent emits InterruptedEvent from more than one layer (the turn
+        #: runner and the loop boundary), so a single user interrupt can arrive
+        #: several times. One notice per run is what the reader wants to see.
+        self._interrupt_noticed = False
         self._cancel_event: asyncio.Event | None = None
         self._pending_queue: deque[str] = deque()
         #: Filled in ``run``: asyncio costs ~85 ms and none of it is needed to
@@ -230,9 +234,10 @@ class VxApp(_CommandBase):
         self._drawer_rect: tuple[int, int, int, int] | None = None
         with suppress(Exception):
             # Reading prefs is cheap here and must never fail boot.
-            plan_open, jobs_open = prefs.sidebar_folds()
+            plan_open, jobs_open, stats_open = prefs.sidebar_folds()
             self._sidebar.todos_open = plan_open
             self._sidebar.jobs_open = jobs_open
+            self._sidebar.stats_open = stats_open
         #: The diff drawn under a patch that is still being written.
         self._stream_diffs: dict[str, blocks.DiffOutput] = {}
         self._tool_started: dict[str, float] = {}
@@ -253,6 +258,15 @@ class VxApp(_CommandBase):
         self._context_total: int | None = None
         self._context_used = 0
         self._stats_at = 0.0
+        # Live turn telemetry for the sidebar STATS section. Timestamps are
+        # monotonic: ttft is request->first token, tps is output/decode time.
+        self._tel_turn_start: float | None = None
+        self._tel_first_token: float | None = None
+        self._tel_out_chars = 0
+        self._tel_tps_now = 0.0
+        self._tps_history: deque[float] = deque(maxlen=12)
+        self._ttft_history: deque[float] = deque(maxlen=12)
+        self._cache_history: deque[float] = deque(maxlen=12)
 
         # Overlays
         self._approval: dict[str, Any] | None = None
@@ -749,6 +763,11 @@ class VxApp(_CommandBase):
             self._save_folds()
             self._draw()
             return True
+        if row == self._sidebar.stats_header_row:
+            self._sidebar.stats_open = not self._sidebar.stats_open
+            self._save_folds()
+            self._draw()
+            return True
         job_id = self._sidebar.job_hits.get(row)
         if job_id and REGISTRY.get(job_id) is not None:
             self._open_terminal(job_id)
@@ -1165,9 +1184,12 @@ class VxApp(_CommandBase):
             self._cursor = self._word_end()
             return
         if key == "ctrl+g":
-            fold = not (self._sidebar.todos_open or self._sidebar.jobs_open)
+            fold = not (
+                self._sidebar.todos_open or self._sidebar.jobs_open or self._sidebar.stats_open
+            )
             self._sidebar.todos_open = fold
             self._sidebar.jobs_open = fold
+            self._sidebar.stats_open = fold
             self._save_folds()
             return
         if key == "alt+t":
@@ -2092,6 +2114,7 @@ class VxApp(_CommandBase):
         from ctx.code.cli import trace
 
         trace("turn task started")
+        self._interrupt_noticed = False
         pump = asyncio.get_running_loop().create_task(self._pump_notices(agent))
         try:
             async for event in agent.run(
@@ -2239,6 +2262,12 @@ class VxApp(_CommandBase):
             return
 
         if isinstance(ev, TurnStartEvent):
+            # A model call begins: reset the per-request clocks so ttft and tps
+            # describe this request, not the last one.
+            self._tel_turn_start = time.monotonic()
+            self._tel_first_token = None
+            self._tel_out_chars = 0
+            self._tel_tps_now = 0.0
             return
         if isinstance(ev, ThinkingStartEvent):
             self._break_group()
@@ -2249,6 +2278,7 @@ class VxApp(_CommandBase):
                 self.viewport.add(self._live_thinking)
             return
         if isinstance(ev, ThinkingDeltaEvent):
+            self._tel_note_output(ev.delta)
             if self._live_thinking is not None:
                 self._live_thinking.text += ev.delta
                 self.viewport.touch()
@@ -2272,6 +2302,7 @@ class VxApp(_CommandBase):
             self._break_group()
             block = self._assistant_block()
             block.text += ev.delta
+            self._tel_note_output(ev.delta)
             self._run_label = "responding"
             self.viewport.touch()
             return
@@ -2403,7 +2434,9 @@ class VxApp(_CommandBase):
             return
         if isinstance(ev, InterruptedEvent):
             self._finish_live()
-            self._notice("interrupted", tone="cancelled")
+            if not self._interrupt_noticed:
+                self._interrupt_noticed = True
+                self._notice("interrupted", tone="cancelled")
             return
         if isinstance(ev, HostNoticeEvent):
             self._notice(str(ev.text))
@@ -2412,10 +2445,11 @@ class VxApp(_CommandBase):
             self._notice(f"background task “{ev.description}” {ev.status}")
             return
         if isinstance(ev, TurnEndEvent):
-            if ev.assistant_message and ev.assistant_message.usage:
-                usage = ev.assistant_message.usage
+            usage = ev.assistant_message.usage if ev.assistant_message else None
+            if usage:
                 self._usage["in"] += usage.input_tokens
                 self._usage["out"] += usage.output_tokens
+            self._tel_finish_turn(usage)
             return
         if isinstance(ev, AgentEndEvent):
             self._finish_live()
@@ -2595,7 +2629,9 @@ class VxApp(_CommandBase):
     def _save_folds(self) -> None:
         """A folded section stays folded; the panel's presence is not ours to keep."""
         with suppress(Exception):
-            prefs.set_sidebar_folds(self._sidebar.todos_open, self._sidebar.jobs_open)
+            prefs.set_sidebar_folds(
+                self._sidebar.todos_open, self._sidebar.jobs_open, self._sidebar.stats_open
+            )
 
     def _reset_sidebar(self) -> None:
         """A new conversation has no plan of its own yet."""
@@ -2707,6 +2743,65 @@ class VxApp(_CommandBase):
         if self._thinking_started is None:
             return None
         return max(0.0, time.monotonic() - self._thinking_started)
+
+    # -- live telemetry ----------------------------------------------------
+
+    def _tel_note_output(self, text: str) -> None:
+        """Stamp the first token and keep the within-turn tps estimate warm."""
+        now = time.monotonic()
+        if self._tel_first_token is None:
+            self._tel_first_token = now
+        self._tel_out_chars += len(text)
+        elapsed = now - self._tel_first_token
+        if elapsed > 0.05:
+            # ~4 chars per token: a live estimate until the provider reports
+            # real output tokens at turn end, which overwrites it.
+            self._tel_tps_now = (self._tel_out_chars / 4) / elapsed
+
+    def _tel_finish_turn(self, usage: Any) -> None:
+        """Fold the turn's ttft, tps and cache hit into the rolling history."""
+        now = time.monotonic()
+        if self._tel_turn_start is not None and self._tel_first_token is not None:
+            ttft = max(0.0, self._tel_first_token - self._tel_turn_start)
+            self._ttft_history.append(ttft)
+            decode = now - self._tel_first_token
+            out = usage.output_tokens if usage and usage.output_tokens else self._tel_out_chars / 4
+            if decode > 0.05 and out:
+                self._tel_tps_now = out / decode
+                self._tps_history.append(self._tel_tps_now)
+        if usage:
+            denom = usage.input_tokens + usage.cache_read_tokens + usage.cache_write_tokens
+            if denom > 0:
+                self._cache_history.append(usage.cache_read_tokens / denom)
+        self._tel_turn_start = None
+        self._tel_first_token = None
+        self._tel_out_chars = 0
+
+    def _stats_snapshot(self) -> sidebar.Stats:
+        """The live STATS view: current turn while running, last turn when idle."""
+        now = time.monotonic()
+        live = self._is_running
+        waiting = False
+        ttft: float | None = None
+        if live and self._tel_turn_start is not None:
+            if self._tel_first_token is None:
+                ttft = now - self._tel_turn_start  # counting until first token
+                waiting = True
+            else:
+                ttft = self._tel_first_token - self._tel_turn_start
+        elif self._ttft_history:
+            ttft = self._ttft_history[-1]
+        if live and self._tel_tps_now:
+            tps: float | None = self._tel_tps_now
+        else:
+            tps = self._tps_history[-1] if self._tps_history else None
+        series = list(self._tps_history)
+        if live and self._tel_tps_now:
+            series = [*series, self._tel_tps_now][-12:]
+        cache = self._cache_history[-1] if self._cache_history else None
+        return sidebar.Stats(
+            tps=tps, ttft=ttft, cache=cache, live=live, waiting=waiting, tps_series=series
+        )
 
     def _finish_live(self) -> None:
         # A call still running when the turn ends was interrupted: vx marks it
@@ -3334,6 +3429,7 @@ class VxApp(_CommandBase):
         # is a summary, and a summary beside a two-word-wide transcript is not
         # worth the columns. It is a view of the registry, so it appears with the
         # first job and (see _sync_sidebar) stays until the user closes it.
+        self._sidebar.stats = self._stats_snapshot()
         self._sidebar.jobs = _job_rows()
         self._sync_sidebar()
         panel_cols = self._panel_cols(cols, rows)

@@ -260,6 +260,13 @@ class BashParams(BaseModel):
         ),
     )
     command: str = Field(default="", description="The command line; required unless action is set")
+    cwd: str = Field(
+        default="",
+        description=(
+            "Working directory for the command. Use this instead of prefixing the command "
+            "with `cd ...`; relative paths resolve against the session cwd, empty uses it."
+        ),
+    )
     wait_ms: int = Field(
         default=DEFAULT_WAIT_MS,
         description=(
@@ -297,7 +304,8 @@ class BashTool(BaseTool):
     mutating = True
     description = (
         "Run a shell command in the cwd (builds, tests, git, package managers), each in a "
-        "fresh process: cd and exports do not survive between calls. "
+        "fresh process: cd and exports do not survive between calls. Pass cwd= to run in "
+        "another directory instead of prefixing `cd …`. "
         f"Output truncated to last {MAX_OUTPUT_LINES} lines/{MAX_OUTPUT_BYTES // 1024}KB "
         "(full saved to a log). Not for reading/listing (use read), searching "
         "(use search), editing (use apply_patch), or fetching URLs (use web). "
@@ -315,7 +323,8 @@ class BashTool(BaseTool):
             return f"{action} {params.target()}{extra}".strip()
         prefix = "background: " if params.background else ""
         suffix = f" · wait {params.wait_ms}ms" if params.wait_ms != DEFAULT_WAIT_MS else ""
-        return f"{prefix}{params.command}{suffix}"
+        where = f" · in {params.cwd}" if params.cwd.strip() else ""
+        return f"{prefix}{params.command}{where}{suffix}"
 
     # -- entry --------------------------------------------------------------
 
@@ -498,10 +507,26 @@ class BashTool(BaseTool):
 
         if not params.command.strip():
             return self._fail("Command cannot be empty")
-        job = await REGISTRY.start(params.command, wait_ms=params.wait_ms)
+        workdir = self._resolve_cwd(params)
+        if isinstance(workdir, ToolResult):
+            return workdir
+        job = await REGISTRY.start(params.command, wait_ms=params.wait_ms, cwd=workdir)
         if job is None:
             return self._fail("No shell to run the command in")
         return job
+
+    def _resolve_cwd(self, params: BashParams) -> Path | ToolResult:
+        """The command's working directory, or a refusal when it does not exist."""
+        base = Path.cwd()
+        raw = params.cwd.strip()
+        if not raw:
+            return base
+        target = Path(raw).expanduser()
+        if not target.is_absolute():
+            target = base / target
+        if not target.is_dir():
+            return self._fail(f"Working directory does not exist: {target}")
+        return target
 
     async def _start_task(self, params: BashParams) -> ToolResult:
         started = await self._start_job(params)
@@ -534,11 +559,9 @@ class BashTool(BaseTool):
             return self._fail("Command cannot be empty")
 
         command = params.command
-        cwd = Path.cwd()
-        if not cwd.exists():
-            return ToolResult(
-                success=False, ui_summary=f"[red]Working directory does not exist: {cwd}[/red]"
-            )
+        workdir = self._resolve_cwd(params)
+        if isinstance(workdir, ToolResult):
+            return workdir
 
         proc = None
         #: The child's process group, kept from before it could exit.
@@ -553,6 +576,7 @@ class BashTool(BaseTool):
                         stderr=asyncio.subprocess.PIPE,
                         stdin=asyncio.subprocess.DEVNULL,
                         env=_get_env(),
+                        cwd=str(workdir),
                         start_new_session=not _IS_WINDOWS,
                         limit=_STREAM_LIMIT_BYTES,
                     )
@@ -563,6 +587,7 @@ class BashTool(BaseTool):
                         stderr=asyncio.subprocess.PIPE,
                         stdin=asyncio.subprocess.DEVNULL,
                         env=_get_env(),
+                        cwd=str(workdir),
                         start_new_session=not _IS_WINDOWS,
                         limit=_STREAM_LIMIT_BYTES,
                     )
