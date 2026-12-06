@@ -46,7 +46,10 @@ need the foundation can depend on `ctx-term` alone.
 - **Renderers** — Markdown; an HTML + CSS subset (including flex/grid layout
   and structural pseudo-classes) rendered to styled rows; LaTeX math,
   including display grids for matrices, cases, aligned systems, and radicals;
-  and optional image cells (half-block, quadrant, braille) via Pillow.
+  generative UI (a model-streamed declarative program with `$variables`,
+  `@functions` and keyboard-operated inputs, painted incrementally as it
+  streams); and optional image cells (half-block, quadrant, braille) via
+  Pillow.
 - **Theming** — two built-in palettes (vx-dark / vx-light) plus a host palette
   hook.
 
@@ -141,7 +144,7 @@ examples for every public symbol):
 
 - [API reference index](docs/api-reference.md) — every public symbol, exception, and environment variable in one index
 - [Terminal, keys & clipboard](docs/terminal.md), [painting](docs/painting.md), [text & layout](docs/text-and-layout.md), [widgets](docs/widgets.md)
-- [Markdown](docs/markdown.md), [HTML](docs/html.md), [LaTeX](docs/latex.md), [graphics](docs/graphics.md)
+- [Markdown](docs/markdown.md), [HTML](docs/html.md), [LaTeX](docs/latex.md), [generative UI](docs/genui.md), [graphics](docs/graphics.md)
 
 ## Modules
 
@@ -159,6 +162,7 @@ examples for every public symbol):
 | [`chrome`](src/ctx/term/chrome.py) | Rules, status line, chips, centred pill, composer block, boot frame |
 | [`theme`](src/ctx/term/theme.py) | vx-dark / vx-light palettes and a host palette hook |
 | [`markdown`](src/ctx/term/markdown.py) | Headings, lists, fences, quotes, tables, inline styles |
+| [`genui`](src/ctx/term/genui.py) | Generative UI: streaming parser/evaluator for model-composed programs (`Col`/`Slider`/`Chart`…), cell renderer, keyboard runtime, fenced-segment split, system prompts |
 | [`html`](src/ctx/term/html.py) | HTML + CSS subset — including flex/grid layout and pseudo-classes — rendered to rows |
 | [`latex`](src/ctx/term/latex/__init__.py) | TeX math converted and laid out as a grid (matrices, cases, aligned, display radicals) |
 | [`graphics`](src/ctx/term/graphics/__init__.py) | Half-block, quadrant, braille, and pixel-protocol (sixel/kitty/iTerm2) image cells, GIFs (optional; requires the `graphics` extra) |
