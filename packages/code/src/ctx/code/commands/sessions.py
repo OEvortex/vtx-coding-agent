@@ -1,10 +1,9 @@
-"""Session lifecycle: /new, /clear, /tree, /session, /handoff,
+"""Session lifecycle: /new, /clear, /session, /handoff,
 /compact, /export, /copy, /undo, /redo, /usage and /recap."""
 
 from __future__ import annotations
 
 import asyncio
-import builtins
 import contextlib
 from datetime import UTC, datetime
 from pathlib import Path
@@ -13,14 +12,6 @@ from typing import Any
 from ctx.agent.session import Session, SessionInfo
 from ctx.code.commands.base import CommandSupport
 from ctx.code.tui import blocks, footer
-
-
-def _clip_row(text: str, limit: int = 88) -> str:
-    return text[: limit - 1] + "…" if len(text) > limit else text
-
-
-#: How many tree nodes the picker offers; a long session is a deep list.
-TREE_ROWS = 200
 
 
 def session_title(path: Path) -> str:
@@ -174,106 +165,6 @@ class SessionCommands(CommandSupport):
         # A titled session is easier to recognise than its id.
         label = getattr(session, "name", None) or session.id[:8]
         self._ok(f"resumed {label}")
-
-    # -- /tree -----------------------------------------------------------
-
-    def _tree_items(self) -> list[footer.MenuItem]:
-        rt = self.runtime
-        if rt is None or rt.session is None:
-            return []
-        session = rt.session
-        items: list[footer.MenuItem] = []
-
-        def visit(node: Any, path: builtins.list[bool], last: bool) -> None:
-            lead = "".join("   " if done else "│  " for done in path)
-            if lead:
-                lead += "└─ " if last else "├─ "
-            label, kind = self._tree_row(node.entry)
-            if label is not None:
-                mark = " ✓" if node.entry.id == session.leaf_id else ""
-                items.append(
-                    footer.MenuItem(label=lead + label + mark, metadata=kind, value=node.entry.id)
-                )
-            children = node.children
-            for index, child in enumerate(children):
-                visit(child, [*path, last] if path else [], index == len(children) - 1)
-
-        roots = session.get_tree()
-        for index, root in enumerate(roots):
-            visit(root, [], index == len(roots) - 1)
-        return items[:TREE_ROWS]
-
-    def _tree_row(self, entry: Any) -> tuple[str | None, str]:
-        """One tree row: (label or None when hidden, kind for the metadata column)."""
-        message = getattr(entry, "message", None)
-        role = getattr(message, "role", None)
-        if role is None:
-            kind = type(entry).__name__.replace("Entry", "").lower()
-            return None, kind
-        content = getattr(message, "content", None)
-        if isinstance(content, str):
-            text = content
-        else:
-            text = "".join(
-                str(getattr(part, "text", "") or "")
-                for part in (content or [])
-                if getattr(part, "text", None)
-            )
-        flat = " ".join(text.split())
-        if role == "user":
-            return _clip_row(f"user: {flat}"), "user"
-        if role == "assistant":
-            if not flat:
-                calls = [
-                    str(getattr(part, "name", "") or "")
-                    for part in (content or [])
-                    if getattr(part, "name", None)
-                ]
-                flat = "→ " + ", ".join(c for c in calls if c) if calls else "(no content)"
-            return _clip_row(f"assistant: {flat}"), "assistant"
-        if role == "tool":
-            return _clip_row(f"[{getattr(message, 'tool_name', 'tool')}]"), "tool"
-        return (None if not flat else _clip_row(flat)), str(role)
-
-    def _handle_tree_command(self) -> None:
-        if not self._require_idle("open the tree"):
-            return
-        rt = self.runtime
-        if rt is None or rt.session is None or not rt.session.all_entries:
-            self._warn("this session has no entries yet")
-            return
-        items = self._tree_items()
-        if not items:
-            self._warn("no entries in this session")
-            return
-        index = next(
-            (i for i, item in enumerate(items) if item.value == rt.session.leaf_id), len(items) - 1
-        )
-        self._open_menu(
-            items,
-            noun="Conversation tree",
-            on_select=self._on_tree_pick,
-            selected=max(0, index),
-            filterable=True,
-        )
-
-    def _on_tree_pick(self, item: footer.MenuItem) -> None:
-        rt = self.runtime
-        if rt is None or not item.value:
-            return
-        try:
-            result = rt.navigate_tree(item.value)
-        except Exception as exc:  # noqa: BLE001
-            self._fail(f"tree navigation failed: {exc}")
-            return
-        self.viewport.clear()
-        self._welcome()
-        self._render_session_history()
-        self._refresh_stats(force=True)
-        if result.editor_text:
-            self._input = result.editor_text
-            self._cursor = len(self._input)
-        self._ok("moved to that point in the conversation")
 
     # -- /session --------------------------------------------------------
 

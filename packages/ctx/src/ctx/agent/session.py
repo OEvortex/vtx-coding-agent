@@ -176,12 +176,6 @@ SessionEntry = (
 )
 
 
-@dataclass
-class TreeNode:
-    entry: SessionEntry
-    children: builtins.list[TreeNode] = field(default_factory=list)
-
-
 class SessionInfo(BaseModel):
     id: str
     path: Path
@@ -761,21 +755,6 @@ class Session:
     @property
     def active_entries(self) -> builtins.list[SessionEntry]:
         return self.get_branch()
-
-    def get_tree(self) -> builtins.list[TreeNode]:
-        tree_entries = [entry for entry in self._entries if not isinstance(entry, LeafEntry)]
-        nodes = {entry.id: TreeNode(entry=entry) for entry in tree_entries}
-        roots: builtins.list[TreeNode] = []
-        for entry in tree_entries:
-            node = nodes[entry.id]
-            if entry.parent_id is None or entry.parent_id not in nodes:
-                roots.append(node)
-            else:
-                nodes[entry.parent_id].children.append(node)
-        for node in nodes.values():
-            node.children.sort(key=lambda child: child.entry.timestamp)
-        roots.sort(key=lambda node: node.entry.timestamp)
-        return roots
 
     def get_entry(self, entry_id: str) -> SessionEntry | None:
         return self._by_id.get(entry_id)

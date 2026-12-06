@@ -15,7 +15,7 @@ from ctx.agent.agents.activate import compose_active_commands
 from ctx.agent.context import Context
 from ctx.agent.loop import Agent
 from ctx.agent.prompts import build_system_prompt
-from ctx.agent.session import CompactionEntry, CustomMessageEntry, MessageEntry, Session
+from ctx.agent.session import CompactionEntry, MessageEntry, Session
 from ctx.agent.tools import CODEMODE_TOOL_NAME, TOOL_SEARCH_TOOL_NAME, BaseTool, get_tool
 from ctx.agent.tools.base import CodemodeWiredTool, ToolSearchWiredTool
 from ctx.ai import (
@@ -44,7 +44,7 @@ from ctx.core.handoff import generate_handoff_prompt
 from ctx.core.harness_config import get_harness_config
 from ctx.plugins.bus import EventBus
 from ctx.plugins.event_contract import MODEL_SELECT, THINKING_LEVEL_SELECT
-from ctx.protocol.types import AssistantMessage, TextContent, UserMessage
+from ctx.protocol.types import AssistantMessage, UserMessage
 
 log = logging.getLogger("agent.runtime")
 
@@ -133,11 +133,6 @@ class HandoffResult:
     prompt: str
     source_session: Session
     new_session: Session
-
-
-@dataclass
-class TreeNavigationResult:
-    editor_text: str | None = None
 
 
 def _harness_codemode() -> Any:
@@ -1567,34 +1562,6 @@ class ConversationRuntime:
         )
 
         return session
-
-    def navigate_tree(self, entry_id: str) -> TreeNavigationResult:
-        if self.session is None:
-            raise RuntimeError("Agent not initialized")
-        entry = self.session.get_entry(entry_id)
-        if entry is None:
-            raise ValueError(f"Entry not found: {entry_id}")
-
-        editor_text: str | None = None
-        if isinstance(entry, MessageEntry) and isinstance(entry.message, UserMessage):
-            self.session.move_to(entry.parent_id)
-            content = entry.message.content
-            if isinstance(content, str):
-                editor_text = content
-            else:
-                editor_text = "".join(
-                    part.text for part in content if isinstance(part, TextContent)
-                )
-        elif isinstance(entry, CustomMessageEntry):
-            self.session.move_to(entry.parent_id)
-            editor_text = entry.content
-        else:
-            self.session.move_to(entry_id)
-
-        if self.agent is not None:
-            self.agent.session = self.session
-        self._sync_provider_session_id()
-        return TreeNavigationResult(editor_text=editor_text)
 
     def prepare_for_run(self) -> Agent | None:
         if self.provider is None or self.session is None:

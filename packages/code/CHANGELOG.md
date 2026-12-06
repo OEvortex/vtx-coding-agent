@@ -74,6 +74,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   provider that reports cache reads but omits the uncached prompt count gave a
   denominator of just the cached tokens, pinning it to 100%. That ambiguous
   sample is now skipped instead of drawn.
+
+### Removed
+
+- **The `/tree` command** — the in-session conversation-tree navigator and its
+  backing runtime helpers (`navigate_tree`, `Session.get_tree`, and the entry
+  boundary resolver) are gone. Rewinding is still `/undo` and `/redo`.
+
 ## [2.0.3] - 2026-12-06
 
 ### Changed

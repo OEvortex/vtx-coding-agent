@@ -13,7 +13,7 @@ ctx                              # terminal UI
 ctx -p "fix the failing test"    # headless: one prompt, one answer, exit
 ```
 
-Connect a model with `--provider`/`--model`, or export a provider key (`ANTHROPIC_API_KEY`, etc.) and start. Resume work with the session commands inside the TUI (`/session`, `/tree`, `/handoff`).
+Connect a model with `--provider`/`--model`, or export a provider key (`ANTHROPIC_API_KEY`, etc.) and start. Resume work with the session commands inside the TUI (`/session`, `/handoff`).
 
 ## Headless mode
 
