@@ -4,6 +4,17 @@ All notable changes to ctx-sdk are documented in this file. The format is based 
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **Silent `except Exception: pass` now logs** — the OAuth, provider and agent
+  paths that used to swallow a failure (`BaseProvider` stream close, provider
+  catalog, model fetcher, credential probes, skill / `AGENTS.md` loading, SDK
+  output validation) now log it at debug level with `exc_info=True` instead of
+  hiding it. `ruff`'s `S110`/`S112` reject silent handlers and `BLE001` requires
+  every remaining broad catch to carry an explicit `# noqa: BLE001` reason.
+
 ## [2.0.4] - 2026-12-06
 
 ### Added

@@ -81,7 +81,6 @@ class Sidebar:
     @seam("sidebar.rows")
     def rows(self, width: int, height: int) -> list[str]:
         """Exactly ``height`` rows: the plan, the terminals, then air."""
-        t = theme.current()
         body = max(0, height - 1)
         # A folded section keeps its header and one line; an open plan needs a
         # header, its rail and one task before the rows are worth spending. No
@@ -96,13 +95,8 @@ class Sidebar:
             self.tasks_header_row = None
             out = []
         out.extend(self._terminals(width, jobs_h, base=len(out)))
-        while len(out) < height - 1:
+        while len(out) < height:
             out.append("")
-        hint = "ctrl+g fold \u00b7 click \u203a"
-        if ansi.width(hint) > width:
-            # A narrow panel says the key and leaves the rest to the chevron.
-            hint = "ctrl+g fold"
-        out.append(f"{t.dim_style}{ansi.clip_ellipsis(hint, width)}{ansi.RESET}")
         return out[:height]
 
     # -- chrome ------------------------------------------------------------

@@ -6,7 +6,37 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-- No changes yet.
+### Added
+
+- **`alt+t` closes the sidebar** — a session-wide toggle for the whole panel,
+  alongside `ctrl+g` which folds its sections. It is the only thing that closes
+  the panel now: it opens when work appears and stays open (even after the plan
+  or the tasks finish) until `alt+t` closes it.
+- **`bash` status/kill/send_input default to the latest task** — omitting
+  `task_id` acts on the most recent *running* task instead of erroring, so the
+  model can read, answer or stop "the thing that is running" without first
+  copying a `jN` out of `list`.
+- **Drag the sidebar divider to resize it** — hold left-click on the rule and
+  drag to set the panel width for the session (clamped so the transcript keeps
+  at least 24 columns). The width resets with the session. While dragging, the
+  transcript is rendered at its last width and reflowed once on release, so the
+  edge tracks the pointer without re-wrapping the whole transcript per motion.
+
+### Changed
+
+- **The sidebar's Terminals list shows only running tasks** — a finished task
+  drops off the list the moment it exits while the panel stays open. The
+  registry still keeps finished jobs so `bash` status can read their output.
+- **The composer stops at the sidebar's rule** — when the panel is open the
+  input bar and its rules are laid out to the transcript column instead of
+  running full-width underneath the sidebar.
+- **The panel's bottom hint line is gone** — the `ctrl+g fold · click ›` footer
+  no longer eats a row; the chevrons and the `ctrl+g` / `alt+t` keys already say
+  what is foldable.
+- **Silent `except Exception: pass` now logs** — swallowed failures in the CLI,
+  tools and TUI report at debug level (`exc_info=True`) instead of vanishing.
+  `ruff`'s `S110`/`S112` now reject silent handlers, and `BLE001` requires every
+  remaining broad catch to carry an explicit `# noqa: BLE001` justification.
 
 ## [2.0.3] - 2026-12-06
 

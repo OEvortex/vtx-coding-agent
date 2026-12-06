@@ -71,6 +71,10 @@ _MAX_SWARM_MENTIONS = 16
 #: read back through a reply line by line, large enough not to crawl.
 SCROLL_STEP = 3
 
+#: The transcript keeps at least this many columns when the sidebar is dragged
+#: wider -- a divider you can pull still must not eat the reader's view.
+_MIN_TRANSCRIPT_COLS = 24
+
 #: Bound in ``run``: importing asyncio before the first frame would put ~85 ms
 #: of module loading in front of the keyboard.
 asyncio: Any = None
@@ -204,6 +208,14 @@ class VxApp(_CommandBase):
         #: A session-scoped override that hides the panel outright, on top of the
         #: automatic show-when-there-is-content rule. Toggled with alt+t.
         self._sidebar_hidden = False
+        #: A user-dragged panel width (columns), or None for the automatic quarter.
+        #: Set by dragging the divider; session-scoped.
+        self._sidebar_width: int | None = None
+        self._sidebar_drag = False
+        #: The transcript width of the last non-drag frame. While the divider is
+        #: dragged the transcript is rendered at this width (a cache hit) so the
+        #: whole transcript is not re-wrapped on every motion event.
+        self._transcript_width = 0
         #: The terminal drawer: one running job, open over the transcript until
         #: it is closed. Clicking a terminal in the panel opens its drawer.
         self._terminal: panels.TerminalPanel | None = None
@@ -674,6 +686,15 @@ class VxApp(_CommandBase):
             return
         parts = key.split(":")
         action = parts[1] if len(parts) > 1 else ""
+        if action == "move":
+            # Button-motion while the divider is grabbed resizes the panel.
+            if self._sidebar_drag and len(parts) >= 4:
+                with suppress(Exception):
+                    self._drag_sidebar_to(int(parts[2]))
+            return
+        if action == "release":
+            self._sidebar_drag = False
+            return
         if action in ("wheelup", "wheeldown"):
             step = SCROLL_STEP if action == "wheelup" else -SCROLL_STEP
             panel = self._terminal
@@ -688,6 +709,10 @@ class VxApp(_CommandBase):
         if action in ("left", "click") and len(parts) >= 4:
             with suppress(Exception):
                 x, y = int(parts[2]), int(parts[3])
+                if self._sidebar_divider_hit(x, y):
+                    self._sidebar_drag = True
+                    return
+                self._sidebar_drag = False
                 if self._click_panel(x, y):
                     return
                 if 1 <= y <= len(self._frame):
@@ -724,6 +749,35 @@ class VxApp(_CommandBase):
             self._open_terminal(job_id)
             return True
         return False
+
+    def _sidebar_divider_hit(self, x: int, y: int) -> bool:
+        """True when ``(x, y)`` is the draggable divider between transcript and panel."""
+        if not self._side_cols:
+            return False
+        row = y - 1
+        if not 0 <= row < self._body_rows:
+            return False
+        # The rule is at 0-based column _side_main; x is 1-based. Grab only the
+        # rule cell (and one cell to its left), so a panel click just past the
+        # divider is not stolen by the resize handle.
+        return (x - 1) in (self._side_main - 1, self._side_main)
+
+    def _drag_sidebar_to(self, x: int) -> None:
+        """Resize the panel from a divider drag to 1-based column ``x``.
+
+        The width is recorded here but *not* drawn: a redraw per motion event
+        runs a full transcript re-wrap inside the stdin callback, so the input
+        backs up and the drag feels laggy. The ticker paints the frame at its own
+        cadence (raised while dragging), keeping input flowing so the edge tracks
+        the pointer smoothly.
+        """
+        _rows, cols = _fit_size(self.term.size())
+        width = cols - sidebar.SIDEBAR_CHROME - max(1, x - 1)
+        ceiling = cols - sidebar.SIDEBAR_CHROME - _MIN_TRANSCRIPT_COLS
+        width = max(sidebar.SIDEBAR_MIN_WIDTH, min(width, ceiling))
+        if width == self._sidebar_width:
+            return
+        self._sidebar_width = width
 
     # -- the terminal drawer ---------------------------------------------
 
@@ -2555,6 +2609,16 @@ class VxApp(_CommandBase):
             self._show_sidebar = wanted
             self.viewport.touch()
 
+    def _panel_cols(self, cols: int, rows: int) -> int:
+        """The panel width: the user-dragged size, else the automatic quarter."""
+        if not self._show_sidebar:
+            return 0
+        auto = sidebar.sidebar_cols(cols, rows)
+        if auto == 0 or self._sidebar_width is None:
+            return auto
+        max_panel = cols - sidebar.SIDEBAR_CHROME - _MIN_TRANSCRIPT_COLS
+        return max(sidebar.SIDEBAR_MIN_WIDTH, min(self._sidebar_width, max_panel))
+
     def _note_result(self, result: Any, file_changes: Any = None) -> None:
         """Fold a finished call into the sidebar's plan.
 
@@ -2951,7 +3015,7 @@ class VxApp(_CommandBase):
                 # exists to carry the clock and the panel. Reduced motion asks
                 # for stillness, so the ticker halves rather than stopping --
                 # streamed text still has to land.
-                rate = 60 if self._is_running else 20
+                rate = 60 if (self._is_running or self._sidebar_drag) else 20
                 if theme.reduced_motion():
                     rate //= 2
                 await asyncio.sleep(1 / rate)
@@ -3257,20 +3321,33 @@ class VxApp(_CommandBase):
             # The board is a page, not a band: it lays out the whole frame itself.
             self._draw_swarm(rows, cols)
             return
-        foot, caret = self._footer(cols, rows)
+        # Decide the panel before laying out the footer: the composer and the
+        # rules are drawn to the transcript column, so they stop at the sidebar's
+        # rule instead of running underneath it. The panel gives way first -- it
+        # is a summary, and a summary beside a two-word-wide transcript is not
+        # worth the columns. It is a view of the registry, so it appears with the
+        # first job and (see _sync_sidebar) stays until the user closes it.
+        self._sidebar.jobs = _job_rows()
+        self._sync_sidebar()
+        panel_cols = self._panel_cols(cols, rows)
+        main = cols - (panel_cols + sidebar.SIDEBAR_CHROME) if panel_cols else cols
+        foot, caret = self._footer(main, rows)
         foot = foot[-max(1, rows - 1) :]
         area = max(1, rows - len(foot))
         self._body_rows = area
-        # The panel gives way first: it is a summary, and a summary beside a
-        # two-word-wide transcript is not worth the columns.
-        # The panel is a view of the registry, so it reports a job the moment it
-        # starts -- and the panel itself appears with it.
-        self._sidebar.jobs = _job_rows()
-        self._sync_sidebar()
-        panel_cols = sidebar.sidebar_cols(cols, rows) if self._show_sidebar else 0
-        main = cols - (panel_cols + sidebar.SIDEBAR_CHROME) if panel_cols else cols
-        transcript = self.viewport.visible(main, area)
-        transcript = self.viewport.highlight(transcript)
+        # While the divider is dragged, reflowing the whole transcript on every
+        # motion is what made the edge lag (the block cache holds one width, so a
+        # new width re-wraps everything). Render it at the last committed width --
+        # a cache hit -- and just clip/pad to the moving column; it reflows once
+        # when the drag ends.
+        if self._sidebar_drag and panel_cols and self._transcript_width:
+            render_w = self._transcript_width
+            transcript = self.viewport.highlight(self.viewport.visible(render_w, area))
+            if render_w != main:
+                transcript = [_pad_to(ansi.clip(row, main), main) for row in transcript]
+        else:
+            transcript = self.viewport.highlight(self.viewport.visible(main, area))
+            self._transcript_width = main
         if self.viewport.unseen:
             # The gap above the footer is the natural place for the tooltip:
             # it points at the tail without covering the reader's transcript.
