@@ -212,13 +212,24 @@ def test_the_panel_lists_only_running_tasks():
     assert [row.id for row in _job_rows()] == ["j1"]
 
 
-def test_a_finished_task_leaves_the_panel():
+def test_a_finished_task_drops_its_row_but_the_panel_stays_open():
     app = make_app(100, 26)
     REGISTRY.jobs["j1"] = Job(id="j1", command="npm run dev", proc=None, group=None)
     REGISTRY._next = 1
-    assert has_panel(app)  # running: it is the work in progress
+    assert has_panel(app)  # running: it shows in Terminals
     REGISTRY.jobs["j1"].status = "done"
-    assert not has_panel(app)  # finished: the panel gives the column back
+    app._draw(force=True)
+    assert app._show_sidebar is True  # user did not close it: it stays open
+    assert "TERMINALS" not in "\n".join(plain(app._frame))  # but the row is gone
+
+
+def test_a_user_closed_panel_stays_closed_through_new_work():
+    app = give_plan(make_app(100, 26), Todo("read", "active"))
+    assert app._show_sidebar
+    app._handle_key("alt+t")  # the user closes it
+    assert not app._show_sidebar
+    give_plan(app, Todo("read", "active"), Todo("write it", "active"))  # new work arrives
+    assert not app._show_sidebar  # still closed: the user's choice is respected
 
 
 # -- the frame -------------------------------------------------------------

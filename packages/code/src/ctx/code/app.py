@@ -1110,10 +1110,12 @@ class VxApp(_CommandBase):
             self._save_folds()
             return
         if key == "alt+t":
-            # Hide or show the whole panel for the rest of the session; the
-            # per-section folds (ctrl+g) are left as they were.
+            # Fully close or open the panel for the rest of the session; the
+            # per-section folds (ctrl+g) are left as they were. This is the only
+            # thing that closes the panel -- it never closes itself.
             self._sidebar_hidden = not self._sidebar_hidden
-            self._sync_sidebar()
+            self._show_sidebar = not self._sidebar_hidden
+            self.viewport.touch()
             return
         if key == "ctrl+y":
             if self._kill_ring:
@@ -2540,9 +2542,15 @@ class VxApp(_CommandBase):
         self._sync_sidebar()
 
     def _sync_sidebar(self) -> None:
-        """The panel is there exactly when it has something to show -- unless the
-        session has hidden it with ctrl+b."""
-        wanted = self._sidebar.has_content() and not self._sidebar_hidden
+        """Open the panel when there is work, then keep it open until the user
+        closes it with alt+t. A finished task or an empty plan must not yank the
+        column away from under the reader."""
+        if self._sidebar_hidden:
+            wanted = False
+        elif self._sidebar.has_content():
+            wanted = True
+        else:
+            wanted = self._show_sidebar
         if wanted != self._show_sidebar:
             self._show_sidebar = wanted
             self.viewport.touch()
@@ -3396,10 +3404,9 @@ def _fit_size(size: tuple[int, int]) -> tuple[int, int]:
 def _job_rows() -> list[sidebar.JobRow]:
     """The tasks still running, as the panel draws them: four fields, no process.
 
-    A finished task drops out of the panel the moment it exits -- this list is
-    what is live right now, not a log of everything the session ran. The
-    registry keeps finished jobs so ``bash`` status still reads their output;
-    the panel simply does not show them.
+    A finished task drops out of the list the moment it exits; the panel itself
+    stays open (see ``_sync_sidebar``). The registry keeps finished jobs so
+    ``bash`` status still reads their output.
     """
     from ctx.code.jobs import REGISTRY
 
