@@ -133,12 +133,13 @@ def test_the_plan_shows_status_glyphs_and_a_count():
     assert "○ test" in text
 
 
-def test_the_header_is_a_grid_and_the_rail_spans_the_panel():
+def test_the_header_is_one_line_with_a_progress_meter():
     panel = Sidebar([Todo("read", "done"), Todo("write", "active")])
     rows = plain(panel.rows(30, 12))
     assert rows[0].startswith("▾ PLAN")
     assert rows[0].endswith("1/2")
-    assert "━" in rows[1]
+    assert "━" in rows[0]  # filled progress sits in the header, not a separate rule
+    assert rows[0].count("━") < 30
 
 
 def test_a_folded_plan_keeps_the_active_step():
