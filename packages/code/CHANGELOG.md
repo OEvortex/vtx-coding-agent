@@ -63,12 +63,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   tools and TUI report at debug level (`exc_info=True`) instead of vanishing.
   `ruff`'s `S110`/`S112` now reject silent handlers, and `BLE001` requires every
   remaining broad catch to carry an explicit `# noqa: BLE001` justification.
+- **Section headers carry an inline progress meter** — the PLAN header is now one
+  line (`▾ PLAN ━━━━━━━━──────── 2/4`): the name, a filled/dim meter through the
+  middle and the count on the right, replacing the header plus a full-width rule
+  row. The active step renders bold so the current work stands out from the dim
+  done/pending rows.
+- **An empty panel shows a live dashboard** — with no plan and no tasks the
+  sidebar centres a `● LIVE` / `○ IDLE` dot, the tok/s sparkline and the
+  `182 tok/s · 92% cache` figures instead of a bare rule column with a lone
+  footer line at the bottom.
 
 ### Fixed
 
 - **A single interrupt shows one `⊘ interrupted` notice** — the agent emits
   `InterruptedEvent` from more than one layer, so a ctrl+c could stack two or
   three identical notices. The panel now collapses them to one per run.
+- **The credit-meter tests no longer depend on a hardcoded date** — the fixture's
+  `refill_at` is a day ahead of "now" instead of a frozen literal, so the meter
+  does not read as due once the calendar passes the old date.
 - **The cache bar no longer fakes 100%** — the hit rate is
   `cache_read / (input + cache_read + cache_write)` from the last request. A
   provider that reports cache reads but omits the uncached prompt count gave a

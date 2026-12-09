@@ -15,6 +15,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   hiding it. `ruff`'s `S110`/`S112` reject silent handlers and `BLE001` requires
   every remaining broad catch to carry an explicit `# noqa: BLE001` reason.
 
+### Fixed
+
+- **Session pruning no longer crashes on a naive timestamp** — a stored
+  `modified` value without a timezone was compared to an aware `cutoff` and
+  raised `TypeError`, aborting the prune for that bucket. Stored times are now
+  read as UTC before the age check.
+
+### Security
+
+- **Hook `if_condition` runs through a whitelist, not `eval`** — the condition
+  is parsed to an AST and evaluated against a fixed set of nodes (literals,
+  context names, `and`/`or`/`not` and comparisons). Calls, attribute access and
+  subscripts are refused, so a hostile condition such as
+  `().__class__.__bases__[0].__subclasses__()` can no longer escape; an
+  unsupported condition falls back to running the hook.
+
 ## [2.0.4] - 2026-12-06
 
 ### Added
