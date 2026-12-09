@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 from ctx.code.tui import ad, credits, ext, footer, freepi
@@ -40,7 +41,7 @@ def _creative_payload() -> dict:
 
 
 def frame(**overrides) -> ext.Frame:
-    facts = {"cols": 100, "height": 26, "provider": "freepi", "model": "particle"}
+    facts: dict[str, Any] = {"cols": 100, "height": 26, "provider": "freepi", "model": "particle"}
     facts.update(overrides)
     return ext.Frame(**facts)
 
@@ -55,7 +56,9 @@ def _me(**overrides):
         "credit_usd": 0.0,
         "allowance_credits": 4000,
         "remaining_credits_today": 4000,
-        "refill_at": "2026-12-07T00:00:00.000Z",
+        # A day out, not a frozen literal: a past refill_at makes the meter read
+        # as due and fails the tests once the calendar passes the hardcoded date.
+        "refill_at": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
         "lane": "standard",
     }
     me.update(overrides)

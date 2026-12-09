@@ -138,7 +138,9 @@ class TestActions:
         await BashTool().execute(BashParams(command="sleep 30", background=True))
         result = await BashTool().execute(BashParams(action="kill"))
         assert 'Task "j1" cancelled.' in (result.result or "")
-        assert REGISTRY.get("j1").status == "stopped"
+        job = REGISTRY.get("j1")
+        assert job is not None
+        assert job.status == "stopped"
 
     @pytest.mark.asyncio
     async def test_status_without_a_running_task_says_to_pass_an_id(self):

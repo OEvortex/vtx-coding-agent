@@ -68,6 +68,7 @@ class TestExecute:
     async def test_cwd_runs_the_command_in_that_directory(self, tmp_path):
         result = await BashTool().execute(BashParams(command="pwd", wait_ms=0, cwd=str(tmp_path)))
         assert result.success
+        assert result.result is not None
         assert os.path.realpath(str(tmp_path)) in result.result
 
     @pytest.mark.asyncio
