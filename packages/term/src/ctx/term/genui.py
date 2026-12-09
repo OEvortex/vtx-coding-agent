@@ -299,40 +299,64 @@ class _Program:
 _ASSIGN_RE = re.compile(r"^\s*(\$?[A-Za-z_]\w*)\s*=\s*(.+)$")
 
 
-def _parse_program(source: str) -> _Program:
+def _parse_line(line: str) -> tuple:
+    """Parse one assignment line into ``("skip")``, ``("err", msg)`` or
+    ``("ok", name, node)``. Kept line-independent so a streaming host can
+    cache results for the stable prefix and only re-parse the tail."""
+    stripped = line.strip()
+    if not stripped or stripped.startswith("//"):
+        return ("skip",)
+    match = _ASSIGN_RE.match(line)
+    if match is None:
+        return ("err", f"not an assignment: {stripped[:40]!r}")
+    name, rhs = match.group(1), match.group(2)
+    try:
+        parser = _Parser(_tokenize(rhs))
+        node = parser.parse_expr()
+        if not parser.at_end():
+            extra = parser.peek()
+            raise ValueError(f"trailing tokens: {extra.text if extra else ''!r}")
+    except (ValueError, IndexError) as exc:
+        return ("err", str(exc))
+    return ("ok", name, node)
+
+
+def _parse_program(source: str, line_cache: dict[str, tuple] | None = None) -> _Program:
     """Parse every complete assignment; incomplete lines are skipped.
 
     During streaming the last line is routinely half-written (an open string
     or bracket), so skipping it -- instead of failing the whole program --
     is what makes the progressive reveal possible. ``errors`` records the
     skipped lines; it is empty exactly when the program is complete.
+
+    ``line_cache`` (optional) maps a line's text to its :func:`_parse_line`
+    result so an unchanged prefix is not re-tokenized on every stream chunk;
+    only lines new since the last call are actually parsed.
     """
     program = _Program()
+    seen: set[str] = set()
     for lineno, line in enumerate(source.splitlines(), 1):
-        stripped = line.strip()
-        if not stripped or stripped.startswith("//"):
-            continue
-        match = _ASSIGN_RE.match(line)
-        if match is None:
-            program.errors.append(f"line {lineno}: not an assignment: {stripped[:40]!r}")
-            continue
-        name, rhs = match.group(1), match.group(2)
-        try:
-            parser = _Parser(_tokenize(rhs))
-            node = parser.parse_expr()
-            if not parser.at_end():
-                extra = parser.peek()
-                raise ValueError(f"trailing tokens: {extra.text if extra else ''!r}")
-        except (ValueError, IndexError) as exc:
-            program.errors.append(f"line {lineno}: {exc}")
-            continue
-        if name.startswith("$"):
-            key = "$" + name[1:]
-            program.defs[key] = node
+        if line_cache is not None:
+            result = line_cache.get(line)
+            if result is None:
+                result = _parse_line(line)
+                # Only memoize settled outcomes; a half-written streaming tail
+                # changes text every frame and would just bloat the cache.
+                if result[0] != "err":
+                    line_cache[line] = result
         else:
-            key = name
-            program.defs[key] = node
-        if key not in program.order:
+            result = _parse_line(line)
+        kind = result[0]
+        if kind == "skip":
+            continue
+        if kind == "err":
+            program.errors.append(f"line {lineno}: {result[1]}")
+            continue
+        name, node = result[1], result[2]
+        key = name if not name.startswith("$") else "$" + name[1:]
+        program.defs[key] = node
+        if key not in seen:
+            seen.add(key)
             program.order.append(key)
     return program
 
@@ -2856,6 +2880,9 @@ class GenUI:
     _defaults: dict = field(default_factory=dict, repr=False)
     _program: _Program | None = field(default=None, repr=False)
     _parsed_source: str = field(default="", repr=False)
+    _line_cache: dict[str, tuple] = field(default_factory=dict, repr=False)
+    _tree_sig: tuple | None = field(default=None, repr=False)
+    _tree_version: int = field(default=0, repr=False)
     _focusables: list = field(default_factory=list, repr=False)
     _pending: list = field(default_factory=list, repr=False)
     _last_width: int = field(default=80, repr=False)
@@ -2873,6 +2900,9 @@ class GenUI:
         self.focus_index = 0
         self._parsed_source = ""
         self._program = None
+        self._line_cache.clear()
+        self._tree_sig = None
+        self._tree_version += 1
 
     def feed(self, chunk: str) -> None:
         """Append a streamed chunk; already-declared ``$defaults`` are kept."""
@@ -2910,9 +2940,19 @@ class GenUI:
     def _ensure_parsed(self) -> None:
         if self._parsed_source == self.source and self._program is not None:
             return
-        self._program = _parse_program(self.source)
+        program = _parse_program(self.source, self._line_cache)
+        # A stream chunk that only grows an unfinished line (or adds a comment)
+        # leaves the definition tree identical; ``_tree_version`` only bumps
+        # when the parsed nodes actually change so ``render`` can reuse its
+        # previous rows instead of re-evaluating and repainting the whole page.
+        sig = (tuple(program.order), tuple(id(program.defs[k]) for k in program.order))
+        changed = sig != self._tree_sig
+        self._program = program
         self._parsed_source = self.source
-        self._init_state()
+        self._tree_sig = sig
+        if changed:
+            self._tree_version += 1
+            self._init_state()
 
     def _init_state(self) -> None:
         assert self._program is not None
@@ -2949,7 +2989,7 @@ class GenUI:
         if "root" not in self._program.defs:
             return []
         cache_key = (
-            self.source,
+            self._tree_version,
             tuple(sorted((k, repr(v)) for k, v in self.state.items())),
             width,
             streaming,
