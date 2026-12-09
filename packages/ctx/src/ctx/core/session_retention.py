@@ -112,6 +112,11 @@ def prune_old_sessions(
             except (TypeError, ValueError):
                 kept += 1
                 continue
+            # Stored timestamps can be naive; comparing one with an aware
+            # ``cutoff`` raises TypeError. Read them as UTC so the age check is
+            # total rather than crashing on an older row.
+            if modified.tzinfo is None:
+                modified = modified.replace(tzinfo=UTC)
             if cutoff is not None and modified >= cutoff:
                 kept += 1
                 continue
