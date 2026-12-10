@@ -60,7 +60,7 @@ def load_credentials() -> CopilotCredentials | None:
             expires_at=data["expires_at"],
             enterprise_domain=data.get("enterprise_domain"),
         )
-    except (json.JSONDecodeError, KeyError):
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, KeyError):
         return None
 
 

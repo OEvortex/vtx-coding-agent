@@ -25,6 +25,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   probe cache was cold. The wrapper now detects the running loop first and
   runs the async listing on a fresh loop in a helper thread, so both call
   contexts share the one probe-filtered path; the urllib fallback is gone.
+- **System prompt keeps its initial git/env snapshot for the whole session**
+  — rebuilds (tool promotion, model switch) re-rendered the git section
+  (live `git status` subprocesses) and the env timestamp every time,
+  churning the prompt prefix and busting provider prompt-cache reuse for
+  the history behind it. The `git`/`env` sections now render once into a
+  session-scoped snapshot (`section_snapshot` in `ctx.agent.prompts`)
+  replayed verbatim on later rebuilds; the runtime clears it at session
+  boundaries (new/load session, explicit context reload).
 - **Session pruning no longer crashes on a naive timestamp** — a stored
   `modified` value without a timezone was compared to an aware `cutoff` and
   raised `TypeError`, aborting the prune for that bucket. Stored times are now

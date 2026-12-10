@@ -363,7 +363,7 @@ def _load_machine_identity() -> tuple[str, str]:
     """Read (or create once, then persist) the machine id and install UUID."""
     path = get_deepai_machine_path()
     data: dict[str, Any] = {}
-    with contextlib.suppress(OSError, json.JSONDecodeError, TypeError):
+    with contextlib.suppress(OSError, UnicodeDecodeError, json.JSONDecodeError, TypeError):
         if path.exists():
             loaded = json.loads(path.read_text(encoding="utf-8"))
             if isinstance(loaded, dict):
@@ -502,7 +502,7 @@ def load_deepai_credentials() -> DeepAICredentials | None:
                     machine_id=machine_id,
                     machine_uuid=str(data.get("machine_uuid") or machine_uuid),
                 )
-        except (OSError, json.JSONDecodeError, TypeError):
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, TypeError):
             pass
 
     # 2. Env var only

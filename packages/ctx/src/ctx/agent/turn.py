@@ -264,15 +264,16 @@ def _finalize_tool_call_data(tool_call_data: dict, tools: list[BaseTool]) -> Pen
             params = tool.params(**arguments)
             display = tool.format_call(params)
             approval_preview = tool.format_preview(params) or ""
-        except (TypeError, KeyError, ValueError, ValidationError):
+        except (TypeError, KeyError, ValueError, ValidationError) as exc:
             if stalled:
                 preflight_error = (
                     "Tool call arguments failed validation after the stream stalled "
-                    "mid-call, so they are likely incomplete; skipping execution."
+                    f"mid-call, so they are likely incomplete; skipping execution: {exc}"
                 )
             else:
                 preflight_error = (
-                    "Tool call arguments failed validation before execution; skipping execution."
+                    "Tool call arguments failed validation before execution; "
+                    f"skipping execution: {exc}"
                 )
 
     return PendingToolCall(

@@ -122,7 +122,7 @@ def _load_native_credentials() -> CodexCredentials | None:
             account_id=account_id or "",
             id_token=id_token if isinstance(id_token, str) else None,
         )
-    except (OSError, json.JSONDecodeError, KeyError, TypeError):
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError):
         return None
 
 
@@ -138,7 +138,7 @@ def load_codex_credentials() -> CodexCredentials | None:
                 account_id=data.get("account_id", ""),
                 id_token=data.get("id_token"),
             )
-        except (json.JSONDecodeError, KeyError, TypeError):
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError):
             pass
     return _load_native_credentials()
 

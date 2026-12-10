@@ -244,6 +244,11 @@ class ConversationRuntime:
         self._provider_close_tasks: list[asyncio.Task] = []
         self.session: Session | None = None
         self.context: Context | None = None
+        #: Frozen git/env sections for the active session's system prompt.
+        #: Captured on the first build and replayed verbatim on rebuilds so
+        #: a tool/model change does not churn the prompt prefix; cleared at
+        #: session boundaries (see ``_reset_prompt_section_snapshot``).
+        self._prompt_section_snapshot: dict[str, str] = {}
 
         # The system prompt can carry the live todo list; the todo tool fires
         # this callback after every mutation so the next turn sees it fresh.
@@ -446,6 +451,10 @@ class ConversationRuntime:
         if ctx_config.llm.system_prompt.todo_context:
             self._rebuild_system_prompt()
 
+    def _reset_prompt_section_snapshot(self) -> None:
+        """Drop the frozen git/env sections; the next build re-snapshots."""
+        self._prompt_section_snapshot.clear()
+
     def _rebuild_system_prompt(self) -> None:
         """Re-render the system prompt against the active agent.
 
@@ -469,6 +478,7 @@ class ConversationRuntime:
                 extra_instructions=extra,
                 extra_instructions_mode=mode,
                 skills=agent_skills,
+                section_snapshot=self._prompt_section_snapshot,
             )
         else:
             new_prompt = prompts.build(
@@ -664,6 +674,7 @@ class ConversationRuntime:
                 extra_instructions=extra,
                 extra_instructions_mode=mode,
                 skills=skills,
+                section_snapshot=self._prompt_section_snapshot,
             )
         else:
             built = prompts.build(
@@ -965,6 +976,7 @@ class ConversationRuntime:
         session: Session | None = None
         context = Context.load(self.cwd)
         self.context = context
+        self._reset_prompt_section_snapshot()
         model = self.model
         model_provider = self.model_provider
         base_url_override = self.base_url
@@ -1191,6 +1203,7 @@ class ConversationRuntime:
     def new_session(self, *, reload_context: bool = False) -> Session:
         session = self.create_session()
         self.session = session
+        self._reset_prompt_section_snapshot()
         self.model_provider = session.model[0] if session.model else self.model_provider
         self._sync_provider_session_id()
         if self.agent is not None:
@@ -1532,6 +1545,7 @@ class ConversationRuntime:
 
         # Commit only after all provider construction/validation above has succeeded.
         self.session = session
+        self._reset_prompt_section_snapshot()
         self.model = model
         self.model_provider = model_provider
         self.thinking_level = thinking_level
@@ -1576,6 +1590,8 @@ class ConversationRuntime:
         return self.agent
 
     def reload_context(self) -> None:
+        # An explicit reload re-snapshots the volatile git/env sections.
+        self._reset_prompt_section_snapshot()
         if self.agent is not None:
             self.agent.reload_context()
             self.context = self.agent.context
@@ -1603,6 +1619,9 @@ class ConversationRuntime:
         prompt. And the header prompt is dropped afterwards, because it is
         preferred over a fresh build and would otherwise keep being sent.
         """
+        # A reload is a session-boundary for the prompt snapshot: the wiring
+        # rebuild below should capture fresh git/env sections.
+        self._reset_prompt_section_snapshot()
         if tools is not None:
             self.tools = tools
             if self.agent is not None:

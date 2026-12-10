@@ -133,7 +133,7 @@ def _load_native_credentials() -> ClineCredentials | None:
             email=email,
             metadata=metadata,
         )
-    except (OSError, json.JSONDecodeError, KeyError, TypeError):
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError):
         return None
 
 
@@ -150,7 +150,7 @@ def load_cline_credentials() -> ClineCredentials | None:
                 email=data.get("email"),
                 metadata=data.get("metadata"),
             )
-        except (OSError, json.JSONDecodeError, KeyError, TypeError):
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError):
             pass
     # fallback to native cline CLI file
     creds = _load_native_credentials()

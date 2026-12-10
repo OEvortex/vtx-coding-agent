@@ -443,7 +443,7 @@ def _post_form_sync(url: str, data: dict[str, str]) -> dict[str, Any]:
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=_REQUEST_TIMEOUT) as resp:
-        return json.loads(resp.read())
+        return json.loads(resp.read().decode("utf-8", errors="replace"))
 
 
 async def _get_json(url: str, headers: dict[str, str]) -> tuple[int, Any]:

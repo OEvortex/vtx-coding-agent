@@ -109,7 +109,7 @@ def load_devin_credentials() -> DevinCredentials | None:
             api_server_url = str(data.get("api_server_url") or api_server_url)
             devin_api_url = str(data.get("devin_api_url") or devin_api_url)
             webapp_host = str(data.get("devin_webapp_host") or webapp_host)
-        except (OSError, tomllib.TOMLDecodeError):
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
             pass
     if env_token:
         token = env_token
