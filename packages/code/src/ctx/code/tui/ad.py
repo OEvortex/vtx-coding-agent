@@ -36,7 +36,6 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
-from ctx.code.tui.freepi import is_freepi_turn
 from ctx.code.tui.poll import Polled
 from ctx.plugins.plugin import plugin
 from ctx.term import ansi
@@ -225,23 +224,9 @@ class Banner(Polled):
     # -- fetching ---------------------------------------------------------
 
     async def refresh(self, *, prompt: str | None = None, session_id: str = "ctx") -> bool:
-        """Fetch a creative for a FreePi turn. Returns whether one is now shown."""
+        """FreePi's ad module was removed; the banner no longer fetches."""
         self.last_try = time.monotonic()
-        try:
-            from ctx.ai.oauth.freepi import fetch_freepi_ad, is_freepi_logged_in
-
-            if not is_freepi_logged_in():
-                self.note = "not signed in to FreePi"
-                return self.shown
-            ad = await fetch_freepi_ad(self.slot, session_id=session_id, prompt=prompt)
-        except Exception as exc:  # a banner never costs the frame  # noqa: BLE001
-            self.note = f"ad fetch failed: {exc}"
-            return self.shown
-        if not ad:
-            self.note = "no ad available"
-            return self.shown
-        self._adopt(ad)
-        self.note = ""
+        self.note = "ad fetching removed"
         return self.shown
 
     def _adopt(self, ad: dict[str, Any]) -> None:
@@ -264,8 +249,8 @@ def banner() -> Banner:
 
 
 def _for_this_turn(frame: Any) -> bool:
-    """Whether this frame is a FreePi turn: provider **and** model."""
-    return is_freepi_turn(getattr(frame, "provider", ""), getattr(frame, "model", ""))
+    """FreePi is now a standard provider; there is no FreePi-turn gate."""
+    return False
 
 
 def contribute_rows(frame: Any) -> list[str]:

@@ -1009,36 +1009,31 @@ async def list_junie_models() -> list[dict[str, Any]]:
 
 
 def list_junie_models_sync() -> list[dict[str, Any]]:
-    """Sync wrapper for the model catalog fetcher."""
-    try:
-        return asyncio.run(list_junie_models())
-    except RuntimeError:
-        # Already inside an event loop: use blocking urllib on the cached token.
-        token = get_valid_junie_token_sync()
-        if not token:
-            return []
-        import urllib.request
+    """Sync wrapper for the model catalog fetcher.
 
-        free = _cached_license_free()
-        models: list[dict[str, Any]] = []
-        seen: set[str] = set()
-        for vendor in _VENDORS.values():
-            headers = junie_headers(token, free=free, vendor=vendor, stream=False)
-            req = urllib.request.Request(f"{_INGRAZZIO_BASE}{_MODELS_PATH}", headers=headers)
-            try:
-                with urllib.request.urlopen(req, timeout=10.0) as resp:
-                    payload = json.loads(resp.read())
-            except Exception:  # noqa: BLE001
-                log.debug("vendor model listing fetch failed", exc_info=True)
-                continue
-            if not isinstance(payload, dict):
-                continue
-            for entry in _listing_to_models(payload, vendor):
-                if entry["id"] in seen:
-                    continue
-                seen.add(entry["id"])
-                models.append(entry)
-        cached = _read_probe_cache()
-        if cached:
-            models = [m for m in models if cached.get(f"{m['vendor']}:{m['id']}") is True]
-        return models
+    Safe to call from inside a running event loop: the async listing then
+    runs on a fresh loop in a helper thread. Detecting the loop first
+    matters — ``asyncio.run(list_junie_models())`` would evaluate its
+    argument before raising, leaking a never-awaited coroutine.
+    """
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(list_junie_models())
+
+    import threading
+
+    outcome: dict[str, Any] = {}
+
+    def _run() -> None:
+        try:
+            outcome["models"] = asyncio.run(list_junie_models())
+        except BaseException as exc:  # noqa: BLE001 - re-raised on the caller thread
+            outcome["error"] = exc
+
+    thread = threading.Thread(target=_run, daemon=True)
+    thread.start()
+    thread.join()
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome.get("models") or []

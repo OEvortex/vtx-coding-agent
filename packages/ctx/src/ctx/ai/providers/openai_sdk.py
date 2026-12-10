@@ -223,25 +223,6 @@ class OpenAISDKProvider(BaseProvider):
         max_tokens: int | None = None,
         thinking_level: str | None = None,
     ) -> LLMStream:
-        if (self.config.provider or "").lower() == "freepi":
-            from ctx.ai.oauth.freepi import ensure_freepi_ad_impression
-
-            sid = (
-                self.config.default_headers.get("x-session-id") or self.config.session_id or "ctx"
-            )
-            # The last user turn is the only targeting signal the ads endpoint
-            # accepts, and it is what the CLI sends; without it the creative is
-            # untargeted rather than missing.
-            prompt = next(
-                (
-                    m.content
-                    for m in reversed(messages)
-                    if m.role == "user" and isinstance(m.content, str) and m.content.strip()
-                ),
-                None,
-            )
-            await ensure_freepi_ad_impression(sid, prompt=prompt)
-
         sdk_messages = self._convert_messages(messages, system_prompt)
         sdk_tools = self._convert_tools(tools) if tools else None
         temp = temperature if temperature is not None else self.config.temperature

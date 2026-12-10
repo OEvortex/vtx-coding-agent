@@ -580,16 +580,11 @@ TUI_ROW_ID = "tui-ext"
 #: The sponsor row. It publishes ``ctx.ads`` and stamps the ticket for the ad a
 #: frame actually painted onto the next FreePi request.
 ADS_ROW_ID = "ads"
-#: The FreePi credit meter the statusline shows. Separate from ``ads`` because
-#: they answer different questions: the ad is what the turn costs the reader, the
-#: meter is what the day has left.
-CREDITS_ROW_ID = "credits"
 #: Rows vx contributes to the ``tui`` bundle: vx owns the frame, so the rows
 #: that draw on it live here rather than in the harness.
 CONTRIBUTED_ROWS: tuple[tuple[str, str], ...] = (
     (TUI_ROW_ID, "ctx.code.tui.ext:PLUGIN"),
     (ADS_ROW_ID, "ctx.code.tui.ad:PLUGIN"),
-    (CREDITS_ROW_ID, "ctx.code.tui.credits:PLUGIN"),
 )
 
 
@@ -622,7 +617,6 @@ PLUGIN = apply
 __all__ = [
     "ADS_ROW_ID",
     "CONTRIBUTED_ROWS",
-    "CREDITS_ROW_ID",
     "PLUGIN",
     "TUI_ROW_ID",
     "Frame",

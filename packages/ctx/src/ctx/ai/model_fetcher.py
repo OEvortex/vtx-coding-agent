@@ -197,9 +197,6 @@ def _resolve_api_key(provider) -> str | None:
     return None
 
 
-_FREEPI_SLUG = "freepi"
-
-
 def _reported_free(raw: dict[str, Any]) -> bool | None:
     """A provider's own free/metered flag, or ``None`` when it states neither.
 
@@ -264,13 +261,6 @@ def _parse_models(
         if out_val is not None:
             with suppress(TypeError, ValueError):
                 max_output = int(out_val)
-
-        if (provider_slug or "").lower() == _FREEPI_SLUG:
-            # FreePi has no limits endpoint; take the numbers its client pins.
-            from ctx.ai.oauth.freepi import FREEPI_MAX_OUTPUT_TOKENS, freepi_context_window
-
-            context_length = freepi_context_window(api_model_id or model_id)
-            max_output = FREEPI_MAX_OUTPUT_TOKENS
 
         supports_images = False
         arch = raw.get("architecture")

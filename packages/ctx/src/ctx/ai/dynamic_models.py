@@ -799,13 +799,6 @@ def _parse_models(
             spec_out = spec.get("limit", {}).get("output")
             max_tokens = int(spec_out) if spec_out else None
 
-        if (provider or "").lower() == "freepi":
-            # FreePi has no limits endpoint; take the numbers its client pins.
-            from ctx.ai.oauth.freepi import FREEPI_MAX_OUTPUT_TOKENS, freepi_context_window
-
-            context_window = freepi_context_window(model_id)
-            max_tokens = FREEPI_MAX_OUTPUT_TOKENS
-
         if context_window and max_tokens and context_window - max_tokens <= 8192:
             max_tokens = safe_max_output_tokens(context_window)
 

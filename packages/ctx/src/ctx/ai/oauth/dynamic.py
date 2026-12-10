@@ -262,19 +262,6 @@ def get_dynamic_api_key(provider: str) -> str | None:
                 return creds.token
         except Exception:  # noqa: BLE001
             logger.debug("devin token lookup failed", exc_info=True)
-    if provider == "freepi":
-        try:
-            from ctx.ai.oauth.freepi import get_valid_freepi_token_sync, load_freepi_credentials
-
-            token = get_valid_freepi_token_sync()
-            if token:
-                return token
-            creds = load_freepi_credentials()
-            if creds is not None and creds.token:
-                return creds.token
-        except Exception:  # noqa: BLE001
-            logger.debug("freepi token lookup failed", exc_info=True)
-
     if provider == "junie":
         try:
             from ctx.ai.oauth.junie import get_valid_junie_token_sync, load_junie_credentials
@@ -331,13 +318,6 @@ def _check_oauth_stored(provider: str) -> bool:
             from ctx.ai.oauth.devin import is_devin_logged_in
 
             return is_devin_logged_in()
-        except Exception:  # noqa: BLE001
-            return False
-    if provider == "freepi":
-        try:
-            from ctx.ai.oauth.freepi import is_freepi_logged_in
-
-            return is_freepi_logged_in()
         except Exception:  # noqa: BLE001
             return False
     if provider == "junie":
