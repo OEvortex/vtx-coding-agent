@@ -1,11 +1,10 @@
 """Open URLs without letting the browser launcher scribble on the TUI.
 
-``webbrowser.open`` spawns things like ``xdg-open``/Chromium with our
-stdout/stderr inherited. Inside the fullscreen TUI those children write
-straight to the terminal fd — Chromium's zygote process, for one, logs
-``ERROR: … write: Broken pipe`` there on exit — painting garbage over the
-frame. Detach the child's stdio instead; the user asked for a browser
-window, not for its diagnostics in our transcript.
+Detaching a launcher's stdout/stderr is not enough: xdg-open and similar
+helpers may exit as soon as the browser accepts the URL, leaving the browser
+process attached to the TUI's controlling terminal. Its later diagnostics can
+then overwrite the frame. Run the launcher in a new session with all standard
+streams detached, so the browser cannot write into the terminal either.
 """
 
 from __future__ import annotations
@@ -60,6 +59,7 @@ def open_url_detached(url: str) -> None:
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 start_new_session=True,
+                close_fds=True,
             )
             return
         except OSError:

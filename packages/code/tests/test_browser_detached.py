@@ -41,6 +41,7 @@ class TestOpenUrlDetached:
         assert kwargs["stdout"] == subprocess.DEVNULL
         assert kwargs["stderr"] == subprocess.DEVNULL
         assert kwargs["start_new_session"] is True
+        assert kwargs["close_fds"] is True
 
     def test_macos_uses_open(self, monkeypatch, popen_calls):
         monkeypatch.setattr(sys, "platform", "darwin")
@@ -67,6 +68,19 @@ class TestOpenUrlDetached:
 
         [(argv, _kwargs)] = popen_calls
         assert argv == ["firefox", "https://example.com"]
+
+    def test_browser_is_detached_from_terminal_session(self, monkeypatch, popen_calls):
+        monkeypatch.setattr(sys, "platform", "linux")
+
+        browser.open_url_detached("https://example.com")
+
+        [(argv, kwargs)] = popen_calls
+        assert argv[0] == "xdg-open"
+        assert kwargs["stdin"] == subprocess.DEVNULL
+        assert kwargs["stdout"] == subprocess.DEVNULL
+        assert kwargs["stderr"] == subprocess.DEVNULL
+        assert kwargs["start_new_session"] is True
+        assert kwargs["close_fds"] is True
 
     def test_popen_failure_falls_back_to_webbrowser(self, monkeypatch):
         monkeypatch.setattr(sys, "platform", "linux")
