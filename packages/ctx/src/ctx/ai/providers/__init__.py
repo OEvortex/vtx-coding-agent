@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING
 
 from ..models import ApiType
 
 if TYPE_CHECKING:
     from ..base import BaseProvider
+
+logger = logging.getLogger(__name__)
 
 
 def resolve_provider_api_type(provider: str | None) -> ApiType:
@@ -25,11 +28,11 @@ def resolve_provider_api_type(provider: str | None) -> ApiType:
         p = get(provider)
         if p is not None:
             return provider_api_type(p)
-    except Exception:
-        pass
+    except Exception:  # noqa: BLE001
+        logger.debug("provider slug -> api_type resolution failed", exc_info=True)
     try:
         return ApiType(provider)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return ApiType(ApiType.OPENAI_SDK)
 
 

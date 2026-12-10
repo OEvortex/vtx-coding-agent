@@ -462,7 +462,7 @@ wheels = [
 
 [[package]]
 name = "ctx-agent"
-version = "2.0.2"
+version = "2.0.3"
 source = { editable = "packages/code" }
 dependencies = [
     { name = "aiofiles" },
@@ -479,10 +479,11 @@ requires-dist = [
 
 [[package]]
 name = "ctx-sdk"
-version = "2.0.3"
+version = "2.0.4"
 source = { editable = "packages/ctx" }
 dependencies = [
     { name = "aiohttp" },
+    { name = "cryptography" },
     { name = "packaging" },
     { name = "pillow" },
     { name = "protobuf" },
@@ -501,6 +502,7 @@ term = [
 [package.metadata]
 requires-dist = [
     { name = "aiohttp", specifier = ">=3.13.3" },
+    { name = "cryptography", specifier = ">=41.0" },
     { name = "cryptography", marker = "extra == 'gh-app'", specifier = ">=41.0" },
     { name = "ctx-term", marker = "extra == 'term'", editable = "packages/term" },
     { name = "packaging", specifier = ">=24.0" },
@@ -513,7 +515,7 @@ provides-extras = ["term", "gh-app"]
 
 [[package]]
 name = "ctx-term"
-version = "2.0.0"
+version = "2.0.1"
 source = { editable = "packages/term" }
 
 [package.optional-dependencies]

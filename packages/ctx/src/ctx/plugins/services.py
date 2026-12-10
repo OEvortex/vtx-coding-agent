@@ -270,7 +270,7 @@ class PermissionService:
         for guard_fn in self._guards:
             try:
                 verdict = guard_fn(tool, arguments)
-            except Exception:
+            except Exception:  # noqa: BLE001
                 # A broken guard fails closed-ish: it can only tighten, and a
                 # raise must not silently approve — treat as prompt.
                 log.warning("permission guard %r raised; treating as prompt", guard_fn)
@@ -332,7 +332,7 @@ class PromptService:
         for _key, render in self._sections:
             try:
                 text = render(cwd, tools)
-            except Exception:
+            except Exception:  # noqa: BLE001
                 text = None
             if text:
                 parts.append(text)

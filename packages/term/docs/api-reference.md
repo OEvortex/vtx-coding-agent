@@ -33,6 +33,7 @@ it. Conventions used on those pages:
 | `ctx.term.viewport` | [widgets.md](widgets.md#ctxtermviewport) | `Block`, `Fold`, `Spacing`, `Pinned`, `MakeFold`, `Viewport`, `Scroll` |
 | `ctx.term.chrome` | [widgets.md](widgets.md#ctxtermchrome) | `rule`, `status_line`, `centered_pill`, `chip_row`, `input_block`, `frame` |
 | `ctx.term.markdown` | [markdown.md](markdown.md) | `render`, `code_panel`, `highlight_line`, `RULE_WIDTH` |
+| `ctx.term.genui` | [genui.md](genui.md) | `GenUI`, `Segment`, `render`, `extract_segments`, `system_prompt`, `fence_prompt` |
 | `ctx.term.html` | [html.md](html.md) | `render`, `HTMLView`, `CSS`, `HTML`, `raw`, `b`, `i`, `u`, `s`, `mark`, `small`, `code`, `span`, `link` |
 | `ctx.term.latex` | [latex.md](latex.md) | `render`, `preprocess_latex`, `render_display`, `DISPLAY_BREAK` |
 | `ctx.term.graphics` | [graphics.md](graphics.md) | `Caps`, `detect`, `render`, `load`, `DEFAULT_CELL`, `RGBA`, plus submodules `png`, `blocks`, `quadrants`, `braille`, `gif`, `palette`, `protocols` |

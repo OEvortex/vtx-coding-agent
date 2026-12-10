@@ -16,9 +16,11 @@ from __future__ import annotations
 from typing import Any
 
 from ctx.code import prefs
+from ctx.code.tui.ext import seam
 from ctx.term import ansi
 
 
+@seam("width.resolve")
 def resolve(term: Any) -> bytes:
     """Pin the width policy from a measurement, or from what was remembered.
 

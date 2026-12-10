@@ -196,7 +196,8 @@ class OpenAIResponsesSDK(BaseLLMSDK):
                 for item_json in metadata["reasoning_items"]:
                     try:
                         item = json.loads(item_json) if isinstance(item_json, str) else item_json
-                    except Exception:
+                    except Exception:  # noqa: BLE001
+                        logger.debug("reasoning item replay parse failed", exc_info=True)
                         continue
                     if isinstance(item, dict) and item.get("type") == "reasoning":
                         input_items.append(item)

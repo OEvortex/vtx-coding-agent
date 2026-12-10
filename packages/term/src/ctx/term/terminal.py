@@ -34,8 +34,8 @@ except ImportError:  # non-POSIX (e.g. Windows): the TUI cannot run
 #: Button events (clicks and the wheel) plus SGR coordinates. Always on:
 #: reporting the pointer is what lets the wheel scroll the transcript, and
 #: shift+drag remains the terminal's own drag-select escape hatch.
-_MOUSE_ON = "\x1b[?1000h\x1b[?1006h"
-_MOUSE_OFF = "\x1b[?1006l\x1b[?1000l"
+_MOUSE_ON = "\x1b[?1000h\x1b[?1002h\x1b[?1006h"
+_MOUSE_OFF = "\x1b[?1006l\x1b[?1002l\x1b[?1000l"
 
 #: Autowrap off for the session: every frame writes rows padded to the full
 #: width, and on a terminal with wrapping still on, the last cell of such a row
@@ -564,7 +564,7 @@ class Terminal:
         if self._is_windows():
             try:
                 size = self._windows_console().size()
-            except Exception:
+            except Exception:  # noqa: BLE001
                 size = None
             if size and size[0] and size[1]:
                 return int(size[0]), int(size[1])

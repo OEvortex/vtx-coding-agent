@@ -12,7 +12,7 @@ def _run_git_command(cwd: str, args: list[str], timeout: int = 5) -> str:
             errors="replace",
             timeout=timeout,
         )
-    except Exception:
+    except Exception:  # noqa: BLE001
         return ""
 
     if result.returncode != 0:

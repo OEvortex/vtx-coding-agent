@@ -494,7 +494,7 @@ def build_event_object(event: str, payload: dict[str, Any]) -> Any:
         return payload
     try:
         return cls(**payload)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return payload
 
 

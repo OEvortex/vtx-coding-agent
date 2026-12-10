@@ -9,6 +9,7 @@ Discovery locations:
 2. Project: <cwd-or-ancestor>/.agents/skills/
 """
 
+import logging
 import os
 import re
 import shutil
@@ -21,6 +22,8 @@ from ctx.core.paths import get_agents_dir as get_user_skills_dir
 from ctx.core.paths import get_config_dir as get_ctx_config_dir
 
 from ._xml import escape_xml
+
+logger = logging.getLogger(__name__)
 
 MAX_NAME_LENGTH = 64
 MAX_DESCRIPTION_LENGTH = 1024
@@ -110,8 +113,8 @@ def _parse_frontmatter(content: str) -> dict[str, Any]:
         parsed = yaml.safe_load(frontmatter_text)
         if isinstance(parsed, dict):
             return {str(key): value for key, value in parsed.items()}
-    except Exception:
-        pass
+    except Exception:  # noqa: BLE001
+        logger.debug("skill frontmatter yaml parse failed", exc_info=True)
 
     result: dict[str, Any] = {}
     for line in frontmatter_text.split("\n"):
@@ -228,7 +231,7 @@ def _load_skill_from_dir(skill_dir: Path) -> tuple[Skill | None, list[SkillWarni
         )
         return skill, warnings
 
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         return None, [SkillWarning(file_path, str(e))]
 
 
@@ -256,8 +259,8 @@ def _load_skills_from_dir(
             if skill:
                 skills.append(skill)
 
-    except Exception:
-        pass
+    except Exception:  # noqa: BLE001
+        logger.debug("skill directory scan failed", exc_info=True)
 
     return LoadSkillsResult(skills=skills, warnings=warnings)
 
@@ -284,8 +287,8 @@ def _load_skills_recursive(directory: Path, *, max_depth: int = 2) -> LoadSkills
                     skills.append(skill)
                 else:
                     _walk(entry, depth + 1)
-        except Exception:
-            pass
+        except Exception:  # noqa: BLE001
+            logger.debug("recursive skill walk failed", exc_info=True)
 
     _walk(directory, 0)
     return LoadSkillsResult(skills=skills, warnings=warnings)
@@ -389,8 +392,8 @@ def sync_builtin_skills(package_names: str | list[str] | None = None) -> None:
                         if dst.exists():
                             shutil.rmtree(dst)
                         shutil.copytree(skill_dir, dst)
-        except Exception:
-            pass
+        except Exception:  # noqa: BLE001
+            logger.debug("bundled skill copy failed", exc_info=True)
 
 
 def load_skills(cwd: str | None = None) -> LoadSkillsResult:
@@ -474,8 +477,8 @@ def load_builtin_cmd_skills(package_names: str | list[str] | None = None) -> Loa
                     ]
                 )
                 all_warnings.extend(result.warnings)
-        except Exception:
-            pass
+        except Exception:  # noqa: BLE001
+            logger.debug("bundled skills load failed", exc_info=True)
     return LoadSkillsResult(skills=all_skills, warnings=all_warnings)
 
 
@@ -491,7 +494,7 @@ def strip_frontmatter(content: str) -> str:
 def render_skill_prompt(skill: Skill, query: str) -> str:
     try:
         content = Path(skill.path).read_text(encoding="utf-8")
-    except Exception:
+    except Exception:  # noqa: BLE001
         return _build_fallback_skill_prompt(skill.description, query)
     template = strip_frontmatter(content)
     if "$ARGUMENTS" in template:

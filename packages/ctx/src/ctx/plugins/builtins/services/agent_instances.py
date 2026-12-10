@@ -154,7 +154,7 @@ class AgentInstanceService:
                 continue
             try:
                 result = method()
-            except Exception:
+            except Exception:  # noqa: BLE001
                 log.debug("agent %r %s() failed during dispose", agent, name, exc_info=True)
                 continue
             if inspect.isawaitable(result):

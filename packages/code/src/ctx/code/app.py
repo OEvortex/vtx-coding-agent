@@ -3,6 +3,13 @@
 The frame is built bottom-up: transcript, ``─`` rule,
 composer, ``─`` rule, hint row. Overlays (approval, questions, pickers) take
 the composer's place instead of printing into the transcript.
+
+Rows may also *contribute* to the frame: ``ctx.tui`` carries a frame-rows
+contributor, a statusline segment and a ticker, and this module asks for all
+three by handing over a :class:`ctx.code.tui.ext.Frame` — what model is in use,
+how much room there is, what the person last said. Nothing provider-specific is
+decided here; the composition decides. ``ads`` and ``credits`` are the rows that
+use it, and removing them removes the panel.
 """
 
 from __future__ import annotations
@@ -24,7 +31,7 @@ from ctx.code import prefs, titles
 from ctx.code.atpath import expand_paths, list_candidates, parse_at
 from ctx.code.brand import VERSION
 from ctx.code.permissions import BUILTIN_MODES, PermissionRuntime
-from ctx.code.tui import blocks, footer, panels, sidebar
+from ctx.code.tui import blocks, ext, footer, panels, sidebar
 from ctx.code.tui.viewport import Viewport
 from ctx.term import ansi, chrome, theme
 from ctx.term.canvas import Painter
@@ -63,6 +70,23 @@ _MAX_SWARM_MENTIONS = 16
 #: Rows one wheel notch or arrow press moves the transcript. Small enough to
 #: read back through a reply line by line, large enough not to crawl.
 SCROLL_STEP = 3
+
+#: The transcript keeps at least this many columns when the sidebar is dragged
+#: wider -- a divider you can pull still must not eat the reader's view.
+_MIN_TRANSCRIPT_COLS = 24
+
+#: Blank columns between the transcript text and the sidebar's rule, so wrapped
+#: lines stop short of the divider instead of butting against it.
+_RULE_GAP = 2
+
+#: How long a finished plan stays in the panel before it hides. The model closes a
+#: plan by marking every step done (or clearing it); a moment of "all done" is
+#: worth seeing, a finished plan parked in the corner forever is not.
+_PLAN_LINGER_SECONDS = 6.0
+
+#: The same grace for the terminals: a finished job lingers so its final state is
+#: readable, then drops, and with no jobs left the section hides on its own.
+_TERMINAL_LINGER_SECONDS = 6.0
 
 #: Bound in ``run``: importing asyncio before the first frame would put ~85 ms
 #: of module loading in front of the keyboard.
@@ -132,6 +156,10 @@ class VxApp(_CommandBase):
         self.term = terminal or Terminal()
         self._term_ready = terminal is not None
         self.viewport = Viewport()
+        # A patch that changes what the TUI draws repaints through this, so a
+        # plugin loaded mid-session (or unloaded) is visible on the next tick.
+        with suppress(Exception):
+            ext.set_invalidator(self.viewport.invalidate)
         # The scrollback is ours to bound: the alternate screen gives the
         # terminal none of its own, so this is vx's history-limit.
         with suppress(Exception):
@@ -157,8 +185,16 @@ class VxApp(_CommandBase):
         self._is_running = False
         self._run_label = "working"
         self._run_started = 0.0
+        #: The agent emits InterruptedEvent from more than one layer (the turn
+        #: runner and the loop boundary), so a single user interrupt can arrive
+        #: several times. One notice per run is what the reader wants to see.
+        self._interrupt_noticed = False
         self._cancel_event: asyncio.Event | None = None
         self._pending_queue: deque[str] = deque()
+        #: The running agent, so a steer can reach this turn's next model call.
+        self._live_agent: Any = None
+        #: Whether the queued-prompts summary is expanded (alt+q).
+        self._queue_open = False
         #: Filled in ``run``: asyncio costs ~85 ms and none of it is needed to
         #: paint the frame or read a key.
         self._events: Any = None
@@ -171,6 +207,8 @@ class VxApp(_CommandBase):
         #: read off real state -- a tool result, or the job registry. Nothing to
         #: drift.
         self._sidebar = sidebar.Sidebar()
+        #: When a closed plan should stop being drawn (monotonic), or None.
+        self._plan_hide_at: float | None = None
         #: The swarm board page: ``left`` (or /swarm, or alt+s) opens it. It is a
         #: whole page, not a docked column, because a room needs the width.
         self._swarm: Any = None
@@ -190,6 +228,17 @@ class VxApp(_CommandBase):
         #: The panel belongs to the work: it opens when the agent has a plan or
         #: terminals, and closes when it has neither.
         self._show_sidebar = False
+        #: A session-scoped override that hides the panel outright, on top of the
+        #: automatic show-when-there-is-content rule. Toggled with alt+t.
+        self._sidebar_hidden = False
+        #: A user-dragged panel width (columns), or None for the automatic quarter.
+        #: Set by dragging the divider; session-scoped.
+        self._sidebar_width: int | None = None
+        self._sidebar_drag = False
+        #: The transcript width of the last non-drag frame. While the divider is
+        #: dragged the transcript is rendered at this width (a cache hit) so the
+        #: whole transcript is not re-wrapped on every motion event.
+        self._transcript_width = 0
         #: The terminal drawer: one running job, open over the transcript until
         #: it is closed. Clicking a terminal in the panel opens its drawer.
         self._terminal: panels.TerminalPanel | None = None
@@ -200,9 +249,10 @@ class VxApp(_CommandBase):
         self._drawer_rect: tuple[int, int, int, int] | None = None
         with suppress(Exception):
             # Reading prefs is cheap here and must never fail boot.
-            plan_open, jobs_open = prefs.sidebar_folds()
+            plan_open, jobs_open, stats_open = prefs.sidebar_folds()
             self._sidebar.todos_open = plan_open
             self._sidebar.jobs_open = jobs_open
+            self._sidebar.stats_open = stats_open
         #: The diff drawn under a patch that is still being written.
         self._stream_diffs: dict[str, blocks.DiffOutput] = {}
         self._tool_started: dict[str, float] = {}
@@ -223,6 +273,14 @@ class VxApp(_CommandBase):
         self._context_total: int | None = None
         self._context_used = 0
         self._stats_at = 0.0
+        # Live turn telemetry for the sidebar STATS section. Timestamps are
+        # monotonic: ttft is request->first token, tps is output/decode time.
+        self._tel_turn_start: float | None = None
+        self._tel_first_token: float | None = None
+        self._tel_out_chars = 0
+        self._tel_tps_now = 0.0
+        self._tps_history: deque[float] = deque(maxlen=12)
+        self._cache_history: deque[float] = deque(maxlen=12)
 
         # Overlays
         self._approval: dict[str, Any] | None = None
@@ -385,7 +443,7 @@ class VxApp(_CommandBase):
 
         try:
             entries = prompt_history.load()
-        except Exception:
+        except Exception:  # noqa: BLE001
             return
         self._history = entries + self._history if self._history else entries
 
@@ -394,7 +452,7 @@ class VxApp(_CommandBase):
             await self._init_runtime()
         except asyncio.CancelledError:
             raise
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._notice(f"startup failed: {exc}", tone="error")
         finally:
             _release_boot_memory()
@@ -626,7 +684,7 @@ class VxApp(_CommandBase):
             return
         try:
             events = self.decoder.feed(data)
-        except Exception:
+        except Exception:  # noqa: BLE001
             return
         self._batching = True
         try:
@@ -660,6 +718,15 @@ class VxApp(_CommandBase):
             return
         parts = key.split(":")
         action = parts[1] if len(parts) > 1 else ""
+        if action == "move":
+            # Button-motion while the divider is grabbed resizes the panel.
+            if self._sidebar_drag and len(parts) >= 4:
+                with suppress(Exception):
+                    self._drag_sidebar_to(int(parts[2]))
+            return
+        if action == "release":
+            self._sidebar_drag = False
+            return
         if action in ("wheelup", "wheeldown"):
             step = SCROLL_STEP if action == "wheelup" else -SCROLL_STEP
             panel = self._terminal
@@ -674,6 +741,10 @@ class VxApp(_CommandBase):
         if action in ("left", "click") and len(parts) >= 4:
             with suppress(Exception):
                 x, y = int(parts[2]), int(parts[3])
+                if self._sidebar_divider_hit(x, y):
+                    self._sidebar_drag = True
+                    return
+                self._sidebar_drag = False
                 if self._click_panel(x, y):
                     return
                 if 1 <= y <= len(self._frame):
@@ -692,7 +763,8 @@ class VxApp(_CommandBase):
         """A click on the panel: fold a section, or open that terminal."""
         from ctx.code.jobs import REGISTRY
 
-        if not self._side_cols or x <= self._side_main + sidebar.SIDEBAR_CHROME - 1:
+        panel_start = self._side_main + _RULE_GAP + sidebar.SIDEBAR_CHROME
+        if not self._side_cols or (x - 1) < panel_start:
             return False
         row = y - 1
         if row == self._sidebar.tasks_header_row:
@@ -705,11 +777,47 @@ class VxApp(_CommandBase):
             self._save_folds()
             self._draw()
             return True
+        if row == self._sidebar.stats_header_row:
+            self._sidebar.stats_open = not self._sidebar.stats_open
+            self._save_folds()
+            self._draw()
+            return True
         job_id = self._sidebar.job_hits.get(row)
         if job_id and REGISTRY.get(job_id) is not None:
             self._open_terminal(job_id)
             return True
         return False
+
+    def _sidebar_divider_hit(self, x: int, y: int) -> bool:
+        """True when ``(x, y)`` is the draggable divider between transcript and panel."""
+        if not self._side_cols:
+            return False
+        row = y - 1
+        if not 0 <= row < self._body_rows:
+            return False
+        # The rule is at 0-based column _side_main + _RULE_GAP; x is 1-based.
+        # Grab only the rule cell (and one cell to its left, in the gap), so a
+        # panel click just past the divider is not stolen by the resize handle.
+        rule_col = self._side_main + _RULE_GAP
+        return (x - 1) in (rule_col - 1, rule_col)
+
+    def _drag_sidebar_to(self, x: int) -> None:
+        """Resize the panel from a divider drag to 1-based column ``x``.
+
+        The width is recorded here but *not* drawn: a redraw per motion event
+        runs a full transcript re-wrap inside the stdin callback, so the input
+        backs up and the drag feels laggy. The ticker paints the frame at its own
+        cadence (raised while dragging), keeping input flowing so the edge tracks
+        the pointer smoothly.
+        """
+        _rows, cols = _fit_size(self.term.size())
+        main = max(1, (x - 1) - _RULE_GAP)
+        width = cols - sidebar.SIDEBAR_CHROME - _RULE_GAP - main
+        ceiling = cols - sidebar.SIDEBAR_CHROME - _RULE_GAP - _MIN_TRANSCRIPT_COLS
+        width = max(sidebar.SIDEBAR_MIN_WIDTH, min(width, ceiling))
+        if width == self._sidebar_width:
+            return
+        self._sidebar_width = width
 
     # -- the terminal drawer ---------------------------------------------
 
@@ -777,11 +885,12 @@ class VxApp(_CommandBase):
     def _open_link(uri: str) -> None:
         """Open a hyperlink off the event loop; a slow browser must not stall keys."""
         import threading
-        import webbrowser
+
+        from ctx.code.browser import open_url_detached
 
         def go() -> None:
             with suppress(Exception):
-                webbrowser.open(uri)
+                open_url_detached(uri)
 
         threading.Thread(target=go, daemon=True).start()
 
@@ -845,7 +954,7 @@ class VxApp(_CommandBase):
         self._pump_swarm_asks()
         try:
             return await event.future
-        except Exception:
+        except Exception:  # noqa: BLE001
             return ApprovalResponse.DENY
 
     def _pump_swarm_asks(self) -> None:
@@ -1037,6 +1146,11 @@ class VxApp(_CommandBase):
             self._submit()
             return
         if key == "alt+enter":
+            # Mid-turn, alt+enter steers the running turn; otherwise it is a
+            # newline in the composer.
+            if self._is_running and self._input.strip():
+                self._steer_current()
+                return
             self._insert("\n")
             return
         if key == "backspace":
@@ -1089,11 +1203,28 @@ class VxApp(_CommandBase):
         if key in ("ctrl+right", "alt+f"):
             self._cursor = self._word_end()
             return
+        if key == "alt+q":
+            # Expand the queued-prompt summary to read what is waiting.
+            if self._pending_queue:
+                self._queue_open = not self._queue_open
+                self.viewport.touch()
+            return
         if key == "ctrl+g":
-            fold = not (self._sidebar.todos_open or self._sidebar.jobs_open)
+            fold = not (
+                self._sidebar.todos_open or self._sidebar.jobs_open or self._sidebar.stats_open
+            )
             self._sidebar.todos_open = fold
             self._sidebar.jobs_open = fold
+            self._sidebar.stats_open = fold
             self._save_folds()
+            return
+        if key == "alt+t":
+            # Fully close or open the panel for the rest of the session; the
+            # per-section folds (ctrl+g) are left as they were. This is the only
+            # thing that closes the panel -- it never closes itself.
+            self._sidebar_hidden = not self._sidebar_hidden
+            self._show_sidebar = not self._sidebar_hidden
+            self.viewport.touch()
             return
         if key == "ctrl+y":
             if self._kill_ring:
@@ -1769,7 +1900,7 @@ class VxApp(_CommandBase):
             return
         try:
             levels = list(rt.effective_thinking_levels)
-        except Exception:
+        except Exception:  # noqa: BLE001
             return
         if not levels:
             return
@@ -1907,7 +2038,7 @@ class VxApp(_CommandBase):
         try:
             await rt.compact_now()
             self._notice("context compacted")
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             self._notice(f"compact failed: {e}", tone="error")
 
     def _handle_shell(self, text: str) -> None:
@@ -1959,7 +2090,7 @@ class VxApp(_CommandBase):
                     + block.output
                     + "\n```\n\nWhat would you like me to do with this?"
                 )
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             block.output = f"error: {e}"
             block.success = False
             block.done = True
@@ -2001,14 +2132,56 @@ class VxApp(_CommandBase):
             if perms is not None:
                 mode_map = {"ask": "prompt", "auto": "auto"}
                 perms.mode = mode_map.get(self._permission_runtime.mode, "prompt")
-        except Exception:
-            pass
+        except Exception:  # noqa: BLE001
+            logging.getLogger(__name__).debug("permission mode sync failed", exc_info=True)
         asyncio.get_running_loop().create_task(self._run_agent(agent, prompt, images))
+
+    def _queue_rows(self, cols: int) -> list[str]:
+        """The queued-prompt summary above the composer: one line, or the list."""
+        t = theme.current()
+        n = len(self._pending_queue)
+        if not self._queue_open:
+            return [ansi.clip(f"{t.dim_style}\u25b8 {n} queued (alt+q to view){ansi.RESET}", cols)]
+        rows = [ansi.clip(f"{t.dim_style}\u25be {n} queued (alt+q to hide){ansi.RESET}", cols)]
+        for index, prompt in enumerate(self._pending_queue, 1):
+            first = prompt.strip().splitlines()[0] if prompt.strip() else ""
+            rows.append(ansi.clip(f"{t.dim_style}  {index}  {first}{ansi.RESET}", cols))
+        return rows
+
+    def _steer_hint(self, cols: int) -> str:
+        """What the composer will do mid-turn: steer this turn or queue after."""
+        t = theme.current()
+        hint = "\u2937 alt+\u21b5 steer \u00b7 \u21b5 queue \u00b7 esc interrupt"
+        return ansi.clip(f"{t.dim_style}{hint}{ansi.RESET}", cols)
+
+    def _steer_current(self) -> None:
+        """Send the composer text into the running turn before its next model call."""
+        text = self._input.strip()
+        if not text:
+            return
+        self._input = ""
+        self._cursor = 0
+        self._undo_stack.clear()
+        self._input_scroll = None
+        agent = self._live_agent
+        if agent is not None and hasattr(agent, "steer"):
+            try:
+                agent.steer(text)
+            except Exception:  # noqa: BLE001
+                logging.getLogger(__name__).debug("steer failed", exc_info=True)
+            self._notice(text if len(text) <= 60 else f"{text[:57]}\u2026", topic="steer")
+            self.viewport.touch()
+            return
+        # No live agent to steer: fall back to queueing for after the turn.
+        self._pending_queue.append(expand_paths(text, self.cwd))
+        self._notice(f"queued \u00b7 {len(self._pending_queue)} pending")
 
     async def _run_agent(self, agent: Any, prompt: str, images: list[Any] | None = None) -> None:
         from ctx.code.cli import trace
 
         trace("turn task started")
+        self._interrupt_noticed = False
+        self._live_agent = agent
         pump = asyncio.get_running_loop().create_task(self._pump_notices(agent))
         try:
             async for event in agent.run(
@@ -2017,7 +2190,7 @@ class VxApp(_CommandBase):
                 self._events.put_nowait(event)
         except asyncio.CancelledError:
             raise
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             from ctx.core import ErrorEvent
 
             self._events.put_nowait(ErrorEvent(error=str(e)))
@@ -2025,6 +2198,7 @@ class VxApp(_CommandBase):
             pump.cancel()
             with suppress(asyncio.CancelledError, Exception):
                 await pump
+            self._live_agent = None
             self._events.put_nowait(_RunDone())
 
     async def _pump_notices(self, agent: Any) -> None:
@@ -2153,9 +2327,17 @@ class VxApp(_CommandBase):
             self._cancel_event = None
             if self._pending_queue:
                 self._enqueue_or_run(self._pending_queue.popleft())
+            else:
+                self._queue_open = False
             return
 
         if isinstance(ev, TurnStartEvent):
+            # A model call begins: reset the per-request clocks so ttft and tps
+            # describe this request, not the last one.
+            self._tel_turn_start = time.monotonic()
+            self._tel_first_token = None
+            self._tel_out_chars = 0
+            self._tel_tps_now = 0.0
             return
         if isinstance(ev, ThinkingStartEvent):
             self._break_group()
@@ -2166,6 +2348,7 @@ class VxApp(_CommandBase):
                 self.viewport.add(self._live_thinking)
             return
         if isinstance(ev, ThinkingDeltaEvent):
+            self._tel_note_output(ev.delta)
             if self._live_thinking is not None:
                 self._live_thinking.text += ev.delta
                 self.viewport.touch()
@@ -2189,6 +2372,7 @@ class VxApp(_CommandBase):
             self._break_group()
             block = self._assistant_block()
             block.text += ev.delta
+            self._tel_note_output(ev.delta)
             self._run_label = "responding"
             self.viewport.touch()
             return
@@ -2320,7 +2504,9 @@ class VxApp(_CommandBase):
             return
         if isinstance(ev, InterruptedEvent):
             self._finish_live()
-            self._notice("interrupted", tone="cancelled")
+            if not self._interrupt_noticed:
+                self._interrupt_noticed = True
+                self._notice("interrupted", tone="cancelled")
             return
         if isinstance(ev, HostNoticeEvent):
             self._notice(str(ev.text))
@@ -2329,10 +2515,11 @@ class VxApp(_CommandBase):
             self._notice(f"background task “{ev.description}” {ev.status}")
             return
         if isinstance(ev, TurnEndEvent):
-            if ev.assistant_message and ev.assistant_message.usage:
-                usage = ev.assistant_message.usage
+            usage = ev.assistant_message.usage if ev.assistant_message else None
+            if usage:
                 self._usage["in"] += usage.input_tokens
                 self._usage["out"] += usage.output_tokens
+            self._tel_finish_turn(usage)
             return
         if isinstance(ev, AgentEndEvent):
             self._finish_live()
@@ -2479,8 +2666,10 @@ class VxApp(_CommandBase):
                     text = await generate_recap(context, provider)
                     if text:
                         return text
-            except Exception:
-                pass
+            except Exception:  # noqa: BLE001
+                logging.getLogger(__name__).debug(
+                    "provider recap generation failed", exc_info=True
+                )
         from ctx.code.commands.sessions import _local_recap
 
         return _local_recap(session)
@@ -2501,7 +2690,7 @@ class VxApp(_CommandBase):
             self._fill_recap(text)
         except asyncio.CancelledError:
             raise
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._dismiss_recap()
             self._fail(f"recap failed: {exc}", topic="recap")
         finally:
@@ -2510,19 +2699,40 @@ class VxApp(_CommandBase):
     def _save_folds(self) -> None:
         """A folded section stays folded; the panel's presence is not ours to keep."""
         with suppress(Exception):
-            prefs.set_sidebar_folds(self._sidebar.todos_open, self._sidebar.jobs_open)
+            prefs.set_sidebar_folds(
+                self._sidebar.todos_open, self._sidebar.jobs_open, self._sidebar.stats_open
+            )
 
     def _reset_sidebar(self) -> None:
         """A new conversation has no plan of its own yet."""
         self._sidebar.todos.clear()
+        self._sidebar.tasks_hidden = False
+        self._plan_hide_at = None
         self._sync_sidebar()
 
     def _sync_sidebar(self) -> None:
-        """The panel is there exactly when it has something to show."""
-        wanted = self._sidebar.has_content()
+        """Open the panel when there is work, then keep it open until the user
+        closes it with alt+t. A finished task or an empty plan must not yank the
+        column away from under the reader."""
+        if self._sidebar_hidden:
+            wanted = False
+        elif self._sidebar.has_content():
+            wanted = True
+        else:
+            wanted = self._show_sidebar
         if wanted != self._show_sidebar:
             self._show_sidebar = wanted
             self.viewport.touch()
+
+    def _panel_cols(self, cols: int, rows: int) -> int:
+        """The panel width: the user-dragged size, else the automatic quarter."""
+        if not self._show_sidebar:
+            return 0
+        auto = sidebar.sidebar_cols(cols, rows)
+        if auto == 0 or self._sidebar_width is None:
+            return auto
+        max_panel = cols - sidebar.SIDEBAR_CHROME - _RULE_GAP - _MIN_TRANSCRIPT_COLS
+        return max(sidebar.SIDEBAR_MIN_WIDTH, min(self._sidebar_width, max_panel))
 
     def _note_result(self, result: Any, file_changes: Any = None) -> None:
         """Fold a finished call into the sidebar's plan.
@@ -2541,7 +2751,27 @@ class VxApp(_CommandBase):
                 for item in ui_data["todos"]
                 if isinstance(item, dict) and item.get("text")
             ]
+            # A plan the model finished (every step done, or cleared) lingers a
+            # moment, then its section hides. A fresh open plan cancels that and
+            # shows again.
+            closed = not self._sidebar.todos or all(
+                todo.status == "done" for todo in self._sidebar.todos
+            )
+            if closed:
+                self._plan_hide_at = time.monotonic() + _PLAN_LINGER_SECONDS
+            else:
+                self._plan_hide_at = None
+                self._sidebar.tasks_hidden = False
         self._sync_sidebar()
+
+    def _expire_plan(self) -> None:
+        """Hide a finished plan once its linger has run out."""
+        if self._plan_hide_at is None or time.monotonic() < self._plan_hide_at:
+            return
+        self._plan_hide_at = None
+        if not self._sidebar.tasks_hidden:
+            self._sidebar.tasks_hidden = True
+            self.viewport.touch()
 
     def _stream_patch(
         self, tool_call_id: str, block: blocks.ApplyPatchToolStatus, args: dict[str, Any]
@@ -2605,6 +2835,57 @@ class VxApp(_CommandBase):
         if self._thinking_started is None:
             return None
         return max(0.0, time.monotonic() - self._thinking_started)
+
+    # -- live telemetry ----------------------------------------------------
+
+    def _tel_note_output(self, text: str) -> None:
+        """Stamp the first token and keep the within-turn tps estimate warm."""
+        now = time.monotonic()
+        if self._tel_first_token is None:
+            self._tel_first_token = now
+        self._tel_out_chars += len(text)
+        elapsed = now - self._tel_first_token
+        if elapsed > 0.05:
+            # ~4 chars per token: a live estimate until the provider reports
+            # real output tokens at turn end, which overwrites it.
+            self._tel_tps_now = (self._tel_out_chars / 4) / elapsed
+
+    def _tel_finish_turn(self, usage: Any) -> None:
+        """Fold the turn's tps and cache hit into the rolling history."""
+        now = time.monotonic()
+        if self._tel_turn_start is not None and self._tel_first_token is not None:
+            decode = now - self._tel_first_token
+            out = usage.output_tokens if usage and usage.output_tokens else self._tel_out_chars / 4
+            if decode > 0.05 and out:
+                self._tel_tps_now = out / decode
+                self._tps_history.append(self._tel_tps_now)
+        if usage:
+            uncached = usage.input_tokens
+            cached = usage.cache_read_tokens
+            written = usage.cache_write_tokens
+            total = uncached + cached + written
+            # A provider that reports cache reads but omits the uncached prompt
+            # count gives uncached == written == 0; that is a missing
+            # denominator, not a measured 100% hit. Skip it so the bar cannot
+            # pin to a misleading full.
+            if cached and total and not (uncached == 0 and written == 0):
+                self._cache_history.append(cached / total)
+        self._tel_turn_start = None
+        self._tel_first_token = None
+        self._tel_out_chars = 0
+
+    def _stats_snapshot(self) -> sidebar.Stats:
+        """The live STATS view: current turn while running, last turn when idle."""
+        live = self._is_running
+        if live and self._tel_tps_now:
+            tps: float | None = self._tel_tps_now
+        else:
+            tps = self._tps_history[-1] if self._tps_history else None
+        series = list(self._tps_history)
+        if live and self._tel_tps_now:
+            series = [*series, self._tel_tps_now][-12:]
+        cache = self._cache_history[-1] if self._cache_history else None
+        return sidebar.Stats(tps=tps, cache=cache, live=live, tps_series=series)
 
     def _finish_live(self) -> None:
         # A call still running when the turn ends was interrupted: vx marks it
@@ -2920,12 +3201,13 @@ class VxApp(_CommandBase):
                 # exists to carry the clock and the panel. Reduced motion asks
                 # for stillness, so the ticker halves rather than stopping --
                 # streamed text still has to land.
-                rate = 60 if self._is_running else 20
+                rate = 60 if (self._is_running or self._sidebar_drag) else 20
                 if theme.reduced_motion():
                     rate //= 2
                 await asyncio.sleep(1 / rate)
                 try:
                     self._watch_swarm_idle()
+                    ext.tick(self._facts())
                     self._drain_events()
                     self._refresh_stats()
                     self._maybe_recap()
@@ -2936,10 +3218,10 @@ class VxApp(_CommandBase):
                             with suppress(Exception):
                                 self._handle_key(ev)
                     self._draw()
-                except Exception:
+                except Exception:  # noqa: BLE001
                     # Never let a single bad event or frame kill the ticker,
                     # which would freeze event draining and rendering.
-                    pass
+                    logging.getLogger(__name__).debug("event tick failed", exc_info=True)
         except asyncio.CancelledError:
             pass
 
@@ -3007,6 +3289,14 @@ class VxApp(_CommandBase):
             self._input, self._cursor, cols, input_rows, secret=prompt is not None, scroll=scroll
         )
         rows: list[str] = []
+        # Whatever the composition wants shown above the composer. It comes out
+        # of the transcript's rows, which is why a contributor is told the height
+        # and may fold itself down to one line on a short terminal.
+        rows.extend(ext.frame_rows(self._facts(cols=cols, height=height, prompt=True)))
+        if self._is_running and self._pending_queue:
+            rows.extend(self._queue_rows(cols))
+        if self._is_running and prompt is None and self._input.strip():
+            rows.append(self._steer_hint(cols))
         if prompt is not None:
             rows.append(chrome.rule(cols))
             rows.append(prompt_row(str(prompt.get("label") or ""), cols))
@@ -3117,6 +3407,31 @@ class VxApp(_CommandBase):
         rows.append(self._hint(cols))
         return rows, caret
 
+    def _facts(self, *, cols: int = 0, height: int = 0, prompt: bool = False) -> ext.Frame:
+        """What the frame is, for the rows that contribute to it.
+
+        Facts only: which provider and model are in use, how much room the frame
+        has, and — when a contributor asks for it — the last human turn. A
+        contributor decides for itself whether any of that concerns it.
+        """
+        rt = self.runtime
+        size = self._last_size or (0, 0)
+        return ext.Frame(
+            cols=cols or size[1] or 80,
+            height=height or size[0] or 24,
+            provider=getattr(rt, "model_provider", "") or "",
+            model=getattr(rt, "model", "") or "",
+            prompt=self._last_user_prompt() if prompt else None,
+        )
+
+    def _last_user_prompt(self) -> str | None:
+        """The last human turn, which is the only targeting signal the ad API takes."""
+        for block in reversed(self.viewport.blocks):
+            text = getattr(block, "text", None)
+            if isinstance(block, blocks.UserTurn) and isinstance(text, str) and text.strip():
+                return text.strip()
+        return None
+
     def _hint(self, cols: int) -> str:
         rt = self.runtime
         right = ""
@@ -3152,6 +3467,7 @@ class VxApp(_CommandBase):
             workspace=workspace,
             branch=_git_branch(self.cwd),
             right=right,
+            extra=ext.status_segments(self._facts(cols=cols)),
         )
 
     def _overlay(self, rows: list[str]) -> list[str]:
@@ -3195,20 +3511,35 @@ class VxApp(_CommandBase):
             # The board is a page, not a band: it lays out the whole frame itself.
             self._draw_swarm(rows, cols)
             return
-        foot, caret = self._footer(cols, rows)
+        # Decide the panel before laying out the footer: the composer and the
+        # rules are drawn to the transcript column, so they stop at the sidebar's
+        # rule instead of running underneath it. The panel gives way first -- it
+        # is a summary, and a summary beside a two-word-wide transcript is not
+        # worth the columns. It is a view of the registry, so it appears with the
+        # first job and (see _sync_sidebar) stays until the user closes it.
+        self._expire_plan()
+        self._sidebar.stats = self._stats_snapshot()
+        self._sidebar.jobs = _job_rows()
+        self._sync_sidebar()
+        panel_cols = self._panel_cols(cols, rows)
+        main = cols - (panel_cols + sidebar.SIDEBAR_CHROME + _RULE_GAP) if panel_cols else cols
+        foot, caret = self._footer(main, rows)
         foot = foot[-max(1, rows - 1) :]
         area = max(1, rows - len(foot))
         self._body_rows = area
-        # The panel gives way first: it is a summary, and a summary beside a
-        # two-word-wide transcript is not worth the columns.
-        # The panel is a view of the registry, so it reports a job the moment it
-        # starts -- and the panel itself appears with it.
-        self._sidebar.jobs = _job_rows()
-        self._sync_sidebar()
-        panel_cols = sidebar.sidebar_cols(cols, rows) if self._show_sidebar else 0
-        main = cols - (panel_cols + sidebar.SIDEBAR_CHROME) if panel_cols else cols
-        transcript = self.viewport.visible(main, area)
-        transcript = self.viewport.highlight(transcript)
+        # While the divider is dragged, reflowing the whole transcript on every
+        # motion is what made the edge lag (the block cache holds one width, so a
+        # new width re-wraps everything). Render it at the last committed width --
+        # a cache hit -- and just clip/pad to the moving column; it reflows once
+        # when the drag ends.
+        if self._sidebar_drag and panel_cols and self._transcript_width:
+            render_w = self._transcript_width
+            transcript = self.viewport.highlight(self.viewport.visible(render_w, area))
+            if render_w != main:
+                transcript = [_pad_to(ansi.clip(row, main), main) for row in transcript]
+        else:
+            transcript = self.viewport.highlight(self.viewport.visible(main, area))
+            self._transcript_width = main
         if self.viewport.unseen:
             # The gap above the footer is the natural place for the tooltip:
             # it points at the tail without covering the reader's transcript.
@@ -3219,11 +3550,13 @@ class VxApp(_CommandBase):
             transcript = self._overlay(transcript)
         if panel_cols:
             rule = f"{theme.current().dim_style}\u2502{ansi.RESET} "
+            gap = " " * _RULE_GAP
             panel = self._sidebar.rows(panel_cols, len(transcript))
             # The viewport leaves short rows short -- the painter pads them --
-            # so the gap to the rule has to be made up here.
+            # so the gap and the space before the rule are made up here.
             transcript = [
-                f"{_pad_to(row, main)}{rule}{panel[index]}" for index, row in enumerate(transcript)
+                f"{_pad_to(row, main)}{gap}{rule}{panel[index]}"
+                for index, row in enumerate(transcript)
             ]
         frame = transcript + foot
         frame = frame[:rows] if len(frame) > rows else frame + [""] * (rows - len(frame))
@@ -3340,13 +3673,26 @@ def _fit_size(size: tuple[int, int]) -> tuple[int, int]:
 
 
 def _job_rows() -> list[sidebar.JobRow]:
-    """The registry as the panel draws it: four fields, no process."""
+    """The tasks to draw: the running ones, plus any that just finished.
+
+    A finished task lingers for a few seconds so its final state is readable,
+    then drops; with no running and no lingering jobs left the Terminals section
+    hides on its own. The registry keeps finished jobs for ``bash`` status.
+    """
     from ctx.code.jobs import REGISTRY
 
-    return [
-        sidebar.JobRow(id=job.id, command=job.command, status=job.status, label=job.label())
-        for job in REGISTRY.all()
-    ]
+    now = time.monotonic()
+    rows: list[sidebar.JobRow] = []
+    for job in REGISTRY.all():
+        running = job.status == "running"
+        recent = job.ended is not None and (now - job.ended) <= _TERMINAL_LINGER_SECONDS
+        if running or recent:
+            rows.append(
+                sidebar.JobRow(
+                    id=job.id, command=job.command, status=job.status, label=job.label()
+                )
+            )
+    return rows
 
 
 def _pad_to(row: str, width: int) -> str:
@@ -3424,10 +3770,10 @@ def _search_error(block: blocks.SearchToolStatus, result: Any) -> None:
 
 
 def _search_results(ui_data: Any) -> blocks.SearchResults | None:
-    """A search's detail block: the counts line, and the hits when ctrl+o asks.
+    """A search's detail block: the counts line and the hits, when ctrl+o asks.
 
     Placed after every search, because ctrl+o has to have something to open;
-    the counts line always shows, the hits only when asked.
+    collapsed, a search is its one-line row alone and this draws nothing.
     """
     if not isinstance(ui_data, dict):
         return None
@@ -3615,7 +3961,7 @@ def _parse_args(args: Any) -> dict:
             import json
 
             return json.loads(args) if args.strip().startswith("{") else {"value": args}
-        except Exception:
+        except Exception:  # noqa: BLE001
             return {"value": args}
     return {}
 
@@ -3730,7 +4076,7 @@ def _tool_target(name: str, args: Any) -> str:
             import json
 
             args = json.loads(args) if args.strip().startswith("{") else {"value": args}
-        except Exception:
+        except Exception:  # noqa: BLE001
             args = {"value": args}
     if not isinstance(args, dict):
         return ""
@@ -3842,5 +4188,5 @@ def _read_git_branch(cwd: str) -> str | None:
         if not branch or branch == "HEAD" or branch.startswith("No commits"):
             return None
         return branch + ("*" if len(lines) > 1 else "")
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None

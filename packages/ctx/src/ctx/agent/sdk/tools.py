@@ -36,7 +36,7 @@ def _function_to_params_model(func: Callable[..., Any]) -> tuple[type[BaseModel]
     sig = inspect.signature(func)
     try:
         hints = get_type_hints(func, include_extras=False)
-    except Exception:
+    except Exception:  # noqa: BLE001
         hints = {}
 
     fields: dict[str, Any] = {}
@@ -188,7 +188,7 @@ async def _execute_function_tool(
                         cancel_task.cancel()
             else:
                 result = await coro
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         return ToolResult(success=False, result=f"Error: {exc}")
 
     if isinstance(result, ToolResult):
@@ -226,9 +226,9 @@ def _coerce_params_for_function(func: Callable[..., Any], params: BaseModel) -> 
             annotations[name] = param.annotation
         try:
             hints = get_type_hints(func, globalns=globalns, localns=localns, include_extras=False)
-        except Exception:
+        except Exception:  # noqa: BLE001
             hints = annotations
-    except Exception:
+    except Exception:  # noqa: BLE001
         hints = {}
 
     raw = params.model_dump(exclude_none=True)
@@ -367,7 +367,7 @@ class _AgentAsTool(BaseTool):
             if self._custom_output_extractor is not None:
                 output = self._custom_output_extractor(result)
             return ToolResult(success=True, result=str(output))
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             return ToolResult(success=False, result=f"Agent-as-tool failed: {exc}")
 
 

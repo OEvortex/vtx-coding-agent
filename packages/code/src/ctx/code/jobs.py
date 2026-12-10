@@ -228,7 +228,7 @@ class Job:
             self.proc.stdin.write(text.encode())
             self.note(f"[vx] input sent: {text.rstrip()}")
             return True
-        except Exception:
+        except Exception:  # noqa: BLE001
             return False
 
 
@@ -261,7 +261,9 @@ class JobRegistry:
 
     # -- lifecycle -----------------------------------------------------------
 
-    async def start(self, command: str, owner: str = "", *, wait_ms: int = 0) -> Job | None:
+    async def start(
+        self, command: str, owner: str = "", *, wait_ms: int = 0, cwd: Path | str | None = None
+    ) -> Job | None:
         """Spawn ``command`` as a job. None when the shell could not be found."""
         job_id = self.new_id()
         argv = _get_spawn_argv(command)
@@ -273,6 +275,7 @@ class JobRegistry:
             stderr=asyncio.subprocess.PIPE,
             stdin=asyncio.subprocess.PIPE,
             env=_get_env(),
+            cwd=str(cwd) if cwd else None,
             start_new_session=not _IS_WINDOWS,
             limit=_STREAM_LIMIT_BYTES,
         )

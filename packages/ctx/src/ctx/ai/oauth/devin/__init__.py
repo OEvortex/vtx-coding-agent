@@ -29,6 +29,7 @@ import aiohttp
 
 from ctx.ai.base import BaseProvider, LLMStream, ProviderConfig
 from ctx.ai.providers.sanitize import sanitize_surrogates
+from ctx.ai.streaming_json import ToolCallArgumentsStream
 from ctx.protocol.errors import format_error
 from ctx.protocol.types import (
     AssistantMessage,
@@ -90,7 +91,7 @@ def _jwt_exp(token: str) -> float | None:
         data = json.loads(base64.urlsafe_b64decode(payload.encode()))
         exp = data.get("exp")
         return float(exp) if isinstance(exp, (int, float)) else None
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
 
 
@@ -109,7 +110,7 @@ def load_devin_credentials() -> DevinCredentials | None:
             api_server_url = str(data.get("api_server_url") or api_server_url)
             devin_api_url = str(data.get("devin_api_url") or devin_api_url)
             webapp_host = str(data.get("devin_webapp_host") or webapp_host)
-        except (OSError, tomllib.TOMLDecodeError):
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
             pass
     if env_token:
         token = env_token
@@ -635,15 +636,24 @@ class DevinSDKProvider(BaseProvider):
                     if idx is None:
                         idx = next_tool_index
                         next_tool_index += 1
-                        tool_states[idx] = {"id": tc_id, "name": "", "args": ""}
+                        tool_states[idx] = {
+                            "id": tc_id,
+                            "name": "",
+                            "args": ToolCallArgumentsStream(),
+                        }
                         yield ToolCallStart(id=tc_id, name=delta.name or "", index=idx)
                     st = tool_states[idx]
                     if delta.name and not st["name"]:
                         st["name"] = delta.name
                     frag = delta.arguments_json or ""
                     if frag:
-                        st["args"] += frag
-                        yield ToolCallDelta(index=idx, arguments_delta=frag)
+                        # Like every other provider: yield the tolerant-parse
+                        # snapshot with each fragment so the UI can stream a
+                        # diff (apply_patch) instead of waiting for the end.
+                        partial = st["args"].append(frag)
+                        yield ToolCallDelta(
+                            index=idx, arguments_delta=frag, partial_arguments=partial
+                        )
                 reason = int(resp.stop_reason) if resp.stop_reason else 0
                 if reason:
                     stop_reason = self._map_stop_reason(reason)
@@ -651,16 +661,12 @@ class DevinSDKProvider(BaseProvider):
             async for part in flush_signature():
                 yield part
             for idx in sorted(tool_states):
-                args = tool_states[idx]["args"]
-                try:
-                    parsed = json.loads(args) if args.strip() else {}
-                    err = None
-                except json.JSONDecodeError:
-                    parsed = {"raw": args}
-                    err = "invalid JSON"
-                yield ToolCallEnd(index=idx, arguments=parsed, arguments_error=err)
+                parsed = tool_states[idx]["args"].finish()
+                yield ToolCallEnd(
+                    index=idx, arguments=parsed.arguments, arguments_error=parsed.arguments_error
+                )
             yield StreamDone(stop_reason=stop_reason)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             yield StreamError(error=format_error(e))
 
     def should_retry_for_error(self, error: Exception) -> bool:

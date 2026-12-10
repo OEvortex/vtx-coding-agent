@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 
+from ctx.code.tui.ext import seam
 from ctx.core.paths import get_config_dir
 from ctx.core.token_usage import sync_usage_ledger
 
@@ -81,6 +82,7 @@ def _to_daily(bucket: list[int]) -> DailyUsage:
     )
 
 
+@seam("usage.aggregate")
 def aggregate_usage(days: int = HEATMAP_DAYS, *, today: date | None = None) -> UsageReport:
     """Usage for the last ``days``, the last 30 days, and all time.
 

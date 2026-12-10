@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from ctx.code.tui.ext import seam
 from ctx.term import ansi, chrome
 from ctx.term import theme as _theme
 from ctx.term.menu import MENU_LABEL_GAP, MENU_MAX_ROWS, MenuItem
@@ -31,6 +32,7 @@ BLOCK_FULL = "\u2588"
 BLOCK_EMPTY = "\u2591"
 
 
+@seam("footer.context_meter")
 def context_meter(used: int, total: int | None, cells: int = CONTEXT_CELLS) -> str:
     """``██░░░░░░░░ 18%``: how full the window is, as a bar and a percentage.
 
@@ -87,6 +89,7 @@ def jump_to_latest_pill(cols: int) -> str:
 # -- hint row ----------------------------------------------------------------
 
 
+@seam("footer.compact_model")
 def compact_model(model: str) -> str:
     bare = model.rsplit("/", 1)[-1]
     for old, new in (
@@ -108,6 +111,7 @@ def permission_label(mode: str) -> str:
     return mode
 
 
+@seam("footer.hint_row")
 def hint_row(
     *,
     cols: int,
@@ -119,6 +123,7 @@ def hint_row(
     workspace: str,
     branch: str | None = None,
     right: str = "",
+    extra: Sequence[str] = (),
 ) -> str:
     segments: list[str] = []
     if permission:
@@ -130,6 +135,10 @@ def hint_row(
     meter = context_meter(context_used, context_total)
     if meter:
         segments.append(meter)
+    # Contributors that are not part of the frame's own arguments: the FreePi
+    # credit meter, and anything a plugin wants beside it. Empty segments are
+    # dropped so a provider that reports nothing costs no separator.
+    segments.extend(segment for segment in extra if segment)
     identity = _workspace_identity(workspace, branch, cols)
     left = SEPARATOR.join(segments)
     right_width = ansi.width(right)
@@ -181,6 +190,7 @@ def elapsed_note(seconds: float) -> str:
     return f"{total // 3600}h {(total % 3600) // 60}m"
 
 
+@seam("footer.activity_note")
 def activity_note(label: str, started: float, now: float, queued: int = 0) -> str:
     """The running note: spinner, what is happening, how long, and the way out."""
     elapsed = max(0.0, now - started)
@@ -196,6 +206,7 @@ def activity_note(label: str, started: float, now: float, queued: int = 0) -> st
     return note
 
 
+@seam("footer.attachment_row")
 def attachment_row(attachments: Sequence[Any], cols: int) -> str:
     """The chips above the composer: what the next prompt will carry.
 
@@ -240,6 +251,7 @@ EFFORT_EMPTY = "\u25a1"
 EFFORT_NEUTRAL = "none"
 
 
+@seam("footer.effort_cluster")
 def effort_cluster(levels: Sequence[str], current: str | None) -> str:
     """prime-agent's effort cluster: ``\u2190 \u2192 \u25a0\u25a0\u25a1\u25a1 medium``.
 
@@ -263,6 +275,7 @@ def effort_cluster(levels: Sequence[str], current: str | None) -> str:
     return f"{arrow} {squares} {t.dim_style}\u2192 {label}{ansi.RESET}"
 
 
+@seam("footer.model_panel")
 def model_panel(
     *,
     cols: int,

@@ -14,6 +14,8 @@ The composer's full key map, as listed under the commands in `/help` (`KEY_BINDI
 | Keys | Action |
 |---|---|
 | `ctrl+g` | Fold the sidebar's sections |
+| `alt+t` | Hide / show the whole sidebar for this session |
+| `alt+q` | Expand / collapse the queued prompts while a turn runs |
 | `ctrl+f` | Search the transcript |
 | `n` / `N` | Next / previous search match |
 | `ctrl+end` | Jump to the latest message |
@@ -33,10 +35,10 @@ The composer's full key map, as listed under the commands in `/help` (`KEY_BINDI
 | `ctrl+left` / `ctrl+right` | Move by word |
 | `ctrl+y` | Yank the last kill |
 | `alt+y` | Cycle the kill ring |
-| `alt+enter` | New line without sending |
+| `alt+enter` | New line without sending — or steer the running turn when it is busy |
 | `ctrl+o` | Expand a `!cmd` shell block's output |
 
-Note the newline key is `alt+enter`: terminals send a distinct sequence for it, while `shift+enter` usually arrives as plain `enter` and would submit.
+Note the newline key is `alt+enter`: terminals send a distinct sequence for it, while `shift+enter` usually arrives as plain `enter` and would submit. While a turn is running, `alt+enter` sends the composer's text into that turn instead (a steer), and plain `enter` queues it for after.
 
 ## Modes and exit
 

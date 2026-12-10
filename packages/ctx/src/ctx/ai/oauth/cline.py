@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import os
 import time
 from dataclasses import dataclass
@@ -26,6 +27,8 @@ from pathlib import Path
 from typing import Any
 
 from ctx.core.paths import get_config_dir
+
+logger = logging.getLogger(__name__)
 
 _WORKOS_CLIENT_ID = os.getenv("CLINE_WORKOS_CLIENT_ID", "client_01K3A541FN8TA3EPPHTD2325AR")
 _WORKOS_BASE = "https://api.workos.com"
@@ -97,8 +100,8 @@ def _expires_at_to_ms(value: Any) -> int:
 
             dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
             return int(dt.timestamp() * 1000)
-        except Exception:
-            pass
+        except Exception:  # noqa: BLE001
+            logger.debug("ISO8601 timestamp parse failed", exc_info=True)
     return 0
 
 
@@ -130,7 +133,7 @@ def _load_native_credentials() -> ClineCredentials | None:
             email=email,
             metadata=metadata,
         )
-    except (OSError, json.JSONDecodeError, KeyError, TypeError):
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError):
         return None
 
 
@@ -147,7 +150,7 @@ def load_cline_credentials() -> ClineCredentials | None:
                 email=data.get("email"),
                 metadata=data.get("metadata"),
             )
-        except (OSError, json.JSONDecodeError, KeyError, TypeError):
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError):
             pass
     # fallback to native cline CLI file
     creds = _load_native_credentials()
@@ -497,7 +500,7 @@ def fetch_cline_free_model_ids_sync() -> set[str]:
             if resp.status >= 400:
                 return set()
             data = json.loads(resp.read())
-    except Exception:
+    except Exception:  # noqa: BLE001
         return set()
     free = data.get("free", []) if isinstance(data, dict) else []
     ids: set[str] = set()
@@ -528,14 +531,14 @@ def get_cline_free_model_ids(*, allow_fetch: bool = True) -> set[str]:
             ids = fetch_cline_free_model_ids_sync()
             if ids:
                 return ids
-        except Exception:
-            pass
+        except Exception:  # noqa: BLE001
+            logger.debug("cline free-id sync fetch failed", exc_info=True)
     # last resort: read stale cache even if expired
     p = _cline_free_cache_path()
     if p.exists():
         try:
             data = json.loads(p.read_text(encoding="utf-8"))
             return set(data.get("free_ids", []))
-        except Exception:
-            pass
+        except Exception:  # noqa: BLE001
+            logger.debug("cline free cache read failed", exc_info=True)
     return set()

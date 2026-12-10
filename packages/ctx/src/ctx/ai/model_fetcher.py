@@ -95,7 +95,7 @@ def _read_cache(provider_slug: str, *, check_cooldown: bool = False) -> list[Fet
     data: dict | None = None
     try:
         data = store.get_catalog(f"fetch:{provider_slug}")
-    except Exception:
+    except Exception:  # noqa: BLE001
         data = None
     from_fallback = False
     if data is None:
@@ -105,7 +105,7 @@ def _read_cache(provider_slug: str, *, check_cooldown: bool = False) -> list[Fet
         # before the legacy JSON files.
         try:
             data = store.get_catalog(f"dynamic:{provider_slug}")
-        except Exception:
+        except Exception:  # noqa: BLE001
             data = None
         from_fallback = data is not None
     if data is None:
@@ -174,7 +174,7 @@ def _write_cache(provider_slug: str, models: list[FetchedModel], cooldown_minute
                 "models": [asdict(m) for m in models],
             },
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.warning("Failed to write model cache for %s: %s", provider_slug, exc)
 
 
@@ -190,11 +190,27 @@ def _resolve_api_key(provider) -> str | None:
         dyn = get_dynamic_api_key(provider.slug)
         if dyn:
             return dyn
-    except Exception:
-        pass
+    except Exception:  # noqa: BLE001
+        logger.debug("dynamic api key lookup failed", exc_info=True)
     if provider.api_key_optional:
         return "ctx-local"
     return None
+
+
+def _reported_free(raw: dict[str, Any]) -> bool | None:
+    """A provider's own free/metered flag, or ``None`` when it states neither.
+
+    FreePi publishes ``access: "free_unlimited" | "free" | "premium_only"``
+    next to a plain ``free`` boolean; the other catalogs leave both out.
+    """
+    access = raw.get("access")
+    if isinstance(access, str):
+        if access in ("free", "free_unlimited"):
+            return True
+        if access == "premium_only":
+            return False
+    free = raw.get("free")
+    return free if isinstance(free, bool) else None
 
 
 def _is_free_model(raw: dict[str, Any]) -> bool:
@@ -223,7 +239,13 @@ def _parse_models(
             model_id = f"{model_id}-free"
 
         name = raw.get(parser_config.name_field, model_id)
-        if isinstance(name, str) and ":" in name:
+        # FreePi repeats its marketing line in "name" ("Particle-1 · 🔥 Free
+        # Unlimited: limited time") and keeps the plain label in display_name.
+        display = raw.get("display_name")
+        if isinstance(display, str) and display.strip():
+            name = display.strip()
+        elif isinstance(name, str) and name.startswith(f"{model_id}:"):
+            # Some providers prefix the name with the model id; strip it.
             candidate = name.split(":", 1)[1].strip()
             if candidate:
                 name = candidate
@@ -288,6 +310,14 @@ def _parse_models(
             max_output = limits.output
 
         raw_api = raw.get("api")
+        # A provider that reports its own free/metered flag wins (DeepAI marks
+        # zero-Theos models in the normalized catalog); benchmark pricing is
+        # only a fallback for the providers that publish it.
+        reported_free = raw.get("is_free")
+        if not isinstance(reported_free, bool):
+            # FreePi marks the ad-funded lane as access/free rather than is_free.
+            reported_free = _reported_free(raw)
+        is_free = reported_free if isinstance(reported_free, bool) else _is_free_model(raw)
         models.append(
             FetchedModel(
                 id=model_id,
@@ -298,7 +328,7 @@ def _parse_models(
                 api_model_id=api_model_id,
                 supports_thinking=supports_thinking,
                 thinking_level_map=thinking_level_map,
-                is_free=_is_free_model(raw),
+                is_free=is_free,
                 api=str(raw_api).strip().lower() if isinstance(raw_api, str) and raw_api else "",
             )
         )
@@ -328,7 +358,7 @@ def _fetch_devin_models(provider) -> list[FetchedModel]:
         import asyncio
 
         raw = asyncio.run(_run())
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Error fetching devin models: %s", exc)
         return []
     models = [
@@ -359,7 +389,7 @@ def _fetch_junie_models(provider) -> list[FetchedModel]:
         from ctx.ai.oauth.junie import list_junie_models_sync
 
         raw = list_junie_models_sync()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Error fetching junie models: %s", exc)
         return []
     models = [
@@ -415,8 +445,8 @@ def _fetch_models_sync(provider) -> list[FetchedModel]:
                     ):
                         if k in lane:
                             headers[k] = lane[k]
-            except Exception:
-                pass
+            except Exception:  # noqa: BLE001
+                logger.debug("lane header build failed", exc_info=True)
         else:
             headers["Authorization"] = f"Bearer {api_key}"
 
@@ -447,7 +477,7 @@ def _fetch_models_sync(provider) -> list[FetchedModel]:
                 logger.debug("Failed to fetch models for %s: %s", provider.slug, resp.status)
                 return []
             payload = json.loads(resp.read().decode("utf-8"))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Error fetching models for %s: %s", provider.slug, exc)
         return []
 
@@ -459,8 +489,8 @@ def _fetch_models_sync(provider) -> list[FetchedModel]:
             from ctx.ai.dynamic_models import _normalize_deepai_models
 
             raw_models = _normalize_deepai_models(raw_models)
-        except Exception:
-            pass
+        except Exception:  # noqa: BLE001
+            logger.debug("deepai model normalize failed", exc_info=True)
 
     models = _parse_models(raw_models, provider.model_parser, provider_slug=provider.slug)
     cooldown = provider.model_parser.cooldown_minutes
@@ -576,7 +606,7 @@ def _build_fetched_models(provider, *, enrich: bool = True) -> list[Model]:
             from ctx.ai.oauth.cline import get_cline_free_model_ids
 
             cline_free_ids = get_cline_free_model_ids(allow_fetch=False)
-        except Exception:
+        except Exception:  # noqa: BLE001
             cline_free_ids = set()
 
     models: list[Model] = []

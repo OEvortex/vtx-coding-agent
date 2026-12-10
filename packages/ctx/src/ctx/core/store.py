@@ -716,7 +716,7 @@ def import_legacy_files(conn: sqlite3.Connection) -> None:
         try:
             data = json.loads(limits.read_text(encoding="utf-8"))
             rows = _legacy_model_rows(data)
-        except Exception:
+        except Exception:  # noqa: BLE001
             rows = []
         if rows:
             conn.execute("DELETE FROM model_limit")

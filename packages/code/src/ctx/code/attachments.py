@@ -52,7 +52,7 @@ class Attachment:
     def size_label(self) -> str:
         try:
             raw = base64.b64decode(self.data, validate=False)
-        except Exception:
+        except Exception:  # noqa: BLE001
             return ""
         n = len(raw)
         if n >= 1024 * 1024:
@@ -71,11 +71,11 @@ def from_clipboard() -> Attachment | None:
     """The clipboard's image, if it holds one and a tool can read it."""
     try:
         from ctx.term.clipboard import read_image
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
     try:
         found = read_image()
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
     if not found:
         return None
@@ -101,7 +101,7 @@ def clipboard_text() -> str:
     """The clipboard's text, for a ctrl+v that holds no image."""
     try:
         from ctx.term.clipboard import _capture_tool
-    except Exception:
+    except Exception:  # noqa: BLE001
         return ""
     for command in (
         ["wl-paste", "--no-newline"],
@@ -122,7 +122,7 @@ def from_path(path: str, cwd: str) -> Attachment | None:
         resolved = Path(cwd) / resolved
     try:
         resolved = resolved.expanduser().resolve()
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
     if not resolved.is_file():
         return None
@@ -132,7 +132,7 @@ def from_path(path: str, cwd: str) -> Attachment | None:
         return None
     try:
         data, mime, _note = read_and_process_image(str(resolved))
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
     return Attachment(data=data, mime_type=mime, name=resolved.name, source="file")
 

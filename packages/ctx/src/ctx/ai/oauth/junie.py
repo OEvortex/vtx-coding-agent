@@ -166,7 +166,7 @@ def _decode_jwt_payload(token: str) -> dict[str, Any] | None:
             return None
         payload = parts[1] + "=" * (-len(parts[1]) % 4)
         return json.loads(b64.urlsafe_b64decode(payload.encode()))
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
 
 
@@ -235,7 +235,7 @@ def load_junie_credentials() -> JunieCredentials | None:
     if path.exists():
         try:
             creds = _creds_from_dict(json.loads(path.read_text(encoding="utf-8")))
-        except (OSError, json.JSONDecodeError, TypeError):
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, TypeError):
             creds = None
         if creds is not None:
             if env_key:
@@ -300,7 +300,7 @@ def _cached_license_free() -> bool:
     """
     try:
         data = json.loads(get_junie_auth_path().read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return True
     return bool(data.get("license_free", True))
 
@@ -443,7 +443,7 @@ def _post_form_sync(url: str, data: dict[str, str]) -> dict[str, Any]:
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=_REQUEST_TIMEOUT) as resp:
-        return json.loads(resp.read())
+        return json.loads(resp.read().decode("utf-8", errors="replace"))
 
 
 async def _get_json(url: str, headers: dict[str, str]) -> tuple[int, Any]:
@@ -526,7 +526,7 @@ async def _fetch_auth_info(creds: JunieCredentials) -> dict[str, Any] | None:
         }
         try:
             status, payload = await _get_json(_AUTH_TEST_URL, headers)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.debug("Junie /auth/test failed: %s", exc)
             return None
         if status != 200 or not isinstance(payload, dict):
@@ -571,7 +571,7 @@ async def get_valid_junie_credentials() -> JunieCredentials | None:
             return None
         try:
             creds = await _refresh_jba(creds)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.debug("Junie token refresh failed: %s", exc)
             return None
 
@@ -617,7 +617,7 @@ def get_valid_junie_token_sync() -> str | None:
             creds.account_id = account_id or creds.account_id
             creds.email = email or creds.email
             save_junie_credentials(creds)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.debug("Junie sync token refresh failed: %s", exc)
     return creds.token or None
 
@@ -799,7 +799,7 @@ async def _fetch_userinfo(access_token: str) -> tuple[str | None, str | None]:
             _USERINFO_URL,
             {"Authorization": f"Bearer {access_token}", "Accept": "application/json"},
         )
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None, None
     if status != 200 or not isinstance(payload, dict):
         return None, None
@@ -835,7 +835,7 @@ def _probe_cache_path() -> Path:
 def _read_probe_cache() -> dict[str, Any]:
     try:
         data = json.loads(_probe_cache_path().read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return {}
     if time.time() - float(data.get("fetched_at", 0)) > _PROBE_TTL_S:
         return {}
@@ -914,7 +914,7 @@ async def _probe_model(
         ) as resp:
             await resp.read()
             return key, resp.status == 200
-    except Exception:
+    except Exception:  # noqa: BLE001
         return key, False
 
 
@@ -975,7 +975,7 @@ async def _fetch_listing(
                 log.debug("Junie %s listing returned %s", vendor, resp.status)
                 return []
             payload = await resp.json(content_type=None)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         log.debug("Junie %s listing failed: %s", vendor, exc)
         return []
     if not isinstance(payload, dict):
@@ -1009,35 +1009,31 @@ async def list_junie_models() -> list[dict[str, Any]]:
 
 
 def list_junie_models_sync() -> list[dict[str, Any]]:
-    """Sync wrapper for the model catalog fetcher."""
-    try:
-        return asyncio.run(list_junie_models())
-    except RuntimeError:
-        # Already inside an event loop: use blocking urllib on the cached token.
-        token = get_valid_junie_token_sync()
-        if not token:
-            return []
-        import urllib.request
+    """Sync wrapper for the model catalog fetcher.
 
-        free = _cached_license_free()
-        models: list[dict[str, Any]] = []
-        seen: set[str] = set()
-        for vendor in _VENDORS.values():
-            headers = junie_headers(token, free=free, vendor=vendor, stream=False)
-            req = urllib.request.Request(f"{_INGRAZZIO_BASE}{_MODELS_PATH}", headers=headers)
-            try:
-                with urllib.request.urlopen(req, timeout=10.0) as resp:
-                    payload = json.loads(resp.read())
-            except Exception:
-                continue
-            if not isinstance(payload, dict):
-                continue
-            for entry in _listing_to_models(payload, vendor):
-                if entry["id"] in seen:
-                    continue
-                seen.add(entry["id"])
-                models.append(entry)
-        cached = _read_probe_cache()
-        if cached:
-            models = [m for m in models if cached.get(f"{m['vendor']}:{m['id']}") is True]
-        return models
+    Safe to call from inside a running event loop: the async listing then
+    runs on a fresh loop in a helper thread. Detecting the loop first
+    matters — ``asyncio.run(list_junie_models())`` would evaluate its
+    argument before raising, leaking a never-awaited coroutine.
+    """
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(list_junie_models())
+
+    import threading
+
+    outcome: dict[str, Any] = {}
+
+    def _run() -> None:
+        try:
+            outcome["models"] = asyncio.run(list_junie_models())
+        except BaseException as exc:  # noqa: BLE001 - re-raised on the caller thread
+            outcome["error"] = exc
+
+    thread = threading.Thread(target=_run, daemon=True)
+    thread.start()
+    thread.join()
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome.get("models") or []

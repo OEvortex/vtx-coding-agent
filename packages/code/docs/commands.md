@@ -63,7 +63,6 @@ OAuth providers open a browser and print the authorization URL. API keys are ent
 | `/new` | | Start a fresh session, reload context, clear the transcript |
 | `/clear` | | Clear the transcript and start a new session **under** the current one (the session tree keeps the parent) |
 | `/session` | | Session picker: saved sessions for this directory as a tree (handoff children nested under parents), with message counts and age. Filterable |
-| `/tree` | | In-session tree navigator: every entry of the current session as a tree, current leaf marked `✓`. Picking one calls `navigate_tree`; if the node carried editor text it lands in the composer. Up to 200 rows |
 | `/compact` | `[focus]` | Summarize the context window now; text steers the summary |
 | `/handoff` | `<query>` | Create a handoff session seeded with this conversation and pre-fill the composer with `<query>`; press enter to send |
 | `/undo` | | Rewind the last turn: restores the agent's file edits and stages the boundary, reporting files with A/M/D marks |
@@ -74,7 +73,7 @@ OAuth providers open a browser and print the authorization URL. API keys are ent
 | `/recap` | | Draft a "where you left off" summary into the composer box |
 | `/attach` | `[path]` | Attach an image to the next prompt. No argument lists pending attachments; `clear`, `none`, `off` drops them. Same list ctrl+v fills |
 
-`/new`, `/clear`, `/tree`, `/compact`, `/undo`, `/redo`, `/session`, and `/handoff` refuse while a turn is running (`cannot <verb> while the agent is running — press esc to interrupt`).
+`/new`, `/clear`, `/compact`, `/undo`, `/redo`, `/session`, and `/handoff` refuse while a turn is running (`cannot <verb> while the agent is running — press esc to interrupt`).
 
 ## Agents
 

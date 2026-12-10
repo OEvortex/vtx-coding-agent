@@ -315,7 +315,7 @@ class AnthropicSDKProvider(BaseProvider):
             # The stream ended without message_stop: what arrived is real text,
             # so the turn runner is told it may continue instead of stopping.
             yield StreamError(error=format_error(e), truncated=True)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             yield StreamError(error=format_error(e))
 
     def _map_stop_reason(self, reason: str) -> StopReason:

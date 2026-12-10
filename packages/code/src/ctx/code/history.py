@@ -23,7 +23,7 @@ def load(limit: int = MAX_ENTRIES) -> list[str]:
     """The prompts kept from earlier runs, oldest first."""
     try:
         entries = _store().recent_prompts(limit)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return []
     return list(reversed(entries))
 
@@ -32,7 +32,7 @@ def save(entries: list[str], limit: int = MAX_ENTRIES) -> None:
     """Rewrite the history, keeping the newest ``limit`` prompts."""
     try:
         _store().replace_prompts(entries[-limit:], limit)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return
 
 
@@ -50,6 +50,6 @@ def append(entry: str, existing: list[str], limit: int = MAX_ENTRIES) -> list[st
         entries = entries[-limit:]
     try:
         _store().append_prompt(text, time.time(), limit)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return existing
     return entries

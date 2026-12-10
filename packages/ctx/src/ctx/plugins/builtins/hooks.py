@@ -60,7 +60,7 @@ def _run_command(command: str, cwd: str, event: str, payload: dict[str, Any]) ->
         )
         if result.returncode != 0:
             log.warning("hook %s for %s exited %d", command, event, result.returncode)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         log.warning("hook %s for %s failed: %s", command, event, exc)
 
 
@@ -85,7 +85,7 @@ def apply(ctx, config: Config):
             import yaml
 
             data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.warning("hook file %s is unreadable: %s", path, exc)
             continue
         entries = data.get("hooks") if isinstance(data, dict) else data

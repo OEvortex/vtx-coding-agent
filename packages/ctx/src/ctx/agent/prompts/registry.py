@@ -9,7 +9,7 @@ joins whatever is registered. Nothing here imports a product.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -27,6 +27,12 @@ class PromptEnv:
     skills: list[Any] | None
     include_git_context: bool
     include_ponytail: bool
+    #: Frozen volatile sections (git/env), populated by the builder on first
+    #: render and reused verbatim on rebuilds within the same session, so a
+    #: rebuild triggered by a tool/model change does not also churn the
+    #: prompt prefix. Owned by the caller (the runtime); cleared at session
+    #: boundaries.
+    section_snapshot: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

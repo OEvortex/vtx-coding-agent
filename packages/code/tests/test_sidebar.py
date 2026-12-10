@@ -1,14 +1,21 @@
 """The sidebar: the plan and the terminals, real data, and the frame around it."""
 
 import asyncio
+import time
 from typing import cast
 
 import pytest
 from ctx.code import prefs
-from ctx.code.app import VxApp, _job_rows
+from ctx.code.app import (
+    _MIN_TRANSCRIPT_COLS,
+    _RULE_GAP,
+    _TERMINAL_LINGER_SECONDS,
+    VxApp,
+    _job_rows,
+)
 from ctx.code.jobs import REGISTRY, Job
 from ctx.code.tui import blocks
-from ctx.code.tui.sidebar import JobRow, Sidebar, Todo, sidebar_cols
+from ctx.code.tui.sidebar import JobRow, Sidebar, Stats, Todo, sidebar_cols
 from ctx.core.events import ToolResultEvent
 from ctx.protocol.types import TextContent, ToolResultMessage
 from ctx.term import ansi
@@ -126,12 +133,13 @@ def test_the_plan_shows_status_glyphs_and_a_count():
     assert "○ test" in text
 
 
-def test_the_header_is_a_grid_and_the_rail_spans_the_panel():
+def test_the_header_is_one_line_with_a_progress_meter():
     panel = Sidebar([Todo("read", "done"), Todo("write", "active")])
     rows = plain(panel.rows(30, 12))
     assert rows[0].startswith("▾ PLAN")
     assert rows[0].endswith("1/2")
-    assert "━" in rows[1]
+    assert "━" in rows[0]  # filled progress sits in the header, not a separate rule
+    assert rows[0].count("━") < 30
 
 
 def test_a_folded_plan_keeps_the_active_step():
@@ -203,10 +211,46 @@ def test_the_registry_is_what_the_panel_draws():
     assert _job_rows()[0].status == "running"
 
 
+def test_the_panel_lists_only_running_tasks():
+    # An old finished task is not drawn beside the running ones.
+    REGISTRY.jobs["j1"] = Job(id="j1", command="npm run dev", proc=None, group=None)
+    REGISTRY.jobs["j2"] = Job(id="j2", command="uv run pytest -q", proc=None, group=None)
+    REGISTRY.jobs["j2"].status = "done"
+    REGISTRY.jobs["j2"].ended = time.monotonic() - 100
+    REGISTRY._next = 2
+    assert [row.id for row in _job_rows()] == ["j1"]
+
+
+def test_a_finished_task_lingers_then_drops():
+    app = make_app(100, 26)
+    REGISTRY.jobs["j1"] = Job(id="j1", command="npm run dev", proc=None, group=None)
+    REGISTRY._next = 1
+    assert has_panel(app)  # running: it shows in Terminals
+    # Finished just now: it lingers so its final state is readable.
+    REGISTRY.jobs["j1"].status = "done"
+    REGISTRY.jobs["j1"].ended = time.monotonic()
+    app._draw(force=True)
+    assert "TERMINALS" in "\n".join(plain(app._frame))
+    # Past the linger window it drops, and the section hides -- the panel stays.
+    REGISTRY.jobs["j1"].ended = time.monotonic() - _TERMINAL_LINGER_SECONDS - 1
+    app._draw(force=True)
+    assert app._show_sidebar is True
+    assert "TERMINALS" not in "\n".join(plain(app._frame))
+
+
+def test_a_user_closed_panel_stays_closed_through_new_work():
+    app = give_plan(make_app(100, 26), Todo("read", "active"))
+    assert app._show_sidebar
+    app._handle_key("alt+t")  # the user closes it
+    assert not app._show_sidebar
+    give_plan(app, Todo("read", "active"), Todo("write it", "active"))  # new work arrives
+    assert not app._show_sidebar  # still closed: the user's choice is respected
+
+
 # -- the frame -------------------------------------------------------------
 
 
-def test_the_panel_sits_beside_the_transcript_and_the_footer_spans_both():
+def test_the_panel_sits_beside_the_transcript_and_the_composer_stops_at_the_rule():
     app = make_app(100, 26)
     app.viewport.add(blocks.Assistant(text="hello"))
     give_plan(app, Todo("read", "active"))
@@ -215,11 +259,12 @@ def test_the_panel_sits_beside_the_transcript_and_the_footer_spans_both():
     assert len(frame) == 26
     assert all(ansi.width(row) <= 100 for row in frame)
     assert "PLAN" in frame[0]
-    # The rule is one column past the transcript, on every body row.
-    for row in frame[:20]:
-        assert ansi.strip_ansi(row)[73] == "│"
-    # The footer is the terminal's width, not the transcript's.
-    assert ansi.width(frame[-1]) == 100
+    # The rule sits _RULE_GAP columns past the transcript, on every body row.
+    rule_col = app._side_main + _RULE_GAP
+    for row in frame[: app._body_rows]:
+        assert ansi.strip_ansi(row)[rule_col] == "│"
+    # The composer no longer runs under the panel: it stops at the transcript.
+    assert all(ansi.width(row) <= app._side_main for row in frame[app._body_rows :])
 
 
 def test_ctrl_t_is_not_a_panel_toggle():
@@ -237,6 +282,27 @@ def test_ctrl_g_closes_both_sections():
     assert not app._sidebar.todos_open and not app._sidebar.jobs_open
     app._handle_key("ctrl+g")
     assert app._sidebar.todos_open and app._sidebar.jobs_open
+
+
+def test_alt_t_hides_and_restores_the_whole_panel():
+    app = give_plan(make_app(100, 26), Todo("read", "active"))
+    assert has_panel(app)
+    app._handle_key("alt+t")
+    assert not has_panel(app)
+    # While hidden, new work does not force the panel back open.
+    give_plan(app, Todo("read", "active"), Todo("write", "active"))
+    assert not has_panel(app)
+    app._handle_key("alt+t")
+    assert has_panel(app)
+
+
+def test_alt_t_is_session_scoped():
+    app = give_plan(make_app(100, 26), Todo("read", "active"))
+    app._handle_key("alt+t")
+    assert not has_panel(app)
+    # A fresh session is not born hidden.
+    fresh = give_plan(make_app(100, 26), Todo("read", "active"))
+    assert has_panel(fresh)
 
 
 def test_a_small_terminal_hides_the_panel_without_losing_it():
@@ -258,7 +324,8 @@ def test_a_fresh_session_draws_no_panel():
 
 
 def sidebar_x(app: VxApp) -> int:
-    return app._side_main + 2
+    # First column of the panel's content: past the gap and the rule.
+    return app._side_main + _RULE_GAP + 3
 
 
 def test_clicking_a_terminal_row_opens_its_drawer():
@@ -305,6 +372,38 @@ def test_a_click_in_the_transcript_is_not_a_panel_click():
     app._draw(force=True)
     app._mouse_key(f"mouse:left:10:{cast(int, app._sidebar.tasks_header_row) + 1}")
     assert app._sidebar.todos_open
+
+
+def test_dragging_the_divider_widens_the_panel():
+    app = give_plan(make_app(100, 26), Todo("read", "active"))
+    app._draw(force=True)
+    start = app._side_main
+    app._mouse_key(f"mouse:left:{start + _RULE_GAP + 1}:5")
+    app._mouse_key(f"mouse:move:{start - 10}:5")
+    app._mouse_key("mouse:release:1:5")
+    app._draw(force=True)
+    assert app._side_main < start  # divider moved left => wider panel
+
+
+def test_dragging_the_divider_narrows_the_panel():
+    app = give_plan(make_app(100, 26), Todo("read", "active"))
+    app._draw(force=True)
+    start = app._side_main
+    app._mouse_key(f"mouse:left:{start + _RULE_GAP + 1}:5")
+    app._mouse_key(f"mouse:move:{start + 15}:5")
+    app._mouse_key("mouse:release:1:5")
+    app._draw(force=True)
+    assert app._side_main > start  # divider moved right => narrower panel
+
+
+def test_the_divider_drag_leaves_the_transcript_a_floor():
+    app = give_plan(make_app(100, 26), Todo("read", "active"))
+    app._draw(force=True)
+    app._mouse_key(f"mouse:left:{app._side_main + _RULE_GAP + 1}:5")
+    app._mouse_key("mouse:move:1:5")
+    app._mouse_key("mouse:release:1:5")
+    app._draw(force=True)
+    assert app._side_main == _MIN_TRANSCRIPT_COLS
 
 
 # -- real events -----------------------------------------------------------
@@ -384,19 +483,19 @@ def test_folded_sections_come_back_folded():
 
 def test_a_prefs_file_from_before_the_terminals_keeps_its_fold():
     prefs.prefs_path().write_text('{"sidebar_files_open": false}', encoding="utf-8")
-    _plan, jobs_open = prefs.sidebar_folds()
+    _plan, jobs_open, _stats = prefs.sidebar_folds()
     assert jobs_open is False
 
 
 def test_fold_preferences_survive_a_corrupt_file():
     prefs.prefs_path().write_text("{not json", encoding="utf-8")
-    assert prefs.sidebar_folds() == (True, True)
+    assert prefs.sidebar_folds() == (True, True, True)
     assert make_app(100, 26)._show_sidebar is False
 
 
 def test_a_non_boolean_fold_pref_falls_back_to_the_default():
     prefs.prefs_path().write_text('{"sidebar_plan_open": "yes"}', encoding="utf-8")
-    assert prefs.sidebar_folds() == (True, True)
+    assert prefs.sidebar_folds() == (True, True, True)
 
 
 # -- scrolling beside the panel ---------------------------------------------
@@ -459,3 +558,158 @@ def test_streaming_while_scrolled_back_holds_the_readers_row():
         app._draw()
     assert app._frame[2] == top
     assert app.viewport.unseen > 0
+
+
+# -- live stats ------------------------------------------------------------
+
+
+def _stats_plain(panel: Sidebar, width: int = 30, height: int = 12) -> list[str]:
+    return [ansi.strip_ansi(row) for row in panel.rows(width, height)]
+
+
+def test_stats_footer_shows_numbers_only():
+    panel = Sidebar(
+        todos=[Todo("a", "active")],
+        stats=Stats(tps=182.0, cache=0.912, live=True, tps_series=[1, 2]),
+    )
+    rows = "\n".join(_stats_plain(panel))
+    assert "182 tok/s" in rows
+    assert "91.2%" in rows
+    assert "STATS" not in rows  # no header
+    assert "cache" not in rows  # no label or bar
+
+
+def test_stats_footer_sits_at_the_bottom():
+    panel = Sidebar(
+        todos=[Todo("a", "active")], stats=Stats(tps=100.0, cache=0.5, live=False, tps_series=[1])
+    )
+    bottom = ansi.strip_ansi(panel.rows(30, 12)[-1])
+    assert "100 tok/s" in bottom
+    assert "50%" in bottom
+
+
+def test_stats_footer_is_absent_without_data():
+    panel = Sidebar(todos=[Todo("a", "active")], stats=Stats())
+    rows = "\n".join(_stats_plain(panel))
+    assert "tok/s" not in rows
+
+
+def test_the_panel_opens_for_live_stats_without_a_plan():
+    app = make_app(100, 26)
+    app._is_running = True
+    app._tel_tps_now = 150.0
+    app._draw(force=True)
+    assert app._show_sidebar
+    assert any("tok/s" in ansi.strip_ansi(row) for row in app._frame)
+
+
+def test_stats_fold_preference_round_trips():
+    prefs.set_sidebar_folds(True, False, False)
+    assert prefs.sidebar_folds() == (True, False, False)
+
+
+# -- queued prompts and steering -------------------------------------------
+
+
+def test_queued_prompts_show_a_folded_summary():
+    app = make_app(100, 26)
+    app._is_running = True
+    app._pending_queue.extend(["switch to JWT", "then add the tests"])
+    rows = "\n".join(ansi.strip_ansi(row) for row in app._queue_rows(60))
+    assert "2 queued" in rows
+    assert "alt+q to view" in rows
+    assert "switch to JWT" not in rows  # folded: items hidden
+
+
+def test_alt_q_expands_the_queued_prompts():
+    app = make_app(100, 26)
+    app._pending_queue.extend(["switch to JWT", "then add the tests"])
+    app._handle_key("alt+q")
+    assert app._queue_open
+    rows = "\n".join(ansi.strip_ansi(row) for row in app._queue_rows(60))
+    assert "1  switch to JWT" in rows
+    assert "2  then add the tests" in rows
+    app._handle_key("alt+q")
+    assert not app._queue_open
+
+
+def test_alt_enter_steers_the_running_turn():
+    class FakeAgent:
+        def __init__(self):
+            self.steered: list[str] = []
+
+        def steer(self, text):
+            self.steered.append(text)
+
+    app = make_app(100, 26)
+    agent = FakeAgent()
+    app._live_agent = agent
+    app._is_running = True
+    app._input = "reuse the existing helper"
+    app._cursor = len(app._input)
+    app._handle_key("alt+enter")
+    assert agent.steered == ["reuse the existing helper"]
+    assert app._input == ""
+
+
+def test_alt_enter_is_a_newline_when_idle():
+    app = make_app(100, 26)
+    app._is_running = False
+    app._input = "a"
+    app._cursor = 1
+    app._handle_key("alt+enter")
+    assert app._input == "a\n"
+
+
+def test_an_interrupt_is_reported_once():
+    from ctx.core import InterruptedEvent
+
+    app = make_app(100, 26)
+    app._is_running = True
+    for _ in range(3):
+        app._handle_event(InterruptedEvent())
+    notes = [
+        b for b in app.viewport.blocks if isinstance(b, blocks.Notice) and "interrupted" in b.body
+    ]
+    assert len(notes) == 1
+
+
+def _todo_result(*items: tuple[str, str]):
+    from ctx.protocol.types import ToolResult
+
+    todos = [{"text": text, "status": status} for text, status in items]
+    return ToolResult(success=True, result="", ui_data={"todos": todos})
+
+
+def test_a_finished_plan_lingers_then_hides():
+    app = make_app(100, 26)
+    app._note_result(_todo_result(("a", "done")))
+    app._draw(force=True)
+    assert any("PLAN" in ansi.strip_ansi(row) for row in app._frame)
+    # The linger runs out -> the plan section hides, the panel stays open.
+    app._plan_hide_at = time.monotonic() - 1
+    app._draw(force=True)
+    assert app._sidebar.tasks_hidden
+    assert not any("PLAN" in ansi.strip_ansi(row) for row in app._frame)
+    assert app._show_sidebar
+
+
+def test_an_open_plan_cancels_a_pending_hide():
+    app = make_app(100, 26)
+    app._sidebar.tasks_hidden = True
+    app._plan_hide_at = time.monotonic() + 60
+    app._note_result(_todo_result(("b", "active")))
+    assert not app._sidebar.tasks_hidden
+    assert app._plan_hide_at is None
+
+
+def test_cache_skips_a_missing_denominator():
+    from ctx.protocol.types import Usage
+
+    app = make_app(100, 26)
+    app._cache_history.clear()
+    # Cache reads but no uncached prompt count is a missing denominator, not 100%.
+    app._tel_finish_turn(Usage(output_tokens=5, cache_read_tokens=900))
+    assert not app._cache_history
+    app._tel_finish_turn(Usage(input_tokens=100, output_tokens=5, cache_read_tokens=900))
+    assert app._cache_history and abs(app._cache_history[-1] - 0.9) < 1e-9

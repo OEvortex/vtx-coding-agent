@@ -8,7 +8,7 @@ picker, or the composer used as a one-line prompt.
 - settings.py — /settings, /themes, /permissions, /thinking, /effort,
   /notifications
 - models.py   — /model, /provider
-- sessions.py — /new, /clear, /tree, /session, /handoff, /compact,
+- sessions.py — /new, /clear, /session, /handoff, /compact,
   /export, /copy, /undo, /redo, /usage, /recap
 - agents.py   — /agent, /switch
 - auth.py     — /login, /logout
@@ -45,7 +45,6 @@ SLASH_COMMANDS: list[tuple[str, str, str]] = [
     ("/notifications", "turn notification sounds on or off", "Appearance"),
     ("/new", "start a fresh session", "Session"),
     ("/clear", "clear the transcript, keep the session", "Session"),
-    ("/tree", "jump to an earlier point in the conversation", "Session"),
     ("/attach", "attach an image to the next prompt", "Session"),
     ("/compact", "summarise the context window", "Session"),
     ("/undo", "rewind the last turn and its files", "Session"),
@@ -72,6 +71,8 @@ KEY_BINDINGS: list[tuple[str, str]] = [
     ("left", "open the swarm board (empty composer), then esc to leave"),
     ("alt+s", "open the swarm board from anywhere"),
     ("ctrl+g", "fold the sidebar's sections"),
+    ("alt+t", "hide / show the whole sidebar for this session"),
+    ("alt+q", "expand / collapse the queued prompts while a turn runs"),
     ("ctrl+f", "search the transcript"),
     ("n / N", "next / previous search match"),
     ("ctrl+end", "jump to the latest message"),
@@ -83,7 +84,7 @@ KEY_BINDINGS: list[tuple[str, str]] = [
     ("ctrl+left / right", "move by word"),
     ("ctrl+y", "yank the last kill"),
     ("alt+y", "cycle the kill ring"),
-    ("alt+enter", "new line without sending"),
+    ("alt+enter", "new line — or steer the running turn when it is busy"),
     ("ctrl+o", "expand !cmd output"),
     ("pgup / pgdn", "scroll the transcript, or the composer when it fills"),
     ("wheel", "scroll the transcript"),
@@ -122,7 +123,6 @@ NEEDS_RUNTIME = frozenset(
         "notifications",
         "new",
         "clear",
-        "tree",
         "compact",
         "undo",
         "redo",
@@ -181,7 +181,6 @@ class CommandsMixin(
             "notifications": lambda: self._handle_notifications_command(args),
             "new": self._handle_new_command,
             "clear": self._handle_clear_command,
-            "tree": self._handle_tree_command,
             "attach": lambda: self._handle_attach_command(args),
             "compact": lambda: self._handle_compact_command(args),
             "undo": self._handle_undo_command,
@@ -211,7 +210,7 @@ class CommandsMixin(
             return True
         try:
             handler()
-        except Exception as exc:  # a broken command must not kill the app
+        except Exception as exc:  # a broken command must not kill the app  # noqa: BLE001
             self._fail(f"/{cmd} failed: {exc}")
         return True
 
@@ -240,7 +239,7 @@ class CommandsMixin(
 
         try:
             prompt = render_skill_prompt(skill, args)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._fail(f"skill /{name} failed: {exc}")
             return True
         self.viewport.add(blocks.UserTurn(text=f"/{name} {args}".strip()))
@@ -263,7 +262,7 @@ class CommandsMixin(
             return False
         try:
             outcome = command.handler(args)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._fail(f"agent command /{command.name} failed: {exc}")
             return True
         output = getattr(outcome, "output", "")

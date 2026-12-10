@@ -8,6 +8,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from ctx.code.tui.blocks.base import DAY_INITIALS, DAY_LABELLED, HEAT_GLYPHS, Block
+from ctx.code.tui.ext import seam
 from ctx.term import ansi
 
 #: Cells one heatmap square takes: two, so the grid stays square whether the
@@ -102,6 +103,7 @@ def _usage_cells(title: str, usage: Any, inner: int, reset: str) -> list[str]:
     ]
 
 
+@seam("blocks.usage_cards")
 def _usage_cards(session: Any, report: Any, width: int) -> list[str]:
     """Session / last 30 days / lifetime, side by side or stacked."""
     reset = ansi.RESET

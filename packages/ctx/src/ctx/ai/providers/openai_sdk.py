@@ -1,6 +1,7 @@
 """OpenAI SDK provider - wraps the SDK layer into ctx's BaseProvider interface."""
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -36,6 +37,8 @@ from ctx.protocol.types import (
     Usage,
     UserMessage,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class OpenAISDKProvider(BaseProvider):
@@ -152,8 +155,8 @@ class OpenAISDKProvider(BaseProvider):
                         if isinstance(obj, dict) and obj.get("type") == "reasoning":
                             metadata.setdefault("reasoning_items", []).append(item.signature)
                             continue
-                    except Exception:
-                        pass
+                    except Exception:  # noqa: BLE001
+                        logger.debug("encrypted reasoning item parse failed", exc_info=True)
                     # Fallback: treat as generic signature
                     metadata.setdefault("reasoning_items", []).append(item.signature)
             elif isinstance(item, ToolCall):
@@ -220,14 +223,6 @@ class OpenAISDKProvider(BaseProvider):
         max_tokens: int | None = None,
         thinking_level: str | None = None,
     ) -> LLMStream:
-        if (self.config.provider or "").lower() == "freepi":
-            from ctx.ai.oauth.freepi import ensure_freepi_ad_impression
-
-            sid = (
-                self.config.default_headers.get("x-session-id") or self.config.session_id or "ctx"
-            )
-            await ensure_freepi_ad_impression(sid)
-
         sdk_messages = self._convert_messages(messages, system_prompt)
         sdk_tools = self._convert_tools(tools) if tools else None
         temp = temperature if temperature is not None else self.config.temperature
@@ -323,7 +318,7 @@ class OpenAISDKProvider(BaseProvider):
             # The connection died mid-answer: what arrived is real text, so the
             # turn runner is told it can continue instead of ending here.
             yield StreamError(error=format_error(e), truncated=True)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             yield StreamError(error=format_error(e))
 
     @staticmethod

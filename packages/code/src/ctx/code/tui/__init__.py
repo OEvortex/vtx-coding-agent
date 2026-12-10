@@ -20,11 +20,11 @@ def _lookup_colors(theme_id: str) -> dict[str, Any] | None:
     """Return a ctx theme's ``colors`` mapping for :mod:`ctx.term.theme`."""
     try:
         from ctx.core.themes import get_theme
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
     try:
         colors = get_theme(theme_id).model_dump().get("colors") or {}
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
     return colors or None
 
@@ -33,11 +33,11 @@ def _list_themes() -> Iterable[tuple[str, str]]:
     """Return ctx's theme ``(id, label)`` pairs for the ``/themes`` picker."""
     try:
         from ctx.core.themes import get_theme_options
-    except Exception:
+    except Exception:  # noqa: BLE001
         return []
     try:
         return list(get_theme_options())
-    except Exception:
+    except Exception:  # noqa: BLE001
         return []
 
 

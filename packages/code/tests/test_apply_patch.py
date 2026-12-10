@@ -4,7 +4,9 @@ import pytest
 from ctx.code.tools.apply_patch import (
     ApplyPatchParams,
     ApplyPatchTool,
-    PatchOp,
+    CreateOp,
+    InsertOp,
+    ReplaceOp,
     format_diff_display,
     generate_diff,
     generate_diff_preview,
@@ -46,14 +48,28 @@ class TestFormatDiffDisplay:
 
 
 class TestParams:
-    def test_flat_pairs_become_ops(self):
+    def test_discriminated_ops_validate_by_kind(self):
         params = ApplyPatchParams.model_validate(
-            {"ops": ["path", "a.py", "old_str", "x", "new_str", "y"]}
+            {
+                "ops": [
+                    {"op": "replace", "path": "a.py", "old_str": "x", "new_str": "y"},
+                    {"op": "insert", "path": "a.py", "insert_line": 1, "new_str": "z"},
+                    {"op": "create", "path": "b.py", "new_file_content": "hi\n"},
+                ]
+            }
         )
         assert isinstance(params.ops, list)
-        assert params.ops[0].path == "a.py"
+        assert isinstance(params.ops[0], ReplaceOp)
+        assert isinstance(params.ops[1], InsertOp)
+        assert isinstance(params.ops[2], CreateOp)
         assert params.ops[0].old_str == "x"
         assert params.ops[0].new_str == "y"
+
+    def test_flat_pairs_are_rejected(self):
+        with pytest.raises(ValidationError):
+            ApplyPatchParams.model_validate(
+                {"ops": ["path", "a.py", "old_str", "x", "new_str", "y"]}
+            )
 
     def test_flat_pairs_are_not_advertised_in_the_json_schema(self):
         schema = ApplyPatchParams.model_json_schema()["properties"]["ops"]
@@ -68,16 +84,45 @@ class TestParams:
 
     def test_json_string_ops(self):
         params = ApplyPatchParams.model_validate(
-            {"ops": '[{"path": "a.py", "new_file_content": "hi"}]'}
+            {"ops": '[{"op": "create", "path": "a.py", "new_file_content": "hi"}]'}
         )
         assert isinstance(params.ops, list)
+        assert isinstance(params.ops[0], CreateOp)
         assert params.ops[0].new_file_content == "hi"
 
-    def test_aliases_accepted(self):
-        op = PatchOp.model_validate({"file_path": "a.py", "old": "x", "new": "y"})
-        assert op.path == "a.py"
-        assert op.old_str == "x"
-        assert op.new_str == "y"
+    def test_aliases_not_accepted(self):
+        # The alias system is gone: guessed field names fail validation
+        # (naming the missing canonical fields) instead of being rescued.
+        with pytest.raises(ValidationError):
+            ApplyPatchParams.model_validate(
+                {"ops": [{"op": "replace", "file_path": "a.py", "old": "x", "new": "y"}]}
+            )
+
+    def test_missing_discriminator_rejected(self):
+        with pytest.raises(ValidationError):
+            ApplyPatchParams.model_validate(
+                {"ops": [{"path": "a.py", "old_str": "x", "new_str": "y"}]}
+            )
+
+    def test_ops_schema_uses_anyof_not_oneof(self):
+        # Several providers/gateways reject `oneOf` in tool schemas outright
+        # (OpenAI strict mode, grammar-compiled routes); the union must
+        # arrive as `anyOf` variants distinguished by the `op` const.
+        import json
+
+        schema = ApplyPatchParams.model_json_schema()
+        rendered = json.dumps(schema)
+        assert '"oneOf"' not in rendered
+        assert '"anyOf"' in rendered
+        assert '"discriminator"' not in rendered
+
+    def test_fields_of_another_kind_rejected(self):
+        # A create op carrying replace fields has no new_file_content: the
+        # old flat shape silently overwrote the file here; now it fails.
+        with pytest.raises(ValidationError):
+            ApplyPatchParams.model_validate(
+                {"ops": [{"op": "create", "path": "a.py", "old_str": "x", "new_str": "y"}]}
+            )
 
 
 class TestExecute:
@@ -87,7 +132,7 @@ class TestExecute:
         target = tmp_path / "new.py"
         result = await tool.execute(
             ApplyPatchParams.model_validate(
-                {"ops": [{"path": str(target), "new_file_content": "print(1)\n"}]}
+                {"ops": [{"op": "create", "path": str(target), "new_file_content": "print(1)\n"}]}
             )
         )
         assert result.success
@@ -95,16 +140,14 @@ class TestExecute:
         assert result.file_changes and result.file_changes[0].added == 1
 
     @pytest.mark.asyncio
-    async def test_flat_pairs_search_replace(self, tmp_path):
+    async def test_flat_pairs_search_replace_rejected(self, tmp_path):
         target = tmp_path / "f.py"
         target.write_text("alpha\nbeta\n")
-        result = await ApplyPatchTool().execute(
+        with pytest.raises(ValidationError):
             ApplyPatchParams.model_validate(
                 {"ops": ["path", str(target), "old_str", "beta", "new_str", "gamma"]}
             )
-        )
-        assert result.success
-        assert target.read_text() == "alpha\ngamma\n"
+        assert target.read_text() == "alpha\nbeta\n"
 
     @pytest.mark.asyncio
     async def test_search_replace(self, tmp_path):
@@ -113,7 +156,16 @@ class TestExecute:
         tool = ApplyPatchTool()
         result = await tool.execute(
             ApplyPatchParams.model_validate(
-                {"ops": [{"path": str(target), "old_str": "beta", "new_str": "gamma"}]}
+                {
+                    "ops": [
+                        {
+                            "op": "replace",
+                            "path": str(target),
+                            "old_str": "beta",
+                            "new_str": "gamma",
+                        }
+                    ]
+                }
             )
         )
         assert result.success
@@ -126,7 +178,11 @@ class TestExecute:
         tool = ApplyPatchTool()
         result = await tool.execute(
             ApplyPatchParams.model_validate(
-                {"ops": [{"path": str(target), "old_str": "nope", "new_str": "x"}]}
+                {
+                    "ops": [
+                        {"op": "replace", "path": str(target), "old_str": "nope", "new_str": "x"}
+                    ]
+                }
             )
         )
         assert not result.success
@@ -139,7 +195,11 @@ class TestExecute:
         tool = ApplyPatchTool()
         result = await tool.execute(
             ApplyPatchParams.model_validate(
-                {"ops": [{"path": str(target), "insert_line": 1, "new_str": "two"}]}
+                {
+                    "ops": [
+                        {"op": "insert", "path": str(target), "insert_line": 1, "new_str": "two"}
+                    ]
+                }
             )
         )
         assert result.success
@@ -159,8 +219,8 @@ class TestExecute:
             ApplyPatchParams.model_validate(
                 {
                     "ops": [
-                        {"path": str(target), "old_str": "a", "new_str": "A"},
-                        {"path": str(target), "old_str": "c", "new_str": "C"},
+                        {"op": "replace", "path": str(target), "old_str": "a", "new_str": "A"},
+                        {"op": "replace", "path": str(target), "old_str": "c", "new_str": "C"},
                     ]
                 }
             )
@@ -187,16 +247,18 @@ class TestUnreadableOps:
 
     def test_python_triple_quotes_are_read(self):
         params = ApplyPatchParams.model_validate(
-            {"ops": "[{'path': 'a.py', 'new_str': '''three'''}]"}
+            {"ops": "[{'op': 'insert', 'path': 'a.py', 'insert_line': 0, 'new_str': '''three'''}]"}
         )
         assert isinstance(params.ops, list)
+        assert isinstance(params.ops[0], InsertOp)
         assert params.ops[0].new_str == "three"
 
     def test_a_fenced_block_is_read(self):
         params = ApplyPatchParams.model_validate(
-            {"ops": '```json\n[{"path": "a.py", "new_file_content": "hi"}]\n```'}
+            {"ops": '```json\n[{"op": "create", "path": "a.py", "new_file_content": "hi"}]\n```'}
         )
         assert isinstance(params.ops, list)
+        assert isinstance(params.ops[0], CreateOp)
         assert params.ops[0].new_file_content == "hi"
 
     def test_broken_text_survives_validation(self):

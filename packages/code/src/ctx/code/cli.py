@@ -142,7 +142,7 @@ def _process_age() -> float | None:
         with open("/proc/uptime", encoding="utf-8") as fh:
             uptime = float(fh.read().split()[0])
         return uptime - start_ticks / os.sysconf("SC_CLK_TCK")
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
 
 
@@ -181,12 +181,20 @@ def boot_plugin_graph(argv_args: argparse.Namespace, *, cwd: str) -> None:
     from ctx.code import prompts as vx_prompts
 
     vx_prompts.register()
+    # vx owns the TUI, so it contributes the row that lets another plugin patch
+    # it. Added to the ``tui`` bundle before the profile is composed, which is
+    # what keeps a profile on disk a name list rather than a copy of vx's rows.
+    from ctx.code.tui import ext as tui_ext
     from ctx.plugins import boot as boot_plugins
 
+    tui_ext.contribute_rows()
     try:
         boot_plugins(argv_args.profile, argv_args.plugin_patches, cwd=cwd)
     except Exception as exc:
         raise BootError(f"plugin composition failed: {exc}") from exc
+    # Target patches are queued while rows mount; applying them once, here,
+    # means a profile can wrap a footer before the first frame is drawn.
+    tui_ext.activate()
 
 
 def _run_headless(args: argparse.Namespace) -> int:
@@ -227,7 +235,7 @@ def _probe_ambiguous(term: Any) -> None:
 
     try:
         term.early_input += width_policy.resolve(term)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return
 
 
@@ -251,6 +259,8 @@ def _run_tui(args: argparse.Namespace) -> int:
         painter = splash.paint(term, cwd=cwd)
         trace("splash painted")
 
+        # Imported here, not at module load: the module graph costs most of a
+        # second, and the splash is already up.
         from ctx.code.app import VxApp
 
         trace("ctx.code.app imported")

@@ -97,7 +97,7 @@ def notify(event: NotificationEvent) -> None:
         from ctx.core.config import config
 
         volume = config.notifications.volume
-    except Exception:
+    except Exception:  # noqa: BLE001
         volume = 0.5
     sound_path = _sound_path(event)
     os_name = _platform()
@@ -109,5 +109,5 @@ def notify(event: NotificationEvent) -> None:
             _play_linux(sound_path, volume)
         elif os_name == "windows":
             _play_windows(sound_path, volume)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return

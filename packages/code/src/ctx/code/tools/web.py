@@ -125,7 +125,7 @@ def _search_exa(query: str) -> tuple[str | None, str | None]:
                 "Content-Type": "application/json",
             },
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         return None, f"Exa request failed: {exc}"
 
     # Streamed responses arrive as SSE frames; a plain body is JSON.
@@ -169,7 +169,7 @@ def _fetch_jina(url: str) -> tuple[str | None, str | None]:
     """Jina Reader renders a page as markdown, which reads far better than HTML."""
     try:
         status, body = _http(f"{_JINA_URL}{url}", headers={"Accept": "text/plain"})
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         return None, f"Fetch failed: {exc}"
     if status != 200:
         return None, f"Fetch failed: Jina Reader HTTP {status}"

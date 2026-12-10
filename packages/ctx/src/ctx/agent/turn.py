@@ -40,6 +40,7 @@ from ctx.agent.hooks.agent_hook import AgentHook, AgentHookContext, AgentRunHook
 from ctx.agent.tools import BaseTool, get_tool_definitions, lookup_default_tool
 from ctx.ai import BaseProvider
 from ctx.ai.base import LLMStream
+from ctx.ai.streaming_json import ToolCallArgumentsStream
 from ctx.core.config import config
 from ctx.core.events import (
     AskUserEvent,
@@ -264,15 +265,16 @@ def _finalize_tool_call_data(tool_call_data: dict, tools: list[BaseTool]) -> Pen
             params = tool.params(**arguments)
             display = tool.format_call(params)
             approval_preview = tool.format_preview(params) or ""
-        except (TypeError, KeyError, ValueError, ValidationError):
+        except (TypeError, KeyError, ValueError, ValidationError) as exc:
             if stalled:
                 preflight_error = (
                     "Tool call arguments failed validation after the stream stalled "
-                    "mid-call, so they are likely incomplete; skipping execution."
+                    f"mid-call, so they are likely incomplete; skipping execution: {exc}"
                 )
             else:
                 preflight_error = (
-                    "Tool call arguments failed validation before execution; skipping execution."
+                    "Tool call arguments failed validation before execution; "
+                    f"skipping execution: {exc}"
                 )
 
     return PendingToolCall(
@@ -343,7 +345,7 @@ async def _execute_tool(
             is_error=not result.success,
             file_changes=result.file_changes,
         ), result.file_changes
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         return ToolResultMessage(
             tool_call_id=tool_call.id,
             tool_name=tool_call.name,
@@ -792,7 +794,7 @@ class _TurnRunner:
                     request_messages, system_prompt=request_system_prompt, tools=request_tools
                 )
                 return
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001
                 extension_retry: float | int | bool | None = None
                 extension_abort = False
                 extension_compact = False
@@ -1126,6 +1128,25 @@ class _TurnRunner:
             tool_call["id"] = late_id
         if late_name:
             tool_call["name"] = late_name
+        if partial_arguments is None:
+            # The provider streamed raw fragments without a parsed snapshot
+            # (Devin before it computed partials, batch-style tool_calls
+            # chunks, any future transport that omits them). Derive the
+            # snapshot here from the accumulated text — the UI renders the
+            # streaming patch diff from partials alone, so without this
+            # those providers show nothing until the call ends. The stream
+            # is seeded from the text stored so far, then fed this delta;
+            # it stays in sync through later appends/replaces.
+            stream = tool_call.get("_args_stream")
+            if stream is None:
+                stream = ToolCallArgumentsStream()
+                if tool_call["arguments"]:
+                    stream.append(tool_call["arguments"])
+                tool_call["_args_stream"] = stream
+            if replace:
+                _, partial_arguments = stream.replace(delta)
+            else:
+                partial_arguments = stream.append(delta)
         if partial_arguments is not None:
             tool_call["partial_arguments"] = partial_arguments
 
@@ -1666,7 +1687,7 @@ class _TurnRunner:
             # tools (e.g. ask_user) expose extra helpers on their params, so
             # keep this loosely typed.
             params: Any = pending.tool.params(**pending.tool_call.arguments)
-        except Exception as exc:  # ValidationError or similar
+        except Exception as exc:  # ValidationError or similar  # noqa: BLE001
             result = ToolResultMessage(
                 tool_call_id=pending.tool_call.id,
                 tool_name=pending.tool_call.name,

@@ -15,7 +15,7 @@ from ctx.agent.agents.activate import compose_active_commands
 from ctx.agent.context import Context
 from ctx.agent.loop import Agent
 from ctx.agent.prompts import build_system_prompt
-from ctx.agent.session import CompactionEntry, CustomMessageEntry, MessageEntry, Session
+from ctx.agent.session import CompactionEntry, MessageEntry, Session
 from ctx.agent.tools import CODEMODE_TOOL_NAME, TOOL_SEARCH_TOOL_NAME, BaseTool, get_tool
 from ctx.agent.tools.base import CodemodeWiredTool, ToolSearchWiredTool
 from ctx.ai import (
@@ -44,7 +44,7 @@ from ctx.core.handoff import generate_handoff_prompt
 from ctx.core.harness_config import get_harness_config
 from ctx.plugins.bus import EventBus
 from ctx.plugins.event_contract import MODEL_SELECT, THINKING_LEVEL_SELECT
-from ctx.protocol.types import AssistantMessage, TextContent, UserMessage
+from ctx.protocol.types import AssistantMessage, UserMessage
 
 log = logging.getLogger("agent.runtime")
 
@@ -55,7 +55,7 @@ def _warm_model_catalog() -> None:
         from ctx.ai.models import get_all_models
 
         get_all_models()
-    except Exception:
+    except Exception:  # noqa: BLE001
         log.debug("model catalog warm-up failed", exc_info=True)
 
 
@@ -69,7 +69,7 @@ def _active_plugin_host() -> Any:
         from ctx.plugins.bootstrap import active_host
 
         return active_host()
-    except Exception:  # pragma: no cover - a broken composition must not brick the runtime
+    except Exception:  # pragma: no cover - broken composition  # noqa: BLE001
         return None
 
 
@@ -133,11 +133,6 @@ class HandoffResult:
     prompt: str
     source_session: Session
     new_session: Session
-
-
-@dataclass
-class TreeNavigationResult:
-    editor_text: str | None = None
 
 
 def _harness_codemode() -> Any:
@@ -249,6 +244,11 @@ class ConversationRuntime:
         self._provider_close_tasks: list[asyncio.Task] = []
         self.session: Session | None = None
         self.context: Context | None = None
+        #: Frozen git/env sections for the active session's system prompt.
+        #: Captured on the first build and replayed verbatim on rebuilds so
+        #: a tool/model change does not churn the prompt prefix; cleared at
+        #: session boundaries (see ``_reset_prompt_section_snapshot``).
+        self._prompt_section_snapshot: dict[str, str] = {}
 
         # The system prompt can carry the live todo list; the todo tool fires
         # this callback after every mutation so the next turn sees it fresh.
@@ -451,6 +451,10 @@ class ConversationRuntime:
         if ctx_config.llm.system_prompt.todo_context:
             self._rebuild_system_prompt()
 
+    def _reset_prompt_section_snapshot(self) -> None:
+        """Drop the frozen git/env sections; the next build re-snapshots."""
+        self._prompt_section_snapshot.clear()
+
     def _rebuild_system_prompt(self) -> None:
         """Re-render the system prompt against the active agent.
 
@@ -474,6 +478,7 @@ class ConversationRuntime:
                 extra_instructions=extra,
                 extra_instructions_mode=mode,
                 skills=agent_skills,
+                section_snapshot=self._prompt_section_snapshot,
             )
         else:
             new_prompt = prompts.build(
@@ -638,7 +643,7 @@ class ConversationRuntime:
             key = str(getattr(session, "id", "") or "") or f"agent-{id(agent)}"
             service.register(agent, owner=self, key=key)
             self._agent_instance_key = key
-        except Exception:
+        except Exception:  # noqa: BLE001
             log.debug("agentInstances registration failed", exc_info=True)
 
     def _unregister_agent_instance(self) -> None:
@@ -650,7 +655,7 @@ class ConversationRuntime:
             return
         try:
             service.unregister(key)
-        except Exception:
+        except Exception:  # noqa: BLE001
             log.debug("agentInstances unregister failed", exc_info=True)
 
     def resolve_system_prompt(
@@ -669,6 +674,7 @@ class ConversationRuntime:
                 extra_instructions=extra,
                 extra_instructions_mode=mode,
                 skills=skills,
+                section_snapshot=self._prompt_section_snapshot,
             )
         else:
             built = prompts.build(
@@ -970,6 +976,7 @@ class ConversationRuntime:
         session: Session | None = None
         context = Context.load(self.cwd)
         self.context = context
+        self._reset_prompt_section_snapshot()
         model = self.model
         model_provider = self.model_provider
         base_url_override = self.base_url
@@ -1196,6 +1203,7 @@ class ConversationRuntime:
     def new_session(self, *, reload_context: bool = False) -> Session:
         session = self.create_session()
         self.session = session
+        self._reset_prompt_section_snapshot()
         self.model_provider = session.model[0] if session.model else self.model_provider
         self._sync_provider_session_id()
         if self.agent is not None:
@@ -1537,6 +1545,7 @@ class ConversationRuntime:
 
         # Commit only after all provider construction/validation above has succeeded.
         self.session = session
+        self._reset_prompt_section_snapshot()
         self.model = model
         self.model_provider = model_provider
         self.thinking_level = thinking_level
@@ -1568,34 +1577,6 @@ class ConversationRuntime:
 
         return session
 
-    def navigate_tree(self, entry_id: str) -> TreeNavigationResult:
-        if self.session is None:
-            raise RuntimeError("Agent not initialized")
-        entry = self.session.get_entry(entry_id)
-        if entry is None:
-            raise ValueError(f"Entry not found: {entry_id}")
-
-        editor_text: str | None = None
-        if isinstance(entry, MessageEntry) and isinstance(entry.message, UserMessage):
-            self.session.move_to(entry.parent_id)
-            content = entry.message.content
-            if isinstance(content, str):
-                editor_text = content
-            else:
-                editor_text = "".join(
-                    part.text for part in content if isinstance(part, TextContent)
-                )
-        elif isinstance(entry, CustomMessageEntry):
-            self.session.move_to(entry.parent_id)
-            editor_text = entry.content
-        else:
-            self.session.move_to(entry_id)
-
-        if self.agent is not None:
-            self.agent.session = self.session
-        self._sync_provider_session_id()
-        return TreeNavigationResult(editor_text=editor_text)
-
     def prepare_for_run(self) -> Agent | None:
         if self.provider is None or self.session is None:
             return None
@@ -1609,6 +1590,8 @@ class ConversationRuntime:
         return self.agent
 
     def reload_context(self) -> None:
+        # An explicit reload re-snapshots the volatile git/env sections.
+        self._reset_prompt_section_snapshot()
         if self.agent is not None:
             self.agent.reload_context()
             self.context = self.agent.context
@@ -1636,6 +1619,9 @@ class ConversationRuntime:
         prompt. And the header prompt is dropped afterwards, because it is
         preferred over a fresh build and would otherwise keep being sent.
         """
+        # A reload is a session-boundary for the prompt snapshot: the wiring
+        # rebuild below should capture fresh git/env sections.
+        self._reset_prompt_section_snapshot()
         if tools is not None:
             self.tools = tools
             if self.agent is not None:

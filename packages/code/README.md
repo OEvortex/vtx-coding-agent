@@ -13,7 +13,7 @@ ctx                              # terminal UI
 ctx -p "fix the failing test"    # headless: one prompt, one answer, exit
 ```
 
-Connect a model with `--provider`/`--model`, or export a provider key (`ANTHROPIC_API_KEY`, etc.) and start. Resume work with the session commands inside the TUI (`/session`, `/tree`, `/handoff`).
+Connect a model with `--provider`/`--model`, or export a provider key (`ANTHROPIC_API_KEY`, etc.) and start. Resume work with the session commands inside the TUI (`/session`, `/handoff`).
 
 ## Headless mode
 
@@ -59,4 +59,5 @@ Exit codes:
 - [docs/swarm.md](docs/swarm.md) — parallel agents on a shared board
 - [docs/permissions.md](docs/permissions.md) — ask/auto modes, grants, and gating
 - [docs/skills.md](docs/skills.md) — bundled and on-disk skill discovery
+- [docs/tui-plugins.md](docs/tui-plugins.md) — patching any footer, block or panel from a plugin row
 - [CHANGELOG.md](CHANGELOG.md) — release notes

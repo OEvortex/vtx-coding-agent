@@ -23,6 +23,8 @@ and painting.
 - [text-and-layout.md](text-and-layout.md) — `ansi`, `layout`, `fuzzy`, `formatting`.
 - [widgets.md](widgets.md) — `Composer`, `Menu`, `Viewport`, `chrome`.
 - [markdown.md](markdown.md) — markdown renderer.
+- [genui.md](genui.md) — generative UI: model-streamed programs painted as rows, with a keyboard runtime.
+- [genui-prompt.md](genui-prompt.md) — the copy-paste genui system prompt for your own work.
 - [html.md](html.md) — HTML/CSS renderer and its builder.
 - [latex.md](latex.md) — LaTeX math.
 - [graphics.md](graphics.md) — images, GIFs, pixel protocols.

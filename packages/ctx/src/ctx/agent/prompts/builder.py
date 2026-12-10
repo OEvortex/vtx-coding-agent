@@ -66,6 +66,15 @@ def _section_env(env: PromptEnv) -> str:
     return build_env_section(env.cwd)
 
 
+#: Sections whose content churns on its own (live git status, wall-clock
+#: time). When the caller passes a shared ``section_snapshot`` dict, these
+#: render once and are replayed verbatim on later rebuilds of the same
+#: session — refreshing them would bust the provider prompt-cache prefix
+#: for the whole history. The caller clears the snapshot at session
+#: boundaries (new/load session, explicit context reload).
+_VOLATILE_SECTIONS = frozenset({"git", "env"})
+
+
 # Built-in sections, in prompt order. Products slot in via ``order``.
 register_prompt_section(
     "tooling", lambda env: build_tool_guidelines_section(env.tools) or None, order=20
@@ -87,6 +96,7 @@ def build_system_prompt(
     extra_instructions: str | None = None,
     extra_instructions_mode: str = "append",
     skills: list[Any] | None = None,
+    section_snapshot: dict[str, str] | None = None,
 ) -> str:
     """Compose the final system prompt for the agent.
 
@@ -105,6 +115,10 @@ def build_system_prompt(
             block after the base identity; ``"replace"`` swaps the base
             identity out entirely.
         skills: Explicit skill list; defaults to ``context.skills``.
+        section_snapshot: Shared dict freezing the volatile (git/env)
+            sections at first render; pass the same dict on every rebuild
+            of a session and clear it at session boundaries. ``None``
+            renders every section fresh, as before.
     """
     if context is None:
         context = Context.load(cwd)
@@ -124,12 +138,18 @@ def build_system_prompt(
         skills=skills,
         include_git_context=_resolve_git_flag(include_git_context),
         include_ponytail=_resolve_ponytail_flag(include_ponytail),
+        section_snapshot=section_snapshot if section_snapshot is not None else {},
     )
     for section in prompt_sections():
-        try:
-            text = section.render(env)
-        except Exception:
-            text = None
+        if section.name in _VOLATILE_SECTIONS and section.name in env.section_snapshot:
+            text = env.section_snapshot[section.name] or None
+        else:
+            try:
+                text = section.render(env)
+            except Exception:  # noqa: BLE001
+                text = None
+            if section.name in _VOLATILE_SECTIONS:
+                env.section_snapshot[section.name] = text or ""
         if text:
             sections.append(text)
 

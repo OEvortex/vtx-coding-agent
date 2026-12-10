@@ -140,7 +140,7 @@ def _git_root(path: Path) -> Path | None:
             )
             if done.returncode == 0 and done.stdout.strip():
                 root = Path(done.stdout.strip())
-        except Exception:
+        except Exception:  # noqa: BLE001
             root = None
     _GIT_ROOTS[key] = root
     return root

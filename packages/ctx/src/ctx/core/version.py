@@ -1,8 +1,11 @@
 import json
+import logging
 import tomllib
 from importlib import metadata
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 
 def _get_project_metadata() -> tuple[str, str]:
@@ -12,8 +15,8 @@ def _get_project_metadata() -> tuple[str, str]:
             data = tomllib.loads(pyproject_path.read_text())
             project = data["project"]
             return project["name"], project["version"]
-        except Exception:
-            pass
+        except Exception:  # noqa: BLE001
+            logger.debug("project metadata read failed", exc_info=True)
     return "ctx-sdk", "2.0.3"
 
 

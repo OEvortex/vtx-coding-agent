@@ -265,7 +265,7 @@ class ReadTool(BaseTool):
                     images=[ImageContent(data=base64_data, mime_type=mime_type)],
                     ui_summary=display_note,
                 )
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001
                 msg = f"Failed to read image: {e}"
                 return ToolResult(success=False, result=msg, ui_summary=f"[red]{msg}[/red]")
 

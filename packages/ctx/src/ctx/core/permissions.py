@@ -180,7 +180,7 @@ def check_permission(
             from ctx.core.config import config as _config
 
             config = _config
-        except Exception:
+        except Exception:  # noqa: BLE001
             config = None
     permissions = getattr(config, "permissions", None)
     if permissions is not None and permissions.mode == "auto":

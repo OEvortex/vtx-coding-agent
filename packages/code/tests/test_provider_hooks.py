@@ -36,6 +36,19 @@ class TestDeletions:
         assert "Authorization" not in extra
 
 
+class TestPayloadContext:
+    def test_header_listeners_see_the_final_payload(self, listeners):
+        register_headers_listener(
+            lambda headers, ctx: headers.update({"X-Seen": ctx["payload"].get("model", "")})
+        )
+        from ctx.ai.provider_hooks import register_request_listener
+
+        register_request_listener(lambda payload, ctx: {"payload": {**payload, "model": "m2"}})
+        extra, body = asyncio.run(prepare_request(provider="x", payload={"model": "m1"}))
+        assert body["model"] == "m2"
+        assert extra["X-Seen"] == "m2"
+
+
 class TestRequestHeaders:
     def sdk(self) -> OpenAISDK:
         return OpenAISDK(api_key="KEY", base_url="https://example.test/v1", provider_slug="x")
@@ -190,6 +203,7 @@ class TestDeepAI:
         assert drop == {"Authorization"}
         assert "Authorization" not in headers
         assert headers["Api-Key"] == "KEY"
+        assert deepai.LANE_VERSION == "9"
         assert headers["X-DeepAI-Code-Theos"] == deepai.LANE_VERSION
         assert headers["X-DeepAI-Code-Machine"] == "fp"
         # The desktop client reaches its API through Node's fetch, which sends
@@ -216,42 +230,43 @@ class TestDeepAI:
             seen.add(extra["X-DeepAI-Code-Instance"])
         assert len(seen) == 1
 
-    def test_the_machine_fingerprint_is_persisted_across_reloads(
-        self, listeners, monkeypatch, tmp_path
-    ):
+    def test_the_machine_fingerprint_is_sha256_of_the_os_id(self, listeners, monkeypatch):
+        # Recon: the installed app sends sha256(/etc/machine-id) — never a
+        # sha256 of a per-install random UUID — and omits the header when no
+        # OS id is readable.
+        from ctx.ai.oauth import deepai
+
+        fingerprint = deepai.get_machine_id()
+        creds = deepai.DeepAICredentials(api_key="KEY", machine_id=fingerprint)
+        headers = deepai.build_headers(creds)
+        if fingerprint:
+            assert headers["X-DeepAI-Code-Machine"] == fingerprint
+        else:
+            assert "X-DeepAI-Code-Machine" not in headers
+
+        raw = deepai._detect_machine_raw()
+        if raw:
+            assert deepai.machine_fingerprint(raw) == fingerprint
+
+    def test_the_machine_identity_survives_reloads(self, monkeypatch, tmp_path):
         from ctx.ai.oauth import deepai
 
         monkeypatch.setenv("HOME", str(tmp_path))
         monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
 
-        def reload_creds():
-            # A fresh credentials object per call, as every request used to get:
-            # the fingerprint must not move with it.
-            monkeypatch.setattr(deepai, "_MACHINE_IDENTITY", None)
-            machine_id, machine_uuid = deepai.get_machine_identity()
-            return deepai.DeepAICredentials(
-                api_key="KEY", machine_id=machine_id, machine_uuid=machine_uuid
-            )
-
-        deepai.register_deepai_headers_listener()
-        first, second = deepai.build_headers(reload_creds()), deepai.build_headers(reload_creds())
-
-        assert first["X-DeepAI-Code-Machine"] == second["X-DeepAI-Code-Machine"]
-        assert first["X-DeepAI-Code-Machine"] == deepai.machine_fingerprint(
-            deepai.get_machine_identity()[1]
-        )
-        # The free daily Theos grant is per machine, so the value has to survive
-        # a process restart: it must be on disk, not just in memory.
+        monkeypatch.setattr(deepai, "_MACHINE_IDENTITY", None)
+        machine_id, machine_uuid = deepai.get_machine_identity()
+        assert machine_id == deepai.get_machine_id()
         stored = deepai.get_deepai_machine_path()
         assert stored.exists()
-        assert deepai.get_machine_identity() == (
-            deepai.json.loads(stored.read_text())["machine_id"],
-            deepai.json.loads(stored.read_text())["machine_uuid"],
-        )
+        assert deepai.json.loads(stored.read_text())["machine_id"] == machine_id
+        assert deepai.json.loads(stored.read_text())["machine_uuid"] == machine_uuid
 
     def test_the_beacon_rides_only_on_theos_and_reports_the_relay(self, listeners, monkeypatch):
         from ctx.ai.oauth import deepai
 
+        # Keep the proof helper out of unit tests; it is optional by design.
+        monkeypatch.setattr(deepai, "_attest_helper_path", lambda: None)
         monkeypatch.setattr(deepai, "_LAST_RELAY_AT", 0.0, raising=True)
         creds = deepai.DeepAICredentials(api_key="KEY", machine_id="fp")
         headers = deepai.build_theos_headers(creds)

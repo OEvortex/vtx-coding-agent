@@ -8,7 +8,8 @@ request. Listeners registered here can:
   to add or override it, or to ``None`` to delete it.
 - **payload**: mutate the wire payload in place, or return
   ``{"payload": {...}}`` to replace it for subsequent listeners and the
-  actual request.
+  actual request. Payload listeners run before header listeners, whose
+  ``context`` carries the final body as ``context["payload"]``.
 
 Retries reuse the prepared values: listeners are *not* re-fired on
 transient-error retries.
@@ -152,16 +153,8 @@ async def prepare_request(
     """
     context = {"provider": provider, "model": str(payload.get("model", "") or "")}
 
-    headers: dict[str, str | None] = {}
-    for fn in list(_headers_listeners):
-        try:
-            await _run(fn, headers, dict(context))
-        except Exception:
-            log.exception("before_provider_headers listener %r failed", fn)
-    if drop is not None:
-        drop.update(k for k, v in headers.items() if v is None)
-    extra_headers = {k: v for k, v in headers.items() if v is not None}
-
+    # Payload listeners run first so header listeners see the exact body that
+    # will be sent (a signed body tag has to be computed over it).
     working = payload
     for fn in list(_request_listeners):
         try:
@@ -171,6 +164,17 @@ async def prepare_request(
             continue
         if isinstance(result, dict) and isinstance(result.get("payload"), dict):
             working = result["payload"]
+
+    headers: dict[str, str | None] = {}
+    header_context = {**context, "payload": working}
+    for fn in list(_headers_listeners):
+        try:
+            await _run(fn, headers, dict(header_context))
+        except Exception:
+            log.exception("before_provider_headers listener %r failed", fn)
+    if drop is not None:
+        drop.update(k for k, v in headers.items() if v is None)
+    extra_headers = {k: v for k, v in headers.items() if v is not None}
 
     return extra_headers, working
 

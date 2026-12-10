@@ -14,6 +14,7 @@ import base64
 import contextlib
 import hashlib
 import json
+import logging
 import os
 import secrets
 import time
@@ -23,6 +24,8 @@ from typing import Any
 from urllib.parse import parse_qs, urlencode, urlparse
 
 from ctx.core.paths import get_config_dir
+
+logger = logging.getLogger(__name__)
 
 _CLIENT_ID = os.getenv("CODEX_APP_SERVER_LOGIN_CLIENT_ID", "app_EMoamEEZ73f0CkXaXp7hrann")
 _AUTHORIZE_URL = "https://auth.openai.com/oauth/authorize"
@@ -77,7 +80,7 @@ def _decode_jwt_payload(token: str) -> dict[str, Any] | None:
         padded = payload + "=" * (-len(payload) % 4)
         decoded = base64.urlsafe_b64decode(padded.encode()).decode()
         return json.loads(decoded)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
 
 
@@ -119,7 +122,7 @@ def _load_native_credentials() -> CodexCredentials | None:
             account_id=account_id or "",
             id_token=id_token if isinstance(id_token, str) else None,
         )
-    except (OSError, json.JSONDecodeError, KeyError, TypeError):
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError):
         return None
 
 
@@ -135,7 +138,7 @@ def load_codex_credentials() -> CodexCredentials | None:
                 account_id=data.get("account_id", ""),
                 id_token=data.get("id_token"),
             )
-        except (json.JSONDecodeError, KeyError, TypeError):
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError):
             pass
     return _load_native_credentials()
 
@@ -309,8 +312,8 @@ def _parse_manual_input(input_text: str) -> tuple[str | None, str | None]:
         if parsed.scheme and parsed.netloc:
             query = parse_qs(parsed.query)
             return (query.get("code") or [None])[0], (query.get("state") or [None])[0]
-    except Exception:
-        pass
+    except Exception:  # noqa: BLE001
+        logger.debug("manual code URL parse failed", exc_info=True)
 
     if "code=" in text:
         query = parse_qs(text)
@@ -547,7 +550,7 @@ async def get_valid_codex_credentials() -> CodexCredentials | None:
     if time.time() * 1000 >= creds.expires - 60_000:
         try:
             creds = await refresh_codex_token(creds)
-        except Exception:
+        except Exception:  # noqa: BLE001
             return None
 
     return creds

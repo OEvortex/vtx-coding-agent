@@ -446,6 +446,21 @@ providers:
     model_parser:
       cooldown_minutes: 10
 
+  - slug: freepi
+    display_name: FreePi
+    description: FreePi inference (free, ad-supported models).
+    family: openai_compat
+    base_url: https://inference.freepi.ai/v1
+    api_key_env: FREEPI_API_KEY
+    known_models:
+      - deepseek-v4.1-flash
+      - deepseek-v4-flash
+      - particle
+    fetch_models: true
+    models_endpoint: /models
+    model_parser:
+      cooldown_minutes: 60
+
   - slug: friendli
     display_name: Friendli
     description: Friendli AI gateway.

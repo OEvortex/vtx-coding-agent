@@ -25,6 +25,7 @@ For multi-agent setups::
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, TypeVar
@@ -35,6 +36,8 @@ from ctx.agent.sdk.guardrails import InputGuardrail, OutputGuardrail
 from ctx.agent.sdk.handoffs import Handoff
 from ctx.agent.sdk.tools import FunctionTool
 from ctx.agent.tools.base import BaseTool
+
+logger = logging.getLogger(__name__)
 
 TContext = TypeVar("TContext")
 
@@ -59,15 +62,15 @@ class AgentOutputSchema:
         try:
             data = json.loads(text)
             return self.output_type.model_validate(data)
-        except Exception:
-            pass
+        except Exception:  # noqa: BLE001
+            logger.debug("direct output validation failed", exc_info=True)
         # Look for a JSON object inside the text.
         match = re.search(r"\{.*\}", text, re.DOTALL)
         if match:
             try:
                 return self.output_type.model_validate(json.loads(match.group(0)))
-            except Exception:
-                pass
+            except Exception:  # noqa: BLE001
+                logger.debug("embedded output validation failed", exc_info=True)
         if self.validate_strict:
             raise ValueError(f"Model output did not match {self.output_type.__name__}: {text!r}")
         # Fallback: empty instance.

@@ -127,6 +127,30 @@ class TestActions:
         assert "cancelled" in (killed.result or "")
 
     @pytest.mark.asyncio
+    async def test_status_without_task_id_reads_the_latest_running(self):
+        await BashTool().execute(BashParams(command="sleep 5", background=True))
+        result = await BashTool().execute(BashParams(action="status"))
+        assert (result.result or "").startswith("Task: j1")
+        assert "Status: RUNNING" in (result.result or "")
+
+    @pytest.mark.asyncio
+    async def test_kill_without_task_id_stops_the_latest_running(self):
+        await BashTool().execute(BashParams(command="sleep 30", background=True))
+        result = await BashTool().execute(BashParams(action="kill"))
+        assert 'Task "j1" cancelled.' in (result.result or "")
+        job = REGISTRY.get("j1")
+        assert job is not None
+        assert job.status == "stopped"
+
+    @pytest.mark.asyncio
+    async def test_status_without_a_running_task_says_to_pass_an_id(self):
+        # A finished job stays in the registry, but it is not the latest *running*.
+        await BashTool().execute(BashParams(command="echo quick", wait_ms=5000))
+        result = await BashTool().execute(BashParams(action="status"))
+        assert not result.success
+        assert "No running task" in (result.result or "")
+
+    @pytest.mark.asyncio
     async def test_an_unknown_action_is_refused(self):
         result = await BashTool().execute(BashParams(action="explode"))
         assert not result.success
@@ -137,11 +161,14 @@ class TestPromotion:
     @pytest.mark.asyncio
     async def test_a_command_that_outlives_the_wait_becomes_a_task(self):
         started = time.monotonic()
-        result = await BashTool().execute(BashParams(command="sleep 30", wait_ms=600, timeout=30))
+        result = await BashTool().execute(BashParams(command="sleep 30", wait_ms=600))
         assert time.monotonic() - started < 5
         assert result.success
         assert "still running after 1s" in (result.result or "")
         assert "Task: j1" in (result.result or "")
+        # Auto-backgrounded, not timed out/killed: the job is still running.
+        job = REGISTRY.get("j1")
+        assert job is not None and job.status == "running"
 
     @pytest.mark.asyncio
     async def test_a_command_that_finishes_inside_the_wait_reads_like_a_run(self):

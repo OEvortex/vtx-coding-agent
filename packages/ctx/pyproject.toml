@@ -20,7 +20,7 @@ artifacts = []
 
 [project]
 name = "ctx-sdk"
-version = "2.0.3"
+version = "2.0.4"
 description = "Minimalist agent harness: agent loop, sessions, tools, plugin composition, 67 LLM providers, and a Python SDK. The coding agent CLI/TUI is a separate package (ctx-agent) built on top."
 requires-python = ">=3.12"
 keywords = ["agent", "harness", "llm", "agent-loop", "sdk"]
@@ -33,6 +33,7 @@ homepage = "https://github.com/OEvortex/ctx-coding-agent"
 repository = "https://github.com/OEvortex/ctx-coding-agent"
 dependencies = [
     "aiohttp>=3.13.3",
+    "cryptography>=41.0",
     "packaging>=24.0",
     "pillow>=12.1.1",
     "protobuf>=5.29,<7",
@@ -42,7 +43,7 @@ dependencies = [
 
 [project.optional-dependencies]
 term = [
-    "ctx-term>=2.0.0",
+    "ctx-term>=2.0.1",
 ]
 
 gh-app = [

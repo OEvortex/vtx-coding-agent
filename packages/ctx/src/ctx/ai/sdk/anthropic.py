@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import logging
 import os
@@ -15,6 +16,7 @@ import aiohttp
 from ctx.ai.provider_hooks import prepare_request
 from ctx.ai.sdk._sse import SSEState, StreamTruncatedError, iter_sse_json
 from ctx.ai.sdk.base import BaseLLMSDK, GenerationConfig, GenerationResponse, Message, ToolCall
+from ctx.ai.sdk.openai import _flatten_tool_schemas
 from ctx.ai.thinking import ANTHROPIC_MESSAGES, resolve_reasoning_params
 
 logger = logging.getLogger(__name__)
@@ -99,6 +101,20 @@ def _downgrade_body(
     """A copy of ``body`` with the parameter the API rejected removed."""
     tried = tried if tried is not None else set()
     lowered = error_text.lower()
+    if "tools" not in tried and any(
+        marker in lowered for marker in ("oneof", "anyof", "discriminator", "schema", "tool")
+    ):
+        tools = body.get("tools")
+        if tools:
+            new_body = dict(body)
+            new_body["tools"] = copy.deepcopy(tools)
+            if _flatten_tool_schemas(new_body["tools"]):
+                tried.add("tools")
+                logger.warning(
+                    "Anthropic rejected tool schema; retrying with flattened anyOf (%s)",
+                    error_text[:160],
+                )
+                return new_body
     for key, replacement in _PARAM_FALLBACKS:
         if key not in body or key in tried:
             continue

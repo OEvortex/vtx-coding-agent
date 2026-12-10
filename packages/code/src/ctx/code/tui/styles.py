@@ -1,5 +1,6 @@
 """TUI styles for ctx."""
 
+from ctx.code.tui.ext import seam
 from ctx.core.config import config
 
 
@@ -14,6 +15,7 @@ def _blend_hex(base: str, overlay: str, overlay_weight: float) -> str:
     return f"#{channels[0]:02x}{channels[1]:02x}{channels[2]:02x}"
 
 
+@seam("styles.sheet")
 def get_styles() -> str:
     colors = config.ui.colors
     approval_bg = _blend_hex(colors.bg, colors.accent, overlay_weight=0.05)

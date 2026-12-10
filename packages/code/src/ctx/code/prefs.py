@@ -48,7 +48,7 @@ def prefs_path() -> Path:
         from ctx.core.paths import get_config_dir
 
         return get_config_dir() / "vx-prefs.json"
-    except Exception:  # pragma: no cover - the config dir is there in practice
+    except Exception:  # pragma: no cover - the config dir is there in practice  # noqa: BLE001
         return Path.home() / ".config" / "ctx" / "vx-prefs.json"
 
 
@@ -60,7 +60,7 @@ def _read() -> dict[str, Any]:
         return {}
     try:
         value = json.loads(raw)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return {}
     return value if isinstance(value, dict) else {}
 
@@ -80,19 +80,24 @@ def _flag(value: Any, default: bool) -> bool:
     return value if isinstance(value, bool) else default
 
 
-def sidebar_folds() -> tuple[bool, bool]:
-    """``(plan_open, jobs_open)``: a folded section stays folded."""
+def sidebar_folds() -> tuple[bool, bool, bool]:
+    """``(plan_open, jobs_open, stats_open)``: a folded section stays folded."""
     data = _read()
     # The files section is gone, replaced by the terminals; a prefs file from
     # before that keeps its fold, since the section sits in the same place.
     jobs_open = data.get("sidebar_jobs_open", data.get("sidebar_files_open"))
-    return (_flag(data.get("sidebar_plan_open"), True), _flag(jobs_open, True))
+    return (
+        _flag(data.get("sidebar_plan_open"), True),
+        _flag(jobs_open, True),
+        _flag(data.get("sidebar_stats_open"), True),
+    )
 
 
-def set_sidebar_folds(plan_open: bool, jobs_open: bool) -> None:
+def set_sidebar_folds(plan_open: bool, jobs_open: bool, stats_open: bool = True) -> None:
     data = _read()
     data["sidebar_plan_open"] = bool(plan_open)
     data["sidebar_jobs_open"] = bool(jobs_open)
+    data["sidebar_stats_open"] = bool(stats_open)
     _write(data)
 
 

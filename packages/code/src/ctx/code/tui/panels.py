@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from ctx.code.tui.ext import seam
 from ctx.term import ansi, theme
 
 #: Small enough for a 24-row window, tall enough for a boot log.
@@ -24,6 +25,7 @@ def _strip(text: str) -> str:
     return ansi.strip_ansi(text)
 
 
+@seam("panels.rule")
 def _ruled(corner: str, left: str, right: str, width: int) -> str:
     """``╭─ title ───── state ─╮``: the rule takes whatever the ends leave.
 
@@ -104,6 +106,7 @@ class TerminalPanel:
 
     # -- the rows ----------------------------------------------------------
 
+    @seam("panels.rows")
     def rows(self, width: int, height: int) -> list[str]:
         t = theme.current()
         body_h = max(1, height - 2)

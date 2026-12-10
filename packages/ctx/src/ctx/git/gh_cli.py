@@ -57,7 +57,7 @@ def list_pull_requests(cwd: str = ".") -> list[PullRequest]:
             errors="replace",
             timeout=2.0,
         )
-    except Exception:
+    except Exception:  # noqa: BLE001
         return []
 
     if result.returncode != 0:

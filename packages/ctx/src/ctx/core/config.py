@@ -24,7 +24,7 @@ def _get_theme_ids() -> list[str]:
         from ctx.core.themes import get_theme_ids
 
         return get_theme_ids()
-    except Exception:
+    except Exception:  # noqa: BLE001
         return []
 
 
@@ -33,7 +33,7 @@ def _get_theme(name: str) -> Any:
         from ctx.core.themes import get_theme
 
         return get_theme(name)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
 
 
@@ -920,7 +920,7 @@ def _load_config() -> Config:
                     f"Migrated config at {config_file} from v{from_version} to v{to_version}. "
                     f"Backup saved to {backup}."
                 )
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 _record_config_warning(
                     f"Failed to persist migrated config at {config_file}: {exc}. "
                     "Continuing with in-memory migrated config."

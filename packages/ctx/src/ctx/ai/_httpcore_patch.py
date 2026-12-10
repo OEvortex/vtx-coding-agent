@@ -73,8 +73,8 @@ def _patch_safe_async_iterate(utils_mod: Any) -> None:
                         pass
                     else:
                         raise
-                except BaseException:
-                    pass
+                except BaseException:  # noqa: BLE001
+                    logger.debug("error closing async generator", exc_info=True)
 
     setattr(patched_safe_async_iterate, _PATCH_ATTR, True)
     utils_mod.safe_async_iterate = patched_safe_async_iterate
@@ -247,7 +247,7 @@ def apply_patch() -> None:
             _patch_safe_async_iterate(utils_mod)
         except ImportError:
             pass
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("httpcore patch: safe_async_iterate %s failed: %s", pkg, exc)
 
         try:
@@ -255,7 +255,7 @@ def apply_patch() -> None:
             _patch_http11(http11_mod, pkg)
         except ImportError:
             pass
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("httpcore patch: http11 %s failed: %s", pkg, exc)
 
         try:
@@ -263,5 +263,5 @@ def apply_patch() -> None:
             _patch_pool(pool_mod, pkg)
         except ImportError:
             pass
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.debug("httpcore patch: pool %s failed: %s", pkg, exc)

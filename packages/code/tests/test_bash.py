@@ -65,10 +65,23 @@ class TestExecute:
         assert "hello" in (result.result or "")
 
     @pytest.mark.asyncio
+    async def test_cwd_runs_the_command_in_that_directory(self, tmp_path):
+        result = await BashTool().execute(BashParams(command="pwd", wait_ms=0, cwd=str(tmp_path)))
+        assert result.success
+        assert result.result is not None
+        assert os.path.realpath(str(tmp_path)) in result.result
+
+    @pytest.mark.asyncio
+    async def test_a_missing_cwd_is_refused(self):
+        result = await BashTool().execute(BashParams(command="pwd", wait_ms=0, cwd="/no/such/dir"))
+        assert not result.success
+        assert "does not exist" in (result.result or "")
+
+    @pytest.mark.asyncio
     async def test_pipeline_output_does_not_stall_command_completion(self):
         chunks = []
         result = await BashTool().execute(
-            BashParams(command="printf hello | cat", timeout=2), on_output=chunks.append
+            BashParams(command="printf hello | cat", wait_ms=0), on_output=chunks.append
         )
         assert result.success
         assert "hello" in "".join(chunks)
@@ -84,14 +97,14 @@ class TestNotStuck:
     """A command that leaves something behind must not freeze the transcript.
 
     asyncio's ``Process.wait()`` resolves only once every pipe is closed, so a
-    background child holding stdout keeps it -- and the turn -- waiting until
-    the timeout. These pin the behaviour that replaced it.
+    background child holding stdout keeps it -- and the turn -- waiting on the
+    pipes. These pin the behaviour that replaced it.
     """
 
     @pytest.mark.asyncio
     async def test_a_background_child_does_not_hold_up_the_call(self):
         started = time.monotonic()
-        result = await BashTool().execute(BashParams(command="sleep 60 & echo up", timeout=30))
+        result = await BashTool().execute(BashParams(command="sleep 60 & echo up", wait_ms=0))
         assert time.monotonic() - started < 5
         assert result.success
         assert "up" in (result.result or "")
@@ -100,7 +113,7 @@ class TestNotStuck:
     async def test_the_background_child_is_killed_with_the_call(self, tmp_path):
         pidfile = tmp_path / "pid"
         await BashTool().execute(
-            BashParams(command=f"sleep 60 & echo $! > {pidfile}; echo up", timeout=30)
+            BashParams(command=f"sleep 60 & echo $! > {pidfile}; echo up", wait_ms=0)
         )
         pid = int(pidfile.read_text().strip())
         for _ in range(50):
@@ -113,19 +126,23 @@ class TestNotStuck:
     async def test_one_long_line_is_output_not_an_error(self):
         # Over the reader's 64 KiB line default: minified JSON, a base64 blob.
         result = await BashTool().execute(
-            BashParams(command="head -c 200000 /dev/zero | tr '\\0' a", timeout=30)
+            BashParams(command="head -c 200000 /dev/zero | tr '\\0' a", wait_ms=0)
         )
         assert result.success
         assert "Separator is not found" not in (result.ui_summary or "")
         assert len(result.result or "") > 1000
 
+    def test_no_timeout_field_default_wait_is_30s(self):
+        schema = BashParams.model_json_schema()
+        assert "timeout" not in schema["properties"]
+        assert schema["properties"]["wait_ms"]["default"] == 30_000
+        assert BashParams(command="echo hi").wait_ms == 30_000
+
     @pytest.mark.asyncio
-    async def test_the_timeout_still_reports(self):
-        started = time.monotonic()
-        result = await BashTool().execute(BashParams(command="sleep 60", timeout=1))
-        assert time.monotonic() - started < 5
-        assert not result.success
-        assert "timed out" in (result.ui_summary or "")
+    async def test_no_timeout_a_long_foreground_command_completes(self):
+        result = await BashTool().execute(BashParams(command="sleep 2; echo done", wait_ms=0))
+        assert result.success
+        assert "done" in (result.result or "")
 
     @pytest.mark.asyncio
     async def test_escape_aborts_a_running_command(self):
@@ -139,7 +156,7 @@ class TestNotStuck:
         assert task
         started = time.monotonic()
         result = await BashTool().execute(
-            BashParams(command="sleep 60", timeout=30), cancel_event=cancel
+            BashParams(command="sleep 60", wait_ms=0), cancel_event=cancel
         )
         assert time.monotonic() - started < 3
         assert not result.success

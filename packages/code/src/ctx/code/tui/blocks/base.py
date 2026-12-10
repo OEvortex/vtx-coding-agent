@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 
 from ctx.code.brand import ITALIC_BRAND
+from ctx.code.tui.ext import seam
 from ctx.term import ansi, cache, markdown
 from ctx.term import theme as _theme
 
@@ -353,7 +354,13 @@ class HistoryFold(Block):
 
 @dataclass
 class Notice(Block):
-    """``glyph topic: body`` with a dim detail row, as vx prints notices."""
+    """A gutter rule, a tone glyph, the body, and a foldable detail chip.
+
+    ``│ !  retrying 2/3 in 4s — rate limited        ▸ detail``
+
+    The rule aligns a notice with the transcript's other gutters; the chip says
+    there is more (a log tail, an error body) folded behind ``ctrl+o``.
+    """
 
     topic: str = ""
     body: str = ""
@@ -370,20 +377,30 @@ class Notice(Block):
             "cancelled": t.dim_style,
         }.get(self.tone, t.system_notice_label_style)
         glyph = _NOTICE_GLYPHS.get(self.tone, "*")
-        head = f"{label_style}{glyph}"
-        if self.topic:
-            head += f" {self.topic}:"
-        head += f"{ansi.RESET}{t.system_notice_text_style}"
-        text = head
-        if self.body:
-            text += f" {ansi.markup_to_ansi(self.body)}"
-        text += ansi.RESET
-        out = ansi.wrap(text, width)
+        gutter = f"{t.dim_style}│{ansi.RESET} "
+        topic = f"{t.dim_style}{self.topic}:{ansi.RESET} " if self.topic else ""
+        body = ansi.markup_to_ansi(self.body) if self.body else ""
+        line = (
+            f"{gutter}{label_style}{glyph}{ansi.RESET}  {topic}"
+            f"{t.system_notice_text_style}{body}{ansi.RESET}"
+        )
+        # Wrap the body first; the chip is padded onto the last line after, so
+        # the wrapper cannot collapse its alignment spaces.
+        out = ansi.wrap(line, width)
         detail = self.detail.strip()
-        if detail:
-            for line in detail.split("\n"):
-                for chunk in ansi.wrap(line, max(1, width - 2)):
-                    out.append(f"  {t.dim_style}{chunk}{ansi.RESET}")
+        if detail and out:
+            chip = "\u25be detail" if _expanded else "\u25b8 detail"
+            chip_w = ansi.width(chip)
+            room = width - ansi.width(out[-1]) - chip_w - 1
+            if room >= 1:
+                out[-1] = f"{out[-1]}{' ' * room}{t.dim_style}{chip}{ansi.RESET}"
+            elif width >= chip_w:
+                out.append(f"{t.dim_style}{chip.rjust(width)}{ansi.RESET}")
+        if detail and _expanded:
+            # The body starts a gutter-plus-glyph in; the detail hangs under it.
+            for source in detail.split("\n"):
+                for chunk in ansi.wrap(source, max(1, width - 5)):
+                    out.append(f"{t.dim_style}│    {chunk}{ansi.RESET}")
         return out
 
 
@@ -698,6 +715,7 @@ def _short(text: str, limit: int = 70) -> str:
     return flat[: limit - 1] + "…" if len(flat) > limit else flat
 
 
+@seam("blocks.spacing")
 def spacing(previous: str | None, kind: str) -> int:
     """Blank rows vx leaves between two transcript blocks.
 

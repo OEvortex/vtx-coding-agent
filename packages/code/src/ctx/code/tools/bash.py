@@ -1,13 +1,10 @@
 """Bash tool for vx — run shell commands, and manage the ones still running.
 
-Three ways to run something, all of them fresh processes:
+Three ways to run something, all of them fresh processes, none with a timeout:
 
-* ``bash(command=...)`` — blocked on until it exits or ``timeout`` runs out.
-* ``bash(command=..., wait_ms=N)`` — the same, but the caller stops waiting after
-  N ms and gets a task id back (agy's ``WaitMsBeforeAsync``): the command is
-  already a job by then, and the sync call was only a wait on it.
-* ``bash(command=..., background=True)`` — a job immediately, for dev servers and
-  watchers.
+* ``bash(command=..., wait_ms=N)`` — foreground for N ms, then a background task.
+* ``bash(command=..., background=True)`` — a background task at once.
+* ``bash(command=..., wait_ms=0)`` — foreground until it exits.
 
 And four actions on those jobs, in agy's vocabulary: ``status``, ``list``,
 ``send_input``, ``kill``.
@@ -36,7 +33,7 @@ from ctx.agent.tools.base import BaseTool
 from ctx.code.notifications import FINISHED, NOTICES, drain_text
 from ctx.protocol.types import ToolResult
 
-DEFAULT_TIMEOUT = 180
+DEFAULT_WAIT_MS = 30_000
 MAX_OUTPUT_BYTES = 50 * 1024
 MAX_OUTPUT_LINES = 2000
 _SUBPROCESS_DRAIN_TIMEOUT_SECONDS = 1.0
@@ -189,8 +186,9 @@ async def _wait_exit(proc: asyncio.subprocess.Process, timeout: float | None = N
     ``Process.wait()`` looks like the obvious way to know a command finished,
     and it is a trap: asyncio only resolves it once *every* pipe is closed, so a
     command that leaves a daemon in the background -- ``npm run dev &``,
-    ``sleep 300 &``, a server started by a test -- blocks it until the timeout.
-    That is what a transcript stuck on "running bash" for three minutes was.
+    ``sleep 300 &``, a server started by a test -- blocks it until that daemon
+    lets go of the pipes. That is what a transcript stuck on "running bash"
+    for three minutes was.
     ``returncode`` is set the moment the child is reaped, so that is the clock.
     """
     deadline = None if timeout is None else time.monotonic() + timeout
@@ -262,14 +260,18 @@ class BashParams(BaseModel):
         ),
     )
     command: str = Field(default="", description="The command line; required unless action is set")
-    timeout: int = Field(
-        description=f"Timeout in seconds (default {DEFAULT_TIMEOUT})", default=DEFAULT_TIMEOUT
+    cwd: str = Field(
+        default="",
+        description=(
+            "Working directory for the command. Use this instead of prefixing the command "
+            "with `cd ...`; relative paths resolve against the session cwd, empty uses it."
+        ),
     )
     wait_ms: int = Field(
-        default=0,
+        default=DEFAULT_WAIT_MS,
         description=(
-            "Wait this long, then hand back a task id; 0 blocks until it exits or `timeout`. "
-            "A command that outlives the wait keeps running and notifies you."
+            f"Foreground wait in ms (default {DEFAULT_WAIT_MS}); then auto-backgrounds as a "
+            "task. 0 blocks until exit. For status: wait for output."
         ),
     )
     background: bool = Field(
@@ -279,7 +281,11 @@ class BashParams(BaseModel):
         ),
     )
     task_id: str = Field(
-        default="", description="Task or terminal id status/kill/send_input act on"
+        default="",
+        description=(
+            "Task or terminal id status/kill/send_input act on; omit to use the "
+            "latest running task"
+        ),
     )
     input: str = Field(default="", description="Text to deliver to that task or terminal.")
 
@@ -298,13 +304,14 @@ class BashTool(BaseTool):
     mutating = True
     description = (
         "Run a shell command in the cwd (builds, tests, git, package managers), each in a "
-        "fresh process: cd and exports do not survive between calls. "
+        "fresh process: cd and exports do not survive between calls. Pass cwd= to run in "
+        "another directory instead of prefixing `cd …`. "
         f"Output truncated to last {MAX_OUTPUT_LINES} lines/{MAX_OUTPUT_BYTES // 1024}KB "
         "(full saved to a log). Not for reading/listing (use read), searching "
         "(use search), editing (use apply_patch), or fetching URLs (use web). "
-        "Long-lived work goes in the background: background=true returns a task id, then "
-        "action=status/send_input/kill reads, answers or stops it, and action=list reports "
-        "them. The fields below carry the rest."
+        "No timeout: wait_ms keeps a run foreground (default 30s), then it "
+        "auto-backgrounds as a task; background=true backgrounds at once. "
+        "action=status/send_input/kill/list manage tasks."
     )
 
     def format_call(self, params: BashParams) -> str:
@@ -315,8 +322,9 @@ class BashTool(BaseTool):
             extra = f" · {params.input}" if params.input else ""
             return f"{action} {params.target()}{extra}".strip()
         prefix = "background: " if params.background else ""
-        suffix = f" · wait {params.wait_ms}ms" if params.wait_ms else ""
-        return f"{prefix}{params.command}{suffix}"
+        suffix = f" · wait {params.wait_ms}ms" if params.wait_ms != DEFAULT_WAIT_MS else ""
+        where = f" · in {params.cwd}" if params.cwd.strip() else ""
+        return f"{prefix}{params.command}{where}{suffix}"
 
     # -- entry --------------------------------------------------------------
 
@@ -347,13 +355,18 @@ class BashTool(BaseTool):
             return self._fail(f"Unknown action “{action}”; use status, list, send_input or kill")
         if action == "send_input" and not params.input:
             return self._fail("send_input needs input")
-        if not params.target():
-            return self._fail(f"The {action} action needs a task_id")
         from ctx.code.jobs import REGISTRY
 
-        job = REGISTRY.get(params.target())
+        # Omitting task_id acts on the most recent *running* task -- the one a
+        # person is watching -- instead of making them copy a jN out of `list`.
+        target = params.target()
+        job = REGISTRY.get(target) if target else REGISTRY.latest_running()
         if job is None:
-            return self._unknown_target(params.target())
+            if target:
+                return self._unknown_target(target)
+            return self._fail(
+                f'No running task to {action}; pass a task_id (see bash(action="list")).'
+            )
         return await self._job_action(action, job, params)
 
     def _list(self) -> ToolResult:
@@ -405,7 +418,8 @@ class BashTool(BaseTool):
     async def _job_status(self, job, params: BashParams) -> ToolResult:
         from ctx.code.jobs import REGISTRY
 
-        if params.wait_ms:
+        # The 30s default is for runs; a status poll waits only if asked to.
+        if "wait_ms" in params.model_fields_set and params.wait_ms:
             await REGISTRY.wait_for(job, params.wait_ms / 1000.0)
         lines = job.take_unread()
         dropped = 0
@@ -493,10 +507,26 @@ class BashTool(BaseTool):
 
         if not params.command.strip():
             return self._fail("Command cannot be empty")
-        job = await REGISTRY.start(params.command, wait_ms=params.wait_ms)
+        workdir = self._resolve_cwd(params)
+        if isinstance(workdir, ToolResult):
+            return workdir
+        job = await REGISTRY.start(params.command, wait_ms=params.wait_ms, cwd=workdir)
         if job is None:
             return self._fail("No shell to run the command in")
         return job
+
+    def _resolve_cwd(self, params: BashParams) -> Path | ToolResult:
+        """The command's working directory, or a refusal when it does not exist."""
+        base = Path.cwd()
+        raw = params.cwd.strip()
+        if not raw:
+            return base
+        target = Path(raw).expanduser()
+        if not target.is_absolute():
+            target = base / target
+        if not target.is_dir():
+            return self._fail(f"Working directory does not exist: {target}")
+        return target
 
     async def _start_task(self, params: BashParams) -> ToolResult:
         started = await self._start_job(params)
@@ -529,11 +559,9 @@ class BashTool(BaseTool):
             return self._fail("Command cannot be empty")
 
         command = params.command
-        cwd = Path.cwd()
-        if not cwd.exists():
-            return ToolResult(
-                success=False, ui_summary=f"[red]Working directory does not exist: {cwd}[/red]"
-            )
+        workdir = self._resolve_cwd(params)
+        if isinstance(workdir, ToolResult):
+            return workdir
 
         proc = None
         #: The child's process group, kept from before it could exit.
@@ -548,6 +576,7 @@ class BashTool(BaseTool):
                         stderr=asyncio.subprocess.PIPE,
                         stdin=asyncio.subprocess.DEVNULL,
                         env=_get_env(),
+                        cwd=str(workdir),
                         start_new_session=not _IS_WINDOWS,
                         limit=_STREAM_LIMIT_BYTES,
                     )
@@ -558,6 +587,7 @@ class BashTool(BaseTool):
                         stderr=asyncio.subprocess.PIPE,
                         stdin=asyncio.subprocess.DEVNULL,
                         env=_get_env(),
+                        cwd=str(workdir),
                         start_new_session=not _IS_WINDOWS,
                         limit=_STREAM_LIMIT_BYTES,
                     )
@@ -616,41 +646,28 @@ class BashTool(BaseTool):
             else:
                 comm_task = asyncio.create_task(proc.communicate())
 
-            try:
-                if cancel_event:
-                    cancel_wait = asyncio.create_task(cancel_event.wait())
-                    done, pending = await asyncio.wait(
-                        [comm_task, cancel_wait],
-                        timeout=params.timeout,
-                        return_when=asyncio.FIRST_COMPLETED,
-                    )
+            # No timeout: wait until exit or user abort.
+            if cancel_event:
+                cancel_wait = asyncio.create_task(cancel_event.wait())
+                done, pending = await asyncio.wait(
+                    [comm_task, cancel_wait], return_when=asyncio.FIRST_COMPLETED
+                )
 
-                    if not done:
-                        await _cancel_all(pending)
-                        await _kill_process_tree(proc, group)
-                        return self._timeout(params)
-
-                    if cancel_wait in done and cancel_event.is_set():
-                        await _kill_process_tree(proc, group)
-                        await _drain_comm(comm_task)
-                        return ToolResult(
-                            success=False,
-                            result="Command aborted",
-                            ui_summary="[yellow]Command aborted by user[/yellow]",
-                        )
-
+                if cancel_wait in done and cancel_event.is_set():
                     await _cancel_all(pending)
-
-                    stdout_bytes, stderr_bytes = comm_task.result()
-                else:
-                    stdout_bytes, stderr_bytes = await asyncio.wait_for(
-                        comm_task, timeout=params.timeout
+                    await _kill_process_tree(proc, group)
+                    await _drain_comm(comm_task)
+                    return ToolResult(
+                        success=False,
+                        result="Command aborted",
+                        ui_summary="[yellow]Command aborted by user[/yellow]",
                     )
 
-            except TimeoutError:
-                await _kill_process_tree(proc, group)
-                await _drain_comm(comm_task)
-                return self._timeout(params)
+                await _cancel_all(pending)
+
+                stdout_bytes, stderr_bytes = comm_task.result()
+            else:
+                stdout_bytes, stderr_bytes = await comm_task
 
             stdout_raw = stdout_bytes.decode("utf-8", errors="replace")
             stderr_raw = stderr_bytes.decode("utf-8", errors="replace")
@@ -693,7 +710,7 @@ class BashTool(BaseTool):
                 ui_summary=self._summary_for(proc.returncode, body),
             )
 
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             return self._fail(f"Error running command: {e}")
         finally:
             if proc is not None:
@@ -705,12 +722,6 @@ class BashTool(BaseTool):
     @staticmethod
     def _fail(msg: str) -> ToolResult:
         return ToolResult(success=False, result=msg, ui_summary=f"[red]{msg}[/red]")
-
-    @staticmethod
-    def _timeout(params: BashParams) -> ToolResult:
-        return ToolResult(
-            success=False, ui_summary=f"[red]Command timed out after {params.timeout}s[/red]"
-        )
 
     @staticmethod
     def _summary_for(exit_code: int | None, body: str) -> str:

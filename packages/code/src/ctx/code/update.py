@@ -9,11 +9,14 @@ product by accident.
 
 from __future__ import annotations
 
+import logging
 import os
 import subprocess
 import sys
 from pathlib import Path
 from typing import Literal
+
+logger = logging.getLogger(__name__)
 
 PACKAGE = "ctx-agent"
 
@@ -46,8 +49,8 @@ def _is_uv_tool(package: str) -> bool:
             parts = line.strip().split()
             if parts and parts[0].lower() == package.lower():
                 return True
-    except Exception:
-        pass
+    except Exception:  # noqa: BLE001
+        logger.debug("uv tool list probe failed", exc_info=True)
     return False
 
 
@@ -57,7 +60,7 @@ def _is_pipx_tool(package: str) -> bool:
         if proc.returncode != 0:
             return False
         return package.lower() in proc.stdout.lower()
-    except Exception:
+    except Exception:  # noqa: BLE001
         return False
 
 
@@ -97,7 +100,7 @@ def self_update(package: str = PACKAGE) -> tuple[bool, str]:
             pull = _run(["git", "-C", str(root), "pull", "--ff-only"])
         except FileNotFoundError:
             return False, "git is not installed, so the checkout cannot be updated."
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             return False, str(exc)
         if pull.returncode != 0:
             detail = (pull.stderr or pull.stdout or "").strip()
@@ -110,7 +113,7 @@ def self_update(package: str = PACKAGE) -> tuple[bool, str]:
         result = _run(cmd)
     except FileNotFoundError as exc:
         return False, f"Installer not found: {exc}"
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         return False, str(exc)
 
     if result.returncode == 0:

@@ -10,6 +10,9 @@ The pieces are layered so a host can import only what it paints with:
 * :mod:`ctx.term.theme` — vx's two palettes, and a slot map hosts can extend.
 * :mod:`ctx.term.markdown`, :mod:`ctx.term.html`, :mod:`ctx.term.latex` —
   the renderers that turn source text into styled rows.
+* :mod:`ctx.term.genui` — generative UI: a model-streamed declarative
+  program (components, ``$variables``, ``@functions``) parsed incrementally
+  and painted as rows, with a keyboard runtime for its inputs.
 * :mod:`ctx.term.graphics` — images as cells (half block, quadrants, braille);
   needs the ``graphics`` extra (Pillow), everything else here is stdlib-only.
 * :mod:`ctx.term.layout` — flex/grid rectangle allocation in cells; hosts
@@ -60,6 +63,7 @@ __all__ = [
     "composer",
     "formatting",
     "fuzzy",
+    "genui",
     "graphics",
     "html",
     "keys",

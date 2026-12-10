@@ -296,7 +296,7 @@ async def _run_http_hook(
                 exit_code=status, output=body, blocking_error=f"hook http {url} returned {status}"
             )
         return HookResult(exit_code=status, output=body)
-    except Exception as exc:  # network/timeout
+    except Exception as exc:  # network/timeout  # noqa: BLE001
         return HookResult(exit_code=1, output="", blocking_error=f"hook http failed: {exc}")
 
 
@@ -329,5 +329,5 @@ async def run_command_hook(command: str, timeout: int | None = None) -> HookResu
             output=f"Hook command timed out after {effective_timeout}s",
             blocking_error=f"Hook timed out: {command}",
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         return HookResult(exit_code=1, output=str(exc), blocking_error=f"Hook error: {exc}")

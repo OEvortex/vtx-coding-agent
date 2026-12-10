@@ -36,7 +36,7 @@ class TurnEngineService:
     def _get(self, key: str) -> Any | None:
         try:
             return self._ctx.get(key)
-        except Exception:
+        except Exception:  # noqa: BLE001
             return None
 
     async def run(self, spec: Any) -> AsyncIterator[Any]:
