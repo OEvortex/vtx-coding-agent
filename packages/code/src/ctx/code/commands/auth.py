@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import webbrowser
+from collections.abc import Callable
 
 from ctx.ai import (
     clear_api_key,
@@ -34,9 +36,29 @@ from ctx.ai import (
 from ctx.code.commands.base import CommandSupport
 from ctx.code.tui import footer
 
+log = logging.getLogger(__name__)
+
+
+def _logged_in(provider: str, check: Callable[[], bool]) -> bool:
+    """Run a provider's signed-in check; a broken credential file reads as signed out.
+
+    One provider's corrupt/binary auth file (e.g. a loader hitting
+    ``UnicodeDecodeError``) must not take down the whole ``/login`` menu,
+    which probes every provider before showing anything.
+    """
+    try:
+        return bool(check())
+    except Exception:  # noqa: BLE001
+        log.debug("%s login check failed", provider, exc_info=True)
+        return False
+
 
 def _status_label(provider: str) -> str:
-    status = get_provider_status(provider)
+    try:
+        status = get_provider_status(provider)
+    except Exception:  # noqa: BLE001
+        log.debug("%s status check failed", provider, exc_info=True)
+        return ""
     if status is None:
         return ""
     if status.has_env_key:
@@ -51,12 +73,12 @@ def _status_label(provider: str) -> str:
 def _oauth_providers() -> list[tuple[str, str, bool]]:
     """(id, label, already signed in) for each OAuth flow ctx ships."""
     return [
-        ("github-copilot", "GitHub Copilot", is_copilot_logged_in()),
-        ("codex", "OpenAI Codex", is_codex_logged_in()),
-        ("cline", "Cline (WorkOS)", is_cline_logged_in()),
-        ("devin", "Devin", is_devin_logged_in()),
+        ("github-copilot", "GitHub Copilot", _logged_in("github-copilot", is_copilot_logged_in)),
+        ("codex", "OpenAI Codex", _logged_in("codex", is_codex_logged_in)),
+        ("cline", "Cline (WorkOS)", _logged_in("cline", is_cline_logged_in)),
+        ("devin", "Devin", _logged_in("devin", is_devin_logged_in)),
         ("junie", "Junie (JetBrains)", False),
-        ("deepai", "DeepAI", is_deepai_logged_in()),
+        ("deepai", "DeepAI", _logged_in("deepai", is_deepai_logged_in)),
     ]
 
 
@@ -293,15 +315,15 @@ class AuthCommands(CommandSupport):
             self._logout_provider(requested)
             return
         items: list[footer.MenuItem] = []
-        if is_copilot_logged_in():
+        if _logged_in("github-copilot", is_copilot_logged_in):
             items.append(footer.MenuItem(label="GitHub Copilot", value="github-copilot"))
-        if is_codex_logged_in():
+        if _logged_in("codex", is_codex_logged_in):
             items.append(footer.MenuItem(label="OpenAI Codex", value="codex"))
-        if is_cline_logged_in():
+        if _logged_in("cline", is_cline_logged_in):
             items.append(footer.MenuItem(label="Cline (WorkOS)", value="cline"))
-        if is_devin_logged_in():
+        if _logged_in("devin", is_devin_logged_in):
             items.append(footer.MenuItem(label="Devin", value="devin"))
-        if is_deepai_logged_in():
+        if _logged_in("deepai", is_deepai_logged_in):
             items.append(footer.MenuItem(label="DeepAI", value="deepai"))
         for provider in list_providers():
             status = get_provider_status(provider.slug)

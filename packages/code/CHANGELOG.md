@@ -75,6 +75,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`/login` no longer dies on one provider's broken credential file** — the
+  menu probes every provider's signed-in check before opening, and a loader
+  raising (e.g. `UnicodeDecodeError` reading DeepAI's binary `DAS1` secrets
+  file as UTF-8 in the 2.0.2 build: `can't decode byte 0x98 in position 4`)
+  killed the command with `/login failed: …`. Each check now reads as
+  signed-out on failure (logged at debug), so the picker always opens.
 - **A single interrupt shows one `⊘ interrupted` notice** — the agent emits
   `InterruptedEvent` from more than one layer, so a ctrl+c could stack two or
   three identical notices. The panel now collapses them to one per run.

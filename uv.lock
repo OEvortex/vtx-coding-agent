@@ -483,6 +483,7 @@ version = "2.0.3"
 source = { editable = "packages/ctx" }
 dependencies = [
     { name = "aiohttp" },
+    { name = "cryptography" },
     { name = "packaging" },
     { name = "pillow" },
     { name = "protobuf" },
@@ -501,6 +502,7 @@ term = [
 [package.metadata]
 requires-dist = [
     { name = "aiohttp", specifier = ">=3.13.3" },
+    { name = "cryptography", specifier = ">=41.0" },
     { name = "cryptography", marker = "extra == 'gh-app'", specifier = ">=41.0" },
     { name = "ctx-term", marker = "extra == 'term'", editable = "packages/term" },
     { name = "packaging", specifier = ">=24.0" },

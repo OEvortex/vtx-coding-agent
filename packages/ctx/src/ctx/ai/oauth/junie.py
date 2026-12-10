@@ -235,7 +235,7 @@ def load_junie_credentials() -> JunieCredentials | None:
     if path.exists():
         try:
             creds = _creds_from_dict(json.loads(path.read_text(encoding="utf-8")))
-        except (OSError, json.JSONDecodeError, TypeError):
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, TypeError):
             creds = None
         if creds is not None:
             if env_key:
@@ -300,7 +300,7 @@ def _cached_license_free() -> bool:
     """
     try:
         data = json.loads(get_junie_auth_path().read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return True
     return bool(data.get("license_free", True))
 
@@ -835,7 +835,7 @@ def _probe_cache_path() -> Path:
 def _read_probe_cache() -> dict[str, Any]:
     try:
         data = json.loads(_probe_cache_path().read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return {}
     if time.time() - float(data.get("fetched_at", 0)) > _PROBE_TTL_S:
         return {}

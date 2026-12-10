@@ -8,6 +8,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **`cryptography` is now a core ctx-sdk dependency** — DeepAI's `DAS1`
+  secrets decryption needs it at runtime, but it was only in the `gh-app`
+  extra, so a plain install (e.g. the `vx` tool environment) silently lost
+  native DeepAI credentials. It was already required by `gh-app`.
 - **Silent `except Exception: pass` now logs** — the OAuth, provider and agent
   paths that used to swallow a failure (`BaseProvider` stream close, provider
   catalog, model fetcher, credential probes, skill / `AGENTS.md` loading, SDK
@@ -33,6 +37,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   session-scoped snapshot (`section_snapshot` in `ctx.agent.prompts`)
   replayed verbatim on later rebuilds; the runtime clears it at session
   boundaries (new/load session, explicit context reload).
+- **Binary Junie credential/cache files no longer crash their loaders** —
+  `load_junie_credentials`, `_cached_license_free` and `_read_probe_cache`
+  caught `json.JSONDecodeError` but not the `UnicodeDecodeError` that
+  `read_text(encoding="utf-8")` raises first on non-UTF-8 bytes (e.g. byte
+  `0x98` at position 4), so a corrupt auth file propagated instead of
+  reading as absent. All three now catch `UnicodeDecodeError` too.
 - **Session pruning no longer crashes on a naive timestamp** — a stored
   `modified` value without a timezone was compared to an aware `cutoff` and
   raised `TypeError`, aborting the prune for that bucket. Stored times are now
