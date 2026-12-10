@@ -38,6 +38,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **`apply_patch` ops are now a discriminated union; field aliases removed**
+  — each op sets `"op": "replace" | "insert" | "create"` and the schema
+  requires exactly that variant's fields (`old_str`+`new_str`,
+  `insert_line`+`new_str`, or `new_file_content`), instead of one flat
+  object with four optional fields where wrong combinations silently ran a
+  different operation (a stray `new_file_content` overwrote the whole
+  file). The guess-the-field-name aliases (`file_path`, `old`, `new`,
+  `content`, …) and flattened key/value-pair `ops` shapes are gone — wrong
+  shapes now fail validation naming the missing field. Descriptions also
+  state first-occurrence replace, 1-based insert indexing, and
+  create-overwrites semantics.
 - **Notices render as a gutter line** — a tone-coloured glyph behind a `│`
   rule, with the body after it. When a notice has more (a log tail, an error
   body) a right-aligned `▸ detail` chip folds it; `ctrl+o` expands it inline

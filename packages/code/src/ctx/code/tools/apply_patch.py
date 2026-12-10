@@ -7,9 +7,10 @@ import json
 import warnings
 from contextlib import suppress
 from pathlib import Path
+from typing import Annotated, Literal
 
 import aiofiles
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator
 
 from ctx.agent.tools.base import BaseTool, ToolResult
 from ctx.code.tools._tool_utils import shorten_path
@@ -102,42 +103,57 @@ def format_diff_display(diff: str) -> str:
     return "\n".join(lines)
 
 
-#: Names a model reaches for that mean one of this tool's fields.
-_OP_ALIASES = {
-    "file_path": "path",
-    "filename": "path",
-    "old": "old_str",
-    "new": "new_str",
-    "replace": "new_str",
-    "content": "new_file_content",
-}
+class _PatchOpBase(BaseModel):
+    path: str = Field(..., description="File path")
 
 
-class PatchOp(BaseModel):
-    path: str = Field(..., description="File path (required)")
-    old_str: str | None = Field(description="Text to find", default=None)
-    new_str: str | None = Field(description="Replacement text", default=None)
-    insert_line: int | None = Field(description="Line number to insert after", default=None)
-    new_file_content: str | None = Field(description="Full content for new file", default=None)
+class ReplaceOp(_PatchOpBase):
+    op: Literal["replace"] = Field(description='Operation kind: "replace"')
+    old_str: str = Field(
+        ...,
+        description=(
+            "Exact text to find, including whitespace. Must occur in the file; "
+            "only the first occurrence is replaced."
+        ),
+    )
+    new_str: str = Field(..., description="Replacement text. An empty string deletes old_str.")
 
-    @model_validator(mode="before")
-    @staticmethod
-    def _accept_aliases(value: object) -> object:
-        if not isinstance(value, dict):
-            return value
-        op = dict(value)
-        for alias, field in _OP_ALIASES.items():
-            if alias in op and field not in op:
-                op[field] = op.pop(alias)
-        return op
+
+class InsertOp(_PatchOpBase):
+    op: Literal["insert"] = Field(description='Operation kind: "insert"')
+    insert_line: int = Field(
+        ...,
+        description=(
+            "Insert after this line number, 1-based (0 = beginning of file; "
+            "a number past the end appends at EOF)."
+        ),
+    )
+    new_str: str = Field(..., description="Text to insert.")
+
+
+class CreateOp(_PatchOpBase):
+    op: Literal["create"] = Field(description='Operation kind: "create"')
+    new_file_content: str = Field(
+        ...,
+        description="Full file content. Creates the file, or overwrites it if it already exists.",
+    )
+
+
+#: One patch operation. The ``op`` discriminator states the intent and each
+#: variant requires exactly its own fields — the flat optional-field shape
+#: this replaces let wrong field combinations silently run a different
+#: operation (a stray ``new_file_content`` overwriting the whole file).
+PatchOp = Annotated[ReplaceOp | InsertOp | CreateOp, Field(discriminator="op")]
 
 
 #: What a model is told when its ops arrive as text nothing can parse.
 _BAD_OPS = (
     "`ops` arrived as a string, not a list of objects, and it does not parse as "
     "JSON or a Python literal (a quote inside it is unbalanced). Send `ops` as a "
-    'real JSON array: [{"path": ..., "old_str": ..., "new_str": ...}]. '
-    "To replace a whole file, use one op with `new_file_content` instead of "
+    'real JSON array, one object per op with an "op" discriminator: '
+    '[{"op": "replace", "path": ..., "old_str": ..., "new_str": ...}] or '
+    '{"op": "create", "path": ..., "new_file_content": ...}. '
+    "To replace a whole file, use a create op with `new_file_content` instead of "
     "passing the whole file as `old_str`; for small changes keep `old_str` short."
 )
 
@@ -168,7 +184,13 @@ class ApplyPatchParams(BaseModel):
     @field_validator("ops", mode="before")
     @staticmethod
     def _accept_shapes(value: object) -> object:
-        """Take the shapes models send: one op, JSON text, or flat key/value pairs."""
+        """Take the shapes models send: one op object, or ops as JSON/Python text.
+
+        The flattened key/value-pair shapes are deliberately not rescued any
+        more: with the ``op`` discriminator in the schema there is one
+        obvious shape, and a validation error that names the missing field
+        teaches it faster than a silent reinterpretation.
+        """
         if isinstance(value, str):
             value = _parse_ops_text(value)
             if isinstance(value, str):
@@ -177,24 +199,7 @@ class ApplyPatchParams(BaseModel):
                 return value
         if isinstance(value, dict):
             value = [value]
-        if not isinstance(value, list):
-            return value
-        if value and all(isinstance(item, str) for item in value) and len(value) % 2 == 0:
-            # The whole list flattened: ["path", "a.py", "old_str", "x", ...]
-            return [{value[i]: value[i + 1] for i in range(0, len(value), 2)}]
-        ops: list[object] = []
-        for item in value:
-            if isinstance(item, str):
-                try:
-                    item = json.loads(item)
-                except json.JSONDecodeError:
-                    ops.append(item)
-                    continue
-            if isinstance(item, (list, tuple)) and len(item) % 2 == 0:
-                # A flattened pair list: ["path", "a.py", "old_str", "x", ...]
-                item = {str(item[i]): item[i + 1] for i in range(0, len(item), 2)}
-            ops.append(item)
-        return ops
+        return value
 
 
 class ApplyPatchTool(BaseTool):
@@ -204,9 +209,10 @@ class ApplyPatchTool(BaseTool):
     mutating = True
     parallel_safe = False
     description = (
-        "Apply precise edits to files. Each op requires `path` plus one of: "
-        "replace (old_str + new_str, exact whitespace), "
-        "insert (insert_line + new_str), or create (new_file_content)."
+        "Apply precise edits to files. Each op in `ops` sets `op` to one of: "
+        '"replace" (path + old_str + new_str; replaces the first exact match), '
+        '"insert" (path + insert_line + new_str; inserts after that 1-based line), '
+        'or "create" (path + new_file_content; creates or overwrites the whole file).'
     )
 
     def format_call(self, params: ApplyPatchParams) -> str:
@@ -221,7 +227,7 @@ class ApplyPatchTool(BaseTool):
         path = Path(op.path)
 
         # Create new file
-        if op.new_file_content is not None:
+        if isinstance(op, CreateOp):
             path.parent.mkdir(parents=True, exist_ok=True)
             async with aiofiles.open(path, "w") as f:
                 await f.write(op.new_file_content)
@@ -235,7 +241,7 @@ class ApplyPatchTool(BaseTool):
             )
 
         # Insert at line
-        if op.insert_line is not None and op.new_str is not None:
+        if isinstance(op, InsertOp):
             if not path.exists():
                 return f"File not found: {path}", None, []
             old_content = path.read_text()
@@ -254,30 +260,28 @@ class ApplyPatchTool(BaseTool):
                 diff_lines,
             )
 
-        # Search and replace
-        if op.old_str is not None:
-            if not path.exists():
-                return f"File not found: {path}", None, []
-            old_content = path.read_text()
-            if op.old_str not in old_content:
-                # Try to find close match for better error message
-                return (
-                    f"Search text not found in {path}. First 100 chars: {old_content[:100]!r}",
-                    None,
-                    [],
-                )
-            new_content = old_content.replace(op.old_str or "", op.new_str or "", 1)
-            path.write_text(new_content)
-            old_line_count = op.old_str.count("\n") + 1 if op.old_str else 0
-            new_line_count = (op.new_str or "").count("\n") + 1 if op.new_str else 0
-            diff_lines = generate_diff_preview(old_content, new_content)
+        # Search and replace (the remaining variant)
+        assert isinstance(op, ReplaceOp)
+        if not path.exists():
+            return f"File not found: {path}", None, []
+        old_content = path.read_text()
+        if op.old_str not in old_content:
+            # Try to find close match for better error message
             return (
-                f"Edited {path}",
-                FileChanges(path=str(path), added=new_line_count, removed=old_line_count),
-                diff_lines,
+                f"Search text not found in {path}. First 100 chars: {old_content[:100]!r}",
+                None,
+                [],
             )
-
-        return f"No operation specified for {path}", None, []
+        new_content = old_content.replace(op.old_str, op.new_str, 1)
+        path.write_text(new_content)
+        old_line_count = op.old_str.count("\n") + 1 if op.old_str else 0
+        new_line_count = op.new_str.count("\n") + 1 if op.new_str else 0
+        diff_lines = generate_diff_preview(old_content, new_content)
+        return (
+            f"Edited {path}",
+            FileChanges(path=str(path), added=new_line_count, removed=old_line_count),
+            diff_lines,
+        )
 
     async def execute(
         self, params: ApplyPatchParams, cancel_event: asyncio.Event | None = None
@@ -298,7 +302,7 @@ class ApplyPatchTool(BaseTool):
         before: dict[str, str] = {}
 
         for op in params.ops:
-            if op.new_file_content is None and op.path not in before:
+            if not isinstance(op, CreateOp) and op.path not in before:
                 with suppress(OSError):
                     before[op.path] = Path(op.path).read_text()
             try:
