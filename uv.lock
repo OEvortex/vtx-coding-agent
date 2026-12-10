@@ -462,7 +462,7 @@ wheels = [
 
 [[package]]
 name = "ctx-agent"
-version = "2.0.2"
+version = "2.0.3"
 source = { editable = "packages/code" }
 dependencies = [
     { name = "aiofiles" },
@@ -479,7 +479,7 @@ requires-dist = [
 
 [[package]]
 name = "ctx-sdk"
-version = "2.0.3"
+version = "2.0.4"
 source = { editable = "packages/ctx" }
 dependencies = [
     { name = "aiohttp" },
@@ -515,7 +515,7 @@ provides-extras = ["term", "gh-app"]
 
 [[package]]
 name = "ctx-term"
-version = "2.0.0"
+version = "2.0.1"
 source = { editable = "packages/term" }
 
 [package.optional-dependencies]

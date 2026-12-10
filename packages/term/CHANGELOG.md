@@ -6,6 +6,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-10
+
+### Changed
+
+- **Incremental streaming GenUI rendering** — parses only changed source lines
+  and reuses painted rows when the definition tree is unchanged, reducing work
+  on successive streamed frames.
+- **Terminal mouse drag reporting** — enables button-motion tracking so hosts can
+  respond to held-drag events.
+
+
 ### Changed
 
 - **Silent `except Exception: pass` now logs** — the GenUI parser/painter's

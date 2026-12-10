@@ -6,6 +6,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.0.4] - 2026-12-10
+
+### Fixed
+
+- **Tool-schema compatibility across providers** — Anthropic and OpenAI
+  transports flatten `oneOf` tool schemas and retry once after a provider
+  rejects them, improving support for gateways that do not accept that schema
+  construct.
+
+
 ### Changed
 
 - **`cryptography` is now a core ctx-sdk dependency** — DeepAI's `DAS1`

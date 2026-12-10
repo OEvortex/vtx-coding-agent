@@ -6,7 +6,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.0.3] - 2026-12-10
+
 ### Added
+
+- **Tool-schema compatibility for patch operations** — provider transports now
+  flatten unsupported `oneOf` schemas and retry once when a provider rejects the
+  schema, preventing otherwise valid `apply_patch` calls from failing.
 
 - **`alt+t` closes the sidebar** — a session-wide toggle for the whole panel,
   alongside `ctrl+g` which folds its sections. It is the only thing that closes

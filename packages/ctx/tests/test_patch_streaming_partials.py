@@ -60,7 +60,9 @@ def _runner() -> _TurnRunner:
 class TestTurnRunnerFallbackPartials:
     def test_append_deltas_without_partial_get_snapshot(self):
         runner = _runner()
-        runner._on_tool_call_start(tool_call_id="c1", name="apply_patch", index=0, initial_arguments=None)
+        runner._on_tool_call_start(
+            tool_call_id="c1", name="apply_patch", index=0, initial_arguments=None
+        )
 
         events = []
         for frag in FRAGS:
@@ -80,7 +82,9 @@ class TestTurnRunnerFallbackPartials:
 
     def test_replace_delta_without_partial_gets_snapshot(self):
         runner = _runner()
-        runner._on_tool_call_start(tool_call_id="c1", name="apply_patch", index=0, initial_arguments=None)
+        runner._on_tool_call_start(
+            tool_call_id="c1", name="apply_patch", index=0, initial_arguments=None
+        )
 
         events = runner._on_tool_call_delta(
             index=0, delta=TEXT, replace=True, partial_arguments=None
@@ -91,7 +95,9 @@ class TestTurnRunnerFallbackPartials:
 
     def test_provider_partial_wins_over_fallback(self):
         runner = _runner()
-        runner._on_tool_call_start(tool_call_id="c1", name="apply_patch", index=0, initial_arguments=None)
+        runner._on_tool_call_start(
+            tool_call_id="c1", name="apply_patch", index=0, initial_arguments=None
+        )
 
         provided = {"ops": [{"type": "update", "path": "x.py"}]}
         events = runner._on_tool_call_delta(
