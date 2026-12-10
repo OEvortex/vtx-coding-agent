@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-import webbrowser
 from collections.abc import Callable
 
 from ctx.ai import (
@@ -279,7 +278,9 @@ class AuthCommands(CommandSupport):
                 detail="the browser may have opened already",
             )
             with contextlib.suppress(Exception):
-                await asyncio.to_thread(webbrowser.open, url)
+                from ctx.code.browser import open_url_detached
+
+                await asyncio.to_thread(open_url_detached, url)
         self._ok(f"{provider_id}: {_describe_login(result)}", topic="login")
         self._spawn(self._refresh_provider_models(provider_id))
 

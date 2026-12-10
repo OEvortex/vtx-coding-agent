@@ -885,11 +885,12 @@ class VxApp(_CommandBase):
     def _open_link(uri: str) -> None:
         """Open a hyperlink off the event loop; a slow browser must not stall keys."""
         import threading
-        import webbrowser
+
+        from ctx.code.browser import open_url_detached
 
         def go() -> None:
             with suppress(Exception):
-                webbrowser.open(uri)
+                open_url_detached(uri)
 
         threading.Thread(target=go, daemon=True).start()
 

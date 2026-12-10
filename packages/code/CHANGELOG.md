@@ -90,6 +90,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Browser launches no longer scribble on the TUI** — `webbrowser.open`
+  spawned xdg-open/Chromium with the terminal's stdout/stderr inherited, so
+  launcher diagnostics (Chromium's zygote `write: Broken pipe`) painted
+  straight over the frame when a transcript link was clicked or a login
+  opened the browser. Launches now go through `ctx.code.browser`, which
+  detaches the child's stdio and session (honoring `$BROWSER` templates).
 - **`/login` no longer dies on one provider's broken credential file** — the
   menu probes every provider's signed-in check before opening, and a loader
   raising (e.g. `UnicodeDecodeError` reading DeepAI's binary `DAS1` secrets
