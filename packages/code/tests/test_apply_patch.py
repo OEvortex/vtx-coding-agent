@@ -104,6 +104,18 @@ class TestParams:
                 {"ops": [{"path": "a.py", "old_str": "x", "new_str": "y"}]}
             )
 
+    def test_ops_schema_uses_anyof_not_oneof(self):
+        # Several providers/gateways reject `oneOf` in tool schemas outright
+        # (OpenAI strict mode, grammar-compiled routes); the union must
+        # arrive as `anyOf` variants distinguished by the `op` const.
+        import json
+
+        schema = ApplyPatchParams.model_json_schema()
+        rendered = json.dumps(schema)
+        assert '"oneOf"' not in rendered
+        assert '"anyOf"' in rendered
+        assert '"discriminator"' not in rendered
+
     def test_fields_of_another_kind_rejected(self):
         # A create op carrying replace fields has no new_file_content: the
         # old flat shape silently overwrote the file here; now it fails.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 import os
 from collections.abc import AsyncGenerator, AsyncIterator
@@ -44,6 +45,42 @@ _PARAM_FALLBACKS: tuple[tuple[str, str | None], ...] = (
 )
 
 
+def _flatten_tool_schemas(node: Any) -> bool:
+    """Rewrite ``oneOf`` tool-schema nodes as ``anyOf`` in place; True if changed.
+
+    Several providers and grammar-compiled gateways reject ``oneOf`` in tool
+    schemas outright (OpenAI strict mode, ModelRun-backed routes), and some
+    strict validators (DeepSeek's) additionally require a sibling ``type``
+    next to ``anyOf``. Renaming preserves the model's view of the schema —
+    the variants and their const tags are untouched — while removing the
+    keyword those validators refuse. The ``discriminator`` hint goes with it.
+    """
+    changed = False
+    if isinstance(node, dict):
+        if "oneOf" in node:
+            variants = node.pop("oneOf")
+            if isinstance(node.get("anyOf"), list) and isinstance(variants, list):
+                node["anyOf"] = [*node["anyOf"], *variants]
+            else:
+                node["anyOf"] = variants
+            changed = True
+        if "discriminator" in node:
+            del node["discriminator"]
+            changed = True
+        variants = node.get("anyOf")
+        if isinstance(variants, list) and variants and "type" not in node:
+            types = {v.get("type") for v in variants if isinstance(v, dict)}
+            if len(types) == 1 and None not in types:
+                node["type"] = types.pop()
+                changed = True
+        for value in list(node.values()):
+            changed = _flatten_tool_schemas(value) or changed
+    elif isinstance(node, list):
+        for value in node:
+            changed = _flatten_tool_schemas(value) or changed
+    return changed
+
+
 def _downgrade_body(
     body: dict[str, Any],
     error_text: str,
@@ -59,6 +96,20 @@ def _downgrade_body(
     """
     tried = tried if tried is not None else set()
     lowered = error_text.lower()
+    if "tools" not in tried and any(
+        marker in lowered for marker in ("oneof", "anyof", "discriminator", "schema", "tool")
+    ):
+        tools = body.get("tools")
+        if tools:
+            new_body = dict(body)
+            new_body["tools"] = copy.deepcopy(tools)
+            if _flatten_tool_schemas(new_body["tools"]):
+                tried.add("tools")
+                logger.warning(
+                    "Provider rejected tool schema; retrying with flattened anyOf (%s)",
+                    error_text[:160],
+                )
+                return new_body
     for key, replacement in params if params is not None else _PARAM_FALLBACKS:
         if key not in body or key in tried:
             continue

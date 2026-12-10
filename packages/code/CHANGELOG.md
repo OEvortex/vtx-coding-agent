@@ -48,7 +48,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `content`, …) and flattened key/value-pair `ops` shapes are gone — wrong
   shapes now fail validation naming the missing field. Descriptions also
   state first-occurrence replace, 1-based insert indexing, and
-  create-overwrites semantics.
+  create-overwrites semantics. The union is emitted as `anyOf`, not
+  `oneOf` — several providers and grammar-compiled gateways reject
+  `oneOf` in tool schemas outright — and the Chat/Responses/Anthropic
+  transports flatten any remaining `oneOf` tool schemas and retry once
+  when a provider 400s on them, instead of failing the turn.
 - **Notices render as a gutter line** — a tone-coloured glyph behind a `│`
   rule, with the body after it. When a notice has more (a log tail, an error
   body) a right-aligned `▸ detail` chip folds it; `ctrl+o` expands it inline

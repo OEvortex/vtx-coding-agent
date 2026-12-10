@@ -7,7 +7,7 @@ import json
 import warnings
 from contextlib import suppress
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Literal
 
 import aiofiles
 from pydantic import BaseModel, Field, field_validator
@@ -139,11 +139,15 @@ class CreateOp(_PatchOpBase):
     )
 
 
-#: One patch operation. The ``op`` discriminator states the intent and each
-#: variant requires exactly its own fields — the flat optional-field shape
-#: this replaces let wrong field combinations silently run a different
+#: One patch operation. The ``op`` const tags the variant and each variant
+#: requires exactly its own fields — the flat optional-field shape this
+#: replaces let wrong field combinations silently run a different
 #: operation (a stray ``new_file_content`` overwriting the whole file).
-PatchOp = Annotated[ReplaceOp | InsertOp | CreateOp, Field(discriminator="op")]
+#: A plain union (``anyOf``), not a discriminated ``oneOf``: several
+#: providers and gateways reject ``oneOf`` in tool schemas outright
+#: (OpenAI strict mode, grammar-compiled gateways, some strict validators),
+#: while ``anyOf`` is accepted everywhere and the const still forces intent.
+PatchOp = ReplaceOp | InsertOp | CreateOp
 
 
 #: What a model is told when its ops arrive as text nothing can parse.
