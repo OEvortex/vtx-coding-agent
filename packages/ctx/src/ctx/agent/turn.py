@@ -40,6 +40,7 @@ from ctx.agent.hooks.agent_hook import AgentHook, AgentHookContext, AgentRunHook
 from ctx.agent.tools import BaseTool, get_tool_definitions, lookup_default_tool
 from ctx.ai import BaseProvider
 from ctx.ai.base import LLMStream
+from ctx.ai.streaming_json import ToolCallArgumentsStream
 from ctx.core.config import config
 from ctx.core.events import (
     AskUserEvent,
@@ -1127,6 +1128,25 @@ class _TurnRunner:
             tool_call["id"] = late_id
         if late_name:
             tool_call["name"] = late_name
+        if partial_arguments is None:
+            # The provider streamed raw fragments without a parsed snapshot
+            # (Devin before it computed partials, batch-style tool_calls
+            # chunks, any future transport that omits them). Derive the
+            # snapshot here from the accumulated text — the UI renders the
+            # streaming patch diff from partials alone, so without this
+            # those providers show nothing until the call ends. The stream
+            # is seeded from the text stored so far, then fed this delta;
+            # it stays in sync through later appends/replaces.
+            stream = tool_call.get("_args_stream")
+            if stream is None:
+                stream = ToolCallArgumentsStream()
+                if tool_call["arguments"]:
+                    stream.append(tool_call["arguments"])
+                tool_call["_args_stream"] = stream
+            if replace:
+                _, partial_arguments = stream.replace(delta)
+            else:
+                partial_arguments = stream.append(delta)
         if partial_arguments is not None:
             tool_call["partial_arguments"] = partial_arguments
 

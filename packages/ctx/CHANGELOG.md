@@ -43,6 +43,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `read_text(encoding="utf-8")` raises first on non-UTF-8 bytes (e.g. byte
   `0x98` at position 4), so a corrupt auth file propagated instead of
   reading as absent. All three now catch `UnicodeDecodeError` too.
+- **Streaming patch diffs now work on every provider** — Devin yielded
+  tool-call fragments with no parsed snapshot (`partial_arguments=None`),
+  and the TUI renders the `apply_patch` diff from snapshots only, so Devin
+  showed no diff until the call ended while Chat/Responses/Anthropic
+  streamed it live. Devin now computes partials with
+  `ToolCallArgumentsStream` like the other providers (and finishes through
+  its tolerant parser), and the turn runner derives a snapshot from the
+  accumulated argument text whenever a provider omits one — covering
+  batch-style `tool_calls` chunks and future transports that stream raw
+  fragments only.
 - **Session pruning no longer crashes on a naive timestamp** — a stored
   `modified` value without a timezone was compared to an aware `cutoff` and
   raised `TypeError`, aborting the prune for that bucket. Stored times are now
